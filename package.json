@@ -1,0 +1,19 @@
+{
+  "name": "wx-game",
+  "version": "0.1.0",
+  "private": true,
+  "description": "微信小游戏项目 (TypeScript + Canvas)",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build.mjs --watch",
+    "build": "npm run typecheck && node scripts/build.mjs",
+    "build:prod": "npm run typecheck && node scripts/build.mjs --prod",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "minigame-api-typings": "^3.8.24",
+    "typescript": "^5.9.3"
+  }
+}

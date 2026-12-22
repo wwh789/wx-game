@@ -1,0 +1,41 @@
+{
+  "description": "微信小游戏项目配置文件",
+  "miniprogramRoot": "dist/",
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "wx-game",
+  "libVersion": "widelyUsed",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "glob",
+        "value": "**/*.map"
+      }
+    ]
+  },
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "preloadBackgroundData": false,
+    "minified": true,
+    "newFeature": true,
+    "autoAudits": false,
+    "uglifyFileName": false,
+    "checkInvalidKey": true,
+    "checkSiteMap": false,
+    "uploadWithSourceMap": true,
+    "compileHotReLoad": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    },
+    "condition": false
+  },
+  "editorSetting": {
+    "tabIndent": "insertSpaces",
+    "tabSize": 2
+  }
+}
