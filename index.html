@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>橘猫割草 - 9:16 竖屏原型</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-stage">
+    <div id="game-frame">
+      <canvas id="game-canvas" tabindex="0"></canvas>
+
+      <!-- 顶部通栏经验条 -->
+      <div id="exp-bar-wrap" aria-label="经验进度条">
+        <div id="exp-bar-fill"></div>
+      </div>
+
+      <!-- 局内顶部基础 HUD（左上：等级+血条；右上：击杀+3:00倒计时+FPS开关+暂停按钮） -->
+      <div id="top-hud">
+        <div id="hud-left" class="hud-block">
+          <div id="hud-level" class="hud-level-badge">Lv.1</div>
+          <div class="hud-hp-group">
+            <div class="hud-hp-track">
+              <div id="hud-hp-fill"></div>
+            </div>
+            <div id="hud-hp-text">100/100</div>
+          </div>
+        </div>
+
+        <div id="hud-right" class="hud-block">
+          <div class="hud-pill hud-kills" title="击杀数">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3C7.6 3 4 6.3 4 10.5C4 13.1 5.4 15.4 7.5 16.7V20H16.5V16.7C18.6 15.4 20 13.1 20 10.5C20 6.3 16.4 3 12 3ZM9.2 12.2C8.3 12.2 7.5 11.4 7.5 10.5C7.5 9.6 8.3 8.8 9.2 8.8C10.1 8.8 10.9 9.6 10.9 10.5C10.9 11.4 10.1 12.2 9.2 12.2ZM14.8 12.2C13.9 12.2 13.1 11.4 13.1 10.5C13.1 9.6 13.9 8.8 14.8 8.8C15.7 8.8 16.5 9.6 16.5 10.5C16.5 11.4 15.7 12.2 14.8 12.2Z" fill="currentColor"/>
+            </svg>
+            <span id="hud-kills-text">0</span>
+          </div>
+          <div id="hud-timer" class="hud-pill hud-timer">03:00</div>
+          <button id="btn-fps-toggle" class="hud-icon-btn hud-fps-btn" type="button" title="点击开关 FPS 显示">60</button>
+          <button id="btn-pause" class="hud-icon-btn" type="button" aria-label="暂停游戏" title="暂停 / 继续">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="6" y="5" width="4.2" height="14" rx="1.4" fill="currentColor"/>
+              <rect x="13.8" y="5" width="4.2" height="14" rx="1.4" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 底部左侧技能栏（武器与被动构筑状态） -->
+      <div id="skill-bar-wrap">
+        <div id="passive-bar" aria-label="已获得被动增益"></div>
+        <div id="skill-bar" aria-label="当前武器技能栏"></div>
+      </div>
+
+      <!-- 右下角手动大招按钮「哈气清波」（支持点击/触屏/空格键） -->
+      <button id="btn-ultimate" class="is-ready" type="button" aria-label="哈气清波">
+        <span class="ult-ring"></span>
+        <span class="ult-content">
+          <span class="ult-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="3.2" fill="currentColor"/>
+              <circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="4 3"/>
+              <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            </svg>
+          </span>
+          <span class="ult-title">哈气清波</span>
+          <span id="ult-key-hint" class="ult-hint">SPACE</span>
+        </span>
+        <span id="ult-cd-mask" class="ult-cd-mask"></span>
+        <span id="ult-cd-text" class="ult-cd-text"></span>
+      </button>
+
+      <!-- 三选一升级弹窗（升级时自动暂停战斗） -->
+      <div id="upgrade-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
+        <div class="modal-panel upgrade-panel">
+          <div class="upgrade-header">
+            <span class="upgrade-kicker">LEVEL UP!</span>
+            <h2 id="upgrade-title">升级至 Lv.2 · 选择一项强化</h2>
+          </div>
+          <div id="upgrade-cards" class="upgrade-cards"></div>
+          <div class="upgrade-tip">点击卡牌或按 1 / 2 / 3 立即生效</div>
+        </div>
+      </div>
+
+      <!-- 极简手动暂停遮罩 -->
+      <div id="pause-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="modal-panel pause-panel">
+          <h2 id="pause-title">战斗已暂停</h2>
+          <p id="pause-summary" class="pause-summary">剩余 03:00 · 已击杀 0</p>
+          <button id="btn-resume" class="primary-btn" type="button">继续战斗</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 按依赖顺序以传统 script 标签加载，确保双击 file:// 无跨域报错 -->
+  <script src="js/config.js"></script>
+  <script src="js/pool_grid.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/combat.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

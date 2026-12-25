@@ -1,0 +1,530 @@
+(function (Game) {
+  'use strict';
+
+  /**
+   * 局内 HUD 与弹窗交互模块（Step 4）：
+   * - 顶部通栏经验条
+   * - 左上角主角血条 + 当前等级
+   * - 右上角击杀计数 + 3:00 倒计时 + 可开关小巧 FPS + 暂停按钮
+   * - 底部左侧武器技能栏（含紧凑被动小标）+ 右下角「哈气清波」大招冷却按钮
+   * - 三选一升级弹窗（暂停战斗，点击卡牌立刻应用并恢复）+ 极简手动暂停遮罩
+   * - 所有 UI 容器与按钮均阻止事件冒泡，杜绝误触发画布虚拟摇杆
+   */
+  var expFillEl = null;
+  var levelEl = null;
+  var hpFillEl = null;
+  var hpTextEl = null;
+  var killsTextEl = null;
+  var timerEl = null;
+  var fpsBtnEl = null;
+  var pauseBtnEl = null;
+
+  var skillBarEl = null;
+  var passiveBarEl = null;
+  var ultBtnEl = null;
+  var ultMaskEl = null;
+  var ultCdTextEl = null;
+  var ultHintEl = null;
+
+  var upgradeModalEl = null;
+  var upgradeTitleEl = null;
+  var upgradeCardsEl = null;
+
+  var pauseModalEl = null;
+  var pauseSummaryEl = null;
+  var resumeBtnEl = null;
+
+  var showFps = true;
+  var activeChoices = null;
+  var onSelectUpgradeCb = null;
+
+  // 脏检查缓存，避免无变化时频繁操作 DOM
+  var lastExpPct = -1;
+  var lastLevel = -1;
+  var lastHpText = '';
+  var lastHpPct = -1;
+  var lastHpTier = '';
+  var lastKills = -1;
+  var lastTimerText = '';
+  var lastTimerUrgent = null;
+  var lastFpsText = '';
+  var lastSkillSig = '';
+  var lastPassiveSig = '';
+  var lastUltReady = null;
+  var lastUltText = '';
+  var lastUltPct = -1;
+  var hudRefreshTimer = 0;
+
+  // 武器与被动极简矢量图标 SVG（零外部依赖）
+  var ICONS = {
+    orbitSword:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5L14 14.5L9.5 10L19.5 4.5Z" fill="currentColor"/><path d="M7.5 11.5L12.5 16.5M5 19L9.8 14.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+    chainLightning:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2.5L5.5 13H11.5L10 21.5L18.5 10.5H12.5L13.5 2.5Z" fill="currentColor"/></svg>',
+    frostNova:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3V21M4.2 7.5L19.8 16.5M19.8 7.5L4.2 16.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>',
+    fireball:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.8 3C13.8 6.4 17.5 8.5 17.5 13.2C17.5 16.8 15 19.5 12 19.5C9 19.5 6.5 16.8 6.5 13.5C6.5 10.5 8.2 8.2 10 6.8C9.8 8.8 10.7 10 11.6 10.4C11.1 7.8 11.7 5.2 12.8 3Z" fill="currentColor"/></svg>',
+    moveSpeed:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15H13L11 18.5H15L20 12L15 5.5H11L13 9H4V15Z" fill="currentColor"/></svg>',
+    pickupRange:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5V12C6 15.3 8.7 18 12 18C15.3 18 18 15.3 18 12V5H14.6V12C14.6 13.4 13.4 14.6 12 14.6C10.6 14.6 9.4 13.4 9.4 12V5H6Z" fill="currentColor"/></svg>',
+    maxHp:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5L10.6 19.2C5.6 14.7 2.5 11.9 2.5 8.4C2.5 5.6 4.7 3.5 7.5 3.5C9.1 3.5 10.7 4.3 12 5.6C13.3 4.3 14.9 3.5 16.5 3.5C19.3 3.5 21.5 5.6 21.5 8.4C21.5 11.9 18.4 14.7 13.4 19.2L12 20.5Z" fill="currentColor"/></svg>',
+    attackSpeed:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17L10.5 7L12.5 11L19.5 5L14 16L11.5 12.2L4 17Z" fill="currentColor"/></svg>',
+    fallback_heal:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H14V10H20V14H14V20H10V14H4V10H10V4Z" fill="currentColor"/></svg>'
+  };
+
+  function stopPointerPropagation(e) {
+    e.stopPropagation();
+  }
+
+  function blockHudPassthrough(el, blockTouchDefault) {
+    if (!el) {
+      return;
+    }
+    el.addEventListener('pointerdown', stopPointerPropagation);
+    el.addEventListener('mousedown', stopPointerPropagation);
+    el.addEventListener('click', stopPointerPropagation);
+    if (blockTouchDefault) {
+      el.addEventListener('touchstart', function (e) {
+        e.stopPropagation();
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+      }, { passive: false });
+    } else {
+      el.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+    }
+  }
+
+  function formatCountdown(remainingSeconds) {
+    var sec = Math.ceil(Math.max(0, remainingSeconds));
+    var mins = Math.floor(sec / 60);
+    var rem = sec % 60;
+    return (mins < 10 ? '0' : '') + mins + ':' + (rem < 10 ? '0' : '') + rem;
+  }
+
+  function renderTopHud(state) {
+    var cfg = Game.CONFIG;
+    var prog = state.progression;
+    var p = state.player;
+    var c = state.combat;
+
+    // 1. 顶部通栏经验条
+    var expRatio = prog.expToNext > 0 ? Math.min(1, prog.exp / prog.expToNext) : 0;
+    var expPct = Math.round(expRatio * 1000) / 10;
+    if (expPct !== lastExpPct) {
+      lastExpPct = expPct;
+      if (expFillEl) {
+        expFillEl.style.width = expPct + '%';
+      }
+    }
+
+    // 2. 左上角等级
+    if (prog.level !== lastLevel) {
+      lastLevel = prog.level;
+      if (levelEl) {
+        levelEl.textContent = 'Lv.' + prog.level;
+      }
+    }
+
+    // 3. 左上角主角血条
+    var curHp = Math.ceil(Math.max(0, p.hp));
+    var maxHp = Math.ceil(Math.max(1, p.maxHp));
+    var hpRatio = Math.min(1, Math.max(0, p.hp / p.maxHp));
+    var hpPct = Math.round(hpRatio * 1000) / 10;
+    if (hpPct !== lastHpPct) {
+      lastHpPct = hpPct;
+      if (hpFillEl) {
+        hpFillEl.style.width = hpPct + '%';
+      }
+    }
+
+    var hpCfg = cfg.PLAYER.HP_BAR;
+    var hpTier = hpRatio <= hpCfg.LOW_THRESHOLD ? 'low' : (hpRatio <= hpCfg.MID_THRESHOLD ? 'mid' : 'high');
+    if (hpTier !== lastHpTier) {
+      lastHpTier = hpTier;
+      if (hpFillEl) {
+        hpFillEl.classList.toggle('is-mid', hpTier === 'mid');
+        hpFillEl.classList.toggle('is-low', hpTier === 'low');
+      }
+    }
+
+    var hpStr = curHp + '/' + maxHp;
+    if (hpStr !== lastHpText) {
+      lastHpText = hpStr;
+      if (hpTextEl) {
+        hpTextEl.textContent = hpStr;
+      }
+    }
+
+    // 4. 右上角击杀数
+    if (c.killCount !== lastKills) {
+      lastKills = c.killCount;
+      if (killsTextEl) {
+        killsTextEl.textContent = String(c.killCount);
+      }
+    }
+
+    // 5. 右上角 3:00 倒计时
+    var remaining = Math.max(0, cfg.SPAWN.MATCH_DURATION - state.elapsedTime);
+    var timerText = formatCountdown(remaining);
+    if (timerText !== lastTimerText) {
+      lastTimerText = timerText;
+      if (timerEl) {
+        timerEl.textContent = timerText;
+      }
+    }
+    var isUrgent = remaining <= cfg.HUD.TIMER_URGENT_SECONDS;
+    if (isUrgent !== lastTimerUrgent) {
+      lastTimerUrgent = isUrgent;
+      if (timerEl) {
+        timerEl.classList.toggle('is-urgent', isUrgent);
+      }
+    }
+
+    // 6. 小巧可开关的 FPS 指示按钮
+    var fpsText = showFps ? 'FPS ' + state.debug.fps : 'FPS';
+    if (fpsText !== lastFpsText) {
+      lastFpsText = fpsText;
+      if (fpsBtnEl) {
+        fpsBtnEl.textContent = fpsText;
+        fpsBtnEl.classList.toggle('is-off', !showFps);
+      }
+    }
+  }
+
+  function renderSkillBar(state) {
+    if (!skillBarEl) {
+      return;
+    }
+
+    var wCfg = Game.CONFIG.WEAPONS;
+    var order = wCfg.ORDER;
+    var weapons = state.weapons;
+
+    var sig = '';
+    for (var i = 0; i < order.length; i++) {
+      sig += (weapons[order[i]] || 0) + ',';
+    }
+    if (sig !== lastSkillSig) {
+      lastSkillSig = sig;
+      var html = '';
+      for (var j = 0; j < order.length; j++) {
+        var key = order[j];
+        var lv = weapons[key] || 0;
+        if (lv <= 0) {
+          continue;
+        }
+        var spec = wCfg[key];
+        var iconSvg = ICONS[key] || '';
+        html +=
+          '<div class="skill-slot" style="border-color:' + spec.accentColor + ';background:' + spec.badgeBg + '">' +
+          '<div class="skill-icon" style="color:' + spec.accentColor + '">' + iconSvg + '</div>' +
+          '<div class="skill-meta">' +
+          '<span class="skill-name">' + spec.shortName + '</span>' +
+          '<span class="skill-lv">Lv.' + lv + '</span>' +
+          '</div>' +
+          '</div>';
+      }
+      skillBarEl.innerHTML = html;
+    }
+
+    if (passiveBarEl) {
+      var pCfg = Game.CONFIG.PASSIVES;
+      var pOrder = pCfg.ORDER;
+      var passives = state.passives;
+      var pSig = '';
+      for (var m = 0; m < pOrder.length; m++) {
+        pSig += (passives[pOrder[m]] || 0) + ',';
+      }
+      if (pSig !== lastPassiveSig) {
+        lastPassiveSig = pSig;
+        var pHtml = '';
+        for (var n = 0; n < pOrder.length; n++) {
+          var pKey = pOrder[n];
+          var pLv = passives[pKey] || 0;
+          if (pLv <= 0) {
+            continue;
+          }
+          var pSpec = pCfg[pKey];
+          pHtml +=
+            '<span class="passive-chip" style="border-color:' + pSpec.accentColor + '">' +
+            pSpec.shortName + ' <b>Lv.' + pLv + '</b>' +
+            '</span>';
+        }
+        passiveBarEl.innerHTML = pHtml;
+      }
+    }
+  }
+
+  function renderUltimateButton(state) {
+    if (!ultBtnEl) {
+      return;
+    }
+
+    var ultCfg = Game.CONFIG.ULTIMATE;
+    var cd = state.ultimate.cooldownTimer;
+    var isReady = cd <= 0;
+
+    if (isReady !== lastUltReady) {
+      lastUltReady = isReady;
+      if (isReady) {
+        ultBtnEl.classList.add('is-ready');
+        ultBtnEl.classList.remove('is-cooldown');
+      } else {
+        ultBtnEl.classList.remove('is-ready');
+        ultBtnEl.classList.add('is-cooldown');
+      }
+    }
+
+    var ratio = isReady ? 0 : Math.min(1, cd / ultCfg.COOLDOWN);
+    var pct = Math.round(ratio * 1000) / 10;
+    if (pct !== lastUltPct) {
+      lastUltPct = pct;
+      if (ultMaskEl) {
+        ultMaskEl.style.height = pct + '%';
+      }
+    }
+
+    var cdText = '';
+    if (!isReady) {
+      cdText = cd >= 3 ? String(Math.ceil(cd)) : cd.toFixed(1);
+    }
+    if (cdText !== lastUltText) {
+      lastUltText = cdText;
+      if (ultCdTextEl) {
+        ultCdTextEl.textContent = cdText;
+      }
+    }
+
+    if (ultHintEl) {
+      ultHintEl.style.opacity = isReady ? '1' : '0';
+    }
+  }
+
+  function selectUpgradeByIndex(index) {
+    if (!activeChoices || index < 0 || index >= activeChoices.length) {
+      return;
+    }
+    var chosen = activeChoices[index];
+    activeChoices = null;
+    if (onSelectUpgradeCb) {
+      onSelectUpgradeCb(chosen);
+    }
+  }
+
+  Game.UI = {
+    init: function (state, callbacks) {
+      var cbs = callbacks || {};
+      onSelectUpgradeCb = cbs.onSelectUpgrade || null;
+      showFps = Game.CONFIG.HUD.DEFAULT_SHOW_FPS;
+
+      expFillEl = document.getElementById('exp-bar-fill');
+      levelEl = document.getElementById('hud-level');
+      hpFillEl = document.getElementById('hud-hp-fill');
+      hpTextEl = document.getElementById('hud-hp-text');
+      killsTextEl = document.getElementById('hud-kills-text');
+      timerEl = document.getElementById('hud-timer');
+      fpsBtnEl = document.getElementById('btn-fps-toggle');
+      pauseBtnEl = document.getElementById('btn-pause');
+
+      skillBarEl = document.getElementById('skill-bar');
+      passiveBarEl = document.getElementById('passive-bar');
+      ultBtnEl = document.getElementById('btn-ultimate');
+      ultMaskEl = document.getElementById('ult-cd-mask');
+      ultCdTextEl = document.getElementById('ult-cd-text');
+      ultHintEl = document.getElementById('ult-key-hint');
+
+      upgradeModalEl = document.getElementById('upgrade-modal');
+      upgradeTitleEl = document.getElementById('upgrade-title');
+      upgradeCardsEl = document.getElementById('upgrade-cards');
+
+      pauseModalEl = document.getElementById('pause-modal');
+      pauseSummaryEl = document.getElementById('pause-summary');
+      resumeBtnEl = document.getElementById('btn-resume');
+
+      // 所有 HUD 展示块、按钮区与弹窗遮罩一律阻止冒泡，绝不穿透触发画布摇杆
+      blockHudPassthrough(document.getElementById('exp-bar-wrap'), true);
+      blockHudPassthrough(document.getElementById('hud-left'), true);
+      blockHudPassthrough(document.getElementById('hud-right'), false);
+      blockHudPassthrough(skillBarEl, true);
+      blockHudPassthrough(passiveBarEl, true);
+      blockHudPassthrough(upgradeModalEl, false);
+      blockHudPassthrough(pauseModalEl, false);
+
+      if (fpsBtnEl) {
+        fpsBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        fpsBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        fpsBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        fpsBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          fpsBtnEl.blur();
+          showFps = !showFps;
+          lastFpsText = '';
+          renderTopHud(state);
+        });
+      }
+
+      if (pauseBtnEl) {
+        pauseBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        pauseBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        pauseBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        pauseBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          pauseBtnEl.blur();
+          if (cbs.onTogglePause) {
+            cbs.onTogglePause();
+          }
+        });
+      }
+
+      if (resumeBtnEl) {
+        resumeBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        resumeBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        resumeBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        resumeBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          resumeBtnEl.blur();
+          if (cbs.onResume) {
+            cbs.onResume();
+          }
+        });
+      }
+
+      if (ultBtnEl) {
+        ultBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        ultBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        ultBtnEl.addEventListener('touchstart', function (e) {
+          e.stopPropagation();
+          if (e.cancelable) {
+            e.preventDefault();
+          }
+          if (cbs.onUltimate) {
+            cbs.onUltimate();
+          }
+        }, { passive: false });
+        ultBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          ultBtnEl.blur();
+          if (cbs.onUltimate) {
+            cbs.onUltimate();
+          }
+        });
+      }
+
+      // 升级卡牌事件委托：点击任意卡牌立刻应用属性
+      if (upgradeCardsEl) {
+        upgradeCardsEl.addEventListener('pointerdown', stopPointerPropagation);
+        upgradeCardsEl.addEventListener('mousedown', stopPointerPropagation);
+        upgradeCardsEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var btn = e.target.closest ? e.target.closest('.upgrade-card') : null;
+          if (!btn) {
+            return;
+          }
+          var idx = parseInt(btn.getAttribute('data-idx'), 10);
+          if (!isNaN(idx)) {
+            selectUpgradeByIndex(idx);
+          }
+        });
+      }
+
+      lastExpPct = -1;
+      lastLevel = -1;
+      lastHpText = '';
+      lastHpPct = -1;
+      lastHpTier = '';
+      lastKills = -1;
+      lastTimerText = '';
+      lastTimerUrgent = null;
+      lastFpsText = '';
+      lastSkillSig = '';
+      lastPassiveSig = '';
+      lastUltReady = null;
+      lastUltText = '';
+      lastUltPct = -1;
+      hudRefreshTimer = 0;
+
+      this.forceRefresh(state);
+    },
+
+    update: function (dt, state) {
+      renderSkillBar(state);
+      renderUltimateButton(state);
+
+      hudRefreshTimer += dt;
+      if (hudRefreshTimer >= Game.CONFIG.HUD.UI_REFRESH_INTERVAL) {
+        hudRefreshTimer = 0;
+        renderTopHud(state);
+      }
+    },
+
+    forceRefresh: function (state) {
+      renderTopHud(state);
+      renderSkillBar(state);
+      renderUltimateButton(state);
+    },
+
+    showUpgradeModal: function (state, choices) {
+      activeChoices = choices;
+      if (upgradeTitleEl) {
+        upgradeTitleEl.textContent = '升级至 Lv.' + state.progression.level + ' · 选择一项强化';
+      }
+      if (upgradeCardsEl) {
+        var html = '';
+        for (var i = 0; i < choices.length; i++) {
+          var ch = choices[i];
+          var iconSvg = ICONS[ch.key] || ICONS.fallback_heal;
+          html +=
+            '<button class="upgrade-card" type="button" data-idx="' + i + '" style="border-color:' + ch.accentColor + '">' +
+            '<div class="upgrade-card-icon" style="color:' + ch.accentColor + ';background:' + ch.badgeBg + '">' + iconSvg + '</div>' +
+            '<div class="upgrade-card-body">' +
+            '<div class="upgrade-card-top">' +
+            '<div class="upgrade-card-title">' +
+            '<span class="upgrade-card-name">' + ch.name + '</span>' +
+            '<span class="upgrade-card-badge" style="color:' + ch.accentColor + ';background:' + ch.badgeBg + '">' + ch.badgeText + '</span>' +
+            '</div>' +
+            '<span class="upgrade-card-lv">' + ch.levelText + '</span>' +
+            '</div>' +
+            '<div class="upgrade-card-desc">' + ch.desc + '</div>' +
+            '</div>' +
+            '<span class="upgrade-card-key">' + (i + 1) + '</span>' +
+            '</button>';
+        }
+        upgradeCardsEl.innerHTML = html;
+      }
+      if (upgradeModalEl) {
+        upgradeModalEl.classList.remove('is-hidden');
+      }
+    },
+
+    hideUpgradeModal: function () {
+      activeChoices = null;
+      if (upgradeModalEl) {
+        upgradeModalEl.classList.add('is-hidden');
+      }
+    },
+
+    selectUpgradeByIndex: selectUpgradeByIndex,
+
+    showPauseModal: function (state) {
+      if (pauseSummaryEl) {
+        var rem = Math.max(0, Game.CONFIG.SPAWN.MATCH_DURATION - state.elapsedTime);
+        pauseSummaryEl.textContent = '剩余 ' + formatCountdown(rem) + ' · 已击杀 ' + state.combat.killCount;
+      }
+      if (pauseModalEl) {
+        pauseModalEl.classList.remove('is-hidden');
+      }
+    },
+
+    hidePauseModal: function () {
+      if (pauseModalEl) {
+        pauseModalEl.classList.add('is-hidden');
+      }
+    }
+  };
+})(window.Game = window.Game || {});

@@ -1,0 +1,1661 @@
+(function (Game) {
+  'use strict';
+
+  /**
+   * 战斗与成长核心模块（Step 4）：
+   * - 怪物、子弹、经验豆、底层范围特效、闪电折线、粒子全部走 ObjectPool 复用
+   * - 碰撞、索敌、范围爆炸、怪群防重叠全部走 SpatialHashGrid，零 GC 复用数组
+   * - 冲锋怪并发蓄力上限（CONFIG.ENEMIES.CHARGER.MAX_CONCURRENT_WINDUP）
+   * - 经验豆掉落、超上限自动合豆、两阶段磁吸（先微回弹再加速飞向主角）
+   * - 三选一随机不重复升级卡池（新武器解锁 / 武器升级 / 4 种通用被动）与全局攻速联动
+   */
+  var TWO_PI = Math.PI * 2;
+  var GOLDEN_ANGLE = 2.399963229728653;
+
+  var AI_STATE = {
+    CHASE: 0,
+    WINDUP: 1,
+    DASH: 2
+  };
+
+  var GEM_STATE = {
+    IDLE: 0,
+    RECOIL: 1,
+    PULL: 2
+  };
+
+  var MAX_LIGHTNING_NODES = 12;
+  var MAX_ORBIT_SWORDS = 8;
+
+  // 对象池与空间哈希网格
+  var enemyPool = null;
+  var projectilePool = null;
+  var groundEffectPool = null;
+  var lightningPool = null;
+  var particlePool = null;
+  var expGemPool = null;
+  var enemyGrid = null;
+
+  var nextEnemyId = 1;
+  var nextGemOrder = 1;
+  var lightningVisitStamp = 1;
+  var spawnAccumulator = 0;
+
+  // 预分配复用缓冲，确保主循环零 GC 分配
+  var waveSample = {
+    targetCount: 20,
+    spawnRate: 5,
+    wSwarm: 0.8,
+    wTank: 0.12,
+    wCharger: 0.08
+  };
+
+  var spawnPos = { x: 0, y: 0 };
+  var sepQueryBuf = [];
+  var weaponQueryBuf = [];
+  var aoeQueryBuf = [];
+  var mergePickBuf = [];
+
+  // 预分配环绕飞剑实时世界坐标（供第 6 层渲染直接读取）
+  var orbitSwords = [];
+  for (var sw = 0; sw < MAX_ORBIT_SWORDS; sw++) {
+    orbitSwords.push({ active: false, x: 0, y: 0, angle: 0, length: 28, orbitRadius: 78 });
+  }
+  var activeOrbitSwordCount = 0;
+
+  // ---- 经验曲线与等级辅助 ----
+
+  function getExpForLevel(level) {
+    var expCfg = Game.CONFIG.EXP;
+    var table = expCfg.LEVEL_THRESHOLDS;
+    var idx = level - 1;
+    if (idx < 0) idx = 0;
+    if (idx < table.length) {
+      return table[idx];
+    }
+    var extraLevels = idx - table.length + 1;
+    var lastVal = table[table.length - 1];
+    return (
+      lastVal +
+      extraLevels * expCfg.GROWTH_BASE_INCREMENT +
+      Math.floor((extraLevels * (extraLevels - 1)) * 0.5) * expCfg.GROWTH_EXTRA_PER_LEVEL
+    );
+  }
+
+  function resolveGemTier(value) {
+    var expCfg = Game.CONFIG.EXP;
+    if (value >= expCfg.LARGE_VALUE_THRESHOLD) {
+      return 2;
+    }
+    if (value >= expCfg.MEDIUM_VALUE_THRESHOLD) {
+      return 1;
+    }
+    return 0;
+  }
+
+  // ---- 对象池工厂与重置函数 ----
+
+  function createEnemy() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      _gridQueryStamp: 0,
+      _lightningStamp: 0,
+      id: 0,
+      type: 'swarm',
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      knockVx: 0,
+      knockVy: 0,
+      radius: 11,
+      speed: 100,
+      hp: 20,
+      maxHp: 20,
+      contactDamage: 5,
+      expValue: 1,
+      knockbackResist: 1,
+      facingSign: 1,
+      animPhase: 0,
+      hitFlash: 0,
+      swordHitTimer: 0,
+      slowTimer: 0,
+      slowFactor: 1,
+      aiState: AI_STATE.CHASE,
+      aiTimer: 0,
+      chargeCooldown: 0,
+      chargeDirX: 0,
+      chargeDirY: 0,
+      telegraphStartX: 0,
+      telegraphStartY: 0,
+      telegraphEndX: 0,
+      telegraphEndY: 0,
+      telegraphProgress: 0
+    };
+  }
+
+  function resetEnemy(e) {
+    e._gridQueryStamp = 0;
+    e._lightningStamp = 0;
+    e.id = nextEnemyId++;
+    e.vx = 0;
+    e.vy = 0;
+    e.knockVx = 0;
+    e.knockVy = 0;
+    e.facingSign = 1;
+    e.hitFlash = 0;
+    e.swordHitTimer = 0;
+    e.slowTimer = 0;
+    e.slowFactor = 1;
+    e.aiState = AI_STATE.CHASE;
+    e.aiTimer = 0;
+    e.chargeCooldown = 0;
+    e.chargeDirX = 0;
+    e.chargeDirY = 0;
+    e.telegraphStartX = 0;
+    e.telegraphStartY = 0;
+    e.telegraphEndX = 0;
+    e.telegraphEndY = 0;
+    e.telegraphProgress = 0;
+  }
+
+  function createProjectile() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      kind: 'fireball',
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 9,
+      damage: 30,
+      explosionRadius: 68,
+      life: 0,
+      maxLife: 1.4,
+      trailTimer: 0
+    };
+  }
+
+  function resetProjectile(p) {
+    p.kind = 'fireball';
+    p.x = 0;
+    p.y = 0;
+    p.vx = 0;
+    p.vy = 0;
+    p.life = 0;
+    p.trailTimer = 0;
+  }
+
+  function createGroundEffect() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      kind: 'frostNova',
+      x: 0,
+      y: 0,
+      maxRadius: 100,
+      timer: 0,
+      duration: 0.5
+    };
+  }
+
+  function resetGroundEffect(g) {
+    g.timer = 0;
+  }
+
+  function createLightningBolt() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      nodesX: new Float32Array(MAX_LIGHTNING_NODES),
+      nodesY: new Float32Array(MAX_LIGHTNING_NODES),
+      nodeCount: 0,
+      timer: 0,
+      duration: 0.24,
+      seed: 0
+    };
+  }
+
+  function resetLightningBolt(b) {
+    b.nodeCount = 0;
+    b.timer = 0;
+  }
+
+  function createParticle() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 3,
+      life: 0,
+      maxLife: 0.25,
+      color: '#FFFFFF'
+    };
+  }
+
+  function resetParticle(pt) {
+    pt.life = 0;
+  }
+
+  function createExpGem() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      value: 1,
+      tier: 0,
+      spawnOrder: 0,
+      bobPhase: 0,
+      magnetState: GEM_STATE.IDLE,
+      magnetTimer: 0,
+      pullSpeed: 0
+    };
+  }
+
+  function resetExpGem(g) {
+    g.vx = 0;
+    g.vy = 0;
+    g.value = 1;
+    g.tier = 0;
+    g.spawnOrder = nextGemOrder++;
+    g.bobPhase = Math.random() * TWO_PI;
+    g.magnetState = GEM_STATE.IDLE;
+    g.magnetTimer = 0;
+    g.pullSpeed = 0;
+  }
+
+  // ---- 粒子与底层特效生成 ----
+
+  function spawnSparkBurst(x, y, count, color, speedMin, speedMax) {
+    var fxCfg = Game.CONFIG.EFFECTS;
+    var maxCap = Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var sMin = speedMin !== undefined ? speedMin : fxCfg.PARTICLE_SPEED_MIN;
+    var sMax = speedMax !== undefined ? speedMax : fxCfg.PARTICLE_SPEED_MAX;
+
+    for (var i = 0; i < count; i++) {
+      if (particlePool.activeCount >= maxCap) {
+        return;
+      }
+      var pt = particlePool.acquire();
+      var ang = Math.random() * TWO_PI;
+      var spd = sMin + Math.random() * (sMax - sMin);
+      pt.x = x;
+      pt.y = y;
+      pt.vx = Math.cos(ang) * spd;
+      pt.vy = Math.sin(ang) * spd;
+      pt.radius = fxCfg.PARTICLE_RADIUS_MIN + Math.random() * (fxCfg.PARTICLE_RADIUS_MAX - fxCfg.PARTICLE_RADIUS_MIN);
+      pt.maxLife = fxCfg.PARTICLE_LIFE_MIN + Math.random() * (fxCfg.PARTICLE_LIFE_MAX - fxCfg.PARTICLE_LIFE_MIN);
+      pt.life = 0;
+      pt.color = color;
+    }
+  }
+
+  function spawnGroundEffect(kind, x, y, maxRadius, duration) {
+    if (groundEffectPool.activeCount >= Game.CONFIG.POOL.GROUND_EFFECT_INITIAL_CAPACITY) {
+      return null;
+    }
+    var g = groundEffectPool.acquire();
+    g.kind = kind;
+    g.x = x;
+    g.y = y;
+    g.maxRadius = maxRadius;
+    g.duration = duration;
+    g.timer = 0;
+    return g;
+  }
+
+  // ---- 经验豆掉落、自动合豆与两阶段磁吸拾取 ----
+
+  /**
+   * 地面经验豆超出 MAX_GROUND_GEMS 上限时，挑选最旧的若干颗未吸取小豆子合并为 1 颗高经验大豆子（无 GC）
+   */
+  function mergeOldestExpGems(extraExpValue) {
+    var expCfg = Game.CONFIG.EXP;
+    var batchSize = expCfg.MERGE_BATCH_SIZE;
+    var items = expGemPool.items;
+    var count = expGemPool.activeCount;
+
+    mergePickBuf.length = 0;
+
+    // 扫描找最旧（spawnOrder 最小）且尚未进入磁吸的豆子（尽量优先合并普通/中等小豆子）
+    for (var i = 0; i < count; i++) {
+      var gem = items[i];
+      if (gem.magnetState !== GEM_STATE.IDLE) {
+        continue;
+      }
+      var score = gem.spawnOrder + (gem.tier >= 2 ? 1000000 : 0);
+      if (mergePickBuf.length < batchSize) {
+        mergePickBuf.push(gem);
+      } else {
+        // 找到当前选中列表里最“新”的那个，若当前 gem 更旧则替换
+        var newestIdx = 0;
+        var newestScore = mergePickBuf[0].spawnOrder + (mergePickBuf[0].tier >= 2 ? 1000000 : 0);
+        for (var j = 1; j < batchSize; j++) {
+          var s = mergePickBuf[j].spawnOrder + (mergePickBuf[j].tier >= 2 ? 1000000 : 0);
+          if (s > newestScore) {
+            newestScore = s;
+            newestIdx = j;
+          }
+        }
+        if (score < newestScore) {
+          mergePickBuf[newestIdx] = gem;
+        }
+      }
+    }
+
+    var pickedCount = mergePickBuf.length;
+    if (pickedCount === 0) {
+      // 极端情况：全屏豆子都在磁吸飞行中，直接并入第 0 颗不丢经验
+      if (count > 0) {
+        var first = items[0];
+        first.value += extraExpValue;
+        first.tier = resolveGemTier(first.value);
+      }
+      return;
+    }
+
+    // 保留第 0 颗作为合并后的高经验大豆，其余全部回收到对象池
+    var anchor = mergePickBuf[0];
+    var totalVal = anchor.value + extraExpValue;
+    var sumX = anchor.x;
+    var sumY = anchor.y;
+
+    for (var k = 1; k < pickedCount; k++) {
+      var other = mergePickBuf[k];
+      totalVal += other.value;
+      sumX += other.x;
+      sumY += other.y;
+      expGemPool.release(other);
+    }
+
+    anchor.x = sumX / pickedCount;
+    anchor.y = sumY / pickedCount;
+    anchor.value = totalVal;
+    anchor.tier = resolveGemTier(totalVal);
+    anchor.spawnOrder = nextGemOrder++;
+  }
+
+  function spawnExpGem(x, y, value) {
+    var expCfg = Game.CONFIG.EXP;
+    var gemVal = value > 0 ? value : 1;
+
+    if (expGemPool.activeCount >= expCfg.MAX_GROUND_GEMS) {
+      mergeOldestExpGems(gemVal);
+      return null;
+    }
+
+    var gem = expGemPool.acquire();
+    var ang = Math.random() * TWO_PI;
+    var scatter = Math.random() * expCfg.DROP_SCATTER_RADIUS;
+    gem.x = x + Math.cos(ang) * scatter;
+    gem.y = y + Math.sin(ang) * scatter;
+    gem.value = gemVal;
+    gem.tier = resolveGemTier(gemVal);
+    return gem;
+  }
+
+  function grantPlayerExp(amount, state) {
+    var prog = state.progression;
+    prog.exp += amount;
+
+    while (prog.exp >= prog.expToNext) {
+      prog.exp -= prog.expToNext;
+      prog.level += 1;
+      prog.expToNext = getExpForLevel(prog.level);
+      prog.pendingLevelUps += 1;
+    }
+  }
+
+  function updateExpGems(dt, state) {
+    var expCfg = Game.CONFIG.EXP;
+    var player = state.player;
+    var pickupR = player.pickupRadius;
+    var pickupRSq = pickupR * pickupR;
+    var collectRSq = expCfg.COLLECT_RADIUS * expCfg.COLLECT_RADIUS;
+    var bobFreq = expCfg.BOB_FREQ;
+    var recoilDur = expCfg.RECOIL_DURATION;
+    var pullAcc = expCfg.PULL_ACCELERATION;
+    var pullMax = expCfg.PULL_MAX_SPEED;
+
+    var items = expGemPool.items;
+    for (var i = expGemPool.activeCount - 1; i >= 0; i--) {
+      var g = items[i];
+      g.bobPhase += dt * bobFreq;
+
+      var dx = player.x - g.x;
+      var dy = player.y - g.y;
+      var distSq = dx * dx + dy * dy;
+
+      if (g.magnetState === GEM_STATE.IDLE) {
+        if (distSq <= pickupRSq) {
+          g.magnetState = GEM_STATE.RECOIL;
+          g.magnetTimer = recoilDur;
+          var dist = distSq > 0.0001 ? Math.sqrt(distSq) : 1;
+          // 先沿远离主角方向轻微回弹
+          g.vx = (-dx / dist) * expCfg.RECOIL_SPEED;
+          g.vy = (-dy / dist) * expCfg.RECOIL_SPEED;
+          g.pullSpeed = expCfg.PULL_INITIAL_SPEED;
+        }
+      } else if (g.magnetState === GEM_STATE.RECOIL) {
+        g.magnetTimer -= dt;
+        var damp = recoilDur > 0 ? Math.max(0, g.magnetTimer / recoilDur) : 0;
+        g.x += g.vx * damp * dt;
+        g.y += g.vy * damp * dt;
+
+        if (g.magnetTimer <= 0) {
+          g.magnetState = GEM_STATE.PULL;
+          g.pullSpeed = expCfg.PULL_INITIAL_SPEED;
+        }
+      } else {
+        // GEM_STATE.PULL：持续加速飞向主角位置
+        if (distSq <= collectRSq) {
+          var val = g.value;
+          expGemPool.release(g);
+          grantPlayerExp(val, state);
+          spawnSparkBurst(player.x, player.y, expCfg.COLLECT_SPARK_COUNT, expCfg.COLLECT_SPARK_COLOR, 45, 115);
+          continue;
+        }
+
+        g.pullSpeed += pullAcc * dt;
+        if (g.pullSpeed > pullMax) {
+          g.pullSpeed = pullMax;
+        }
+
+        var d = Math.sqrt(distSq);
+        var stepDist = g.pullSpeed * dt;
+        if (stepDist >= d) {
+          var valFast = g.value;
+          expGemPool.release(g);
+          grantPlayerExp(valFast, state);
+          spawnSparkBurst(player.x, player.y, expCfg.COLLECT_SPARK_COUNT, expCfg.COLLECT_SPARK_COLOR, 45, 115);
+          continue;
+        }
+
+        g.x += (dx / d) * stepDist;
+        g.y += (dy / d) * stepDist;
+      }
+    }
+
+    state.combat.activeGemCount = expGemPool.activeCount;
+  }
+
+  // ---- 伤害结算、受击闪白、击退与死亡掉落经验豆 ----
+
+  function damageEnemy(enemy, damage, knockDirX, knockDirY, knockSpeed, sparkColor, state) {
+    if (!enemy || !enemy.active) {
+      return false;
+    }
+
+    var fxCfg = Game.CONFIG.EFFECTS;
+    var spec = Game.CONFIG.ENEMIES.TYPES[enemy.type];
+
+    enemy.hp -= damage;
+    enemy.hitFlash = fxCfg.ENEMY_HIT_FLASH_DURATION;
+
+    if (knockSpeed > 0) {
+      var impulse = knockSpeed * enemy.knockbackResist;
+      enemy.knockVx += knockDirX * impulse;
+      enemy.knockVy += knockDirY * impulse;
+    }
+
+    if (enemy.hp <= 0) {
+      var deathX = enemy.x;
+      var deathY = enemy.y;
+      var dropExp = enemy.expValue;
+      state.combat.killCount += 1;
+      spawnSparkBurst(deathX, deathY, fxCfg.DEATH_SPARK_COUNT, spec.deathSparkColor);
+      enemyPool.release(enemy);
+      spawnExpGem(deathX, deathY, dropExp);
+      return true;
+    }
+
+    spawnSparkBurst(enemy.x, enemy.y, fxCfg.HIT_SPARK_COUNT, sparkColor);
+    return false;
+  }
+
+  // ---- 3 分钟时间轴视野外刷怪器 ----
+
+  function sampleSpawnWave(elapsedTime, out) {
+    var spawnCfg = Game.CONFIG.SPAWN;
+    var timeline = spawnCfg.TIMELINE;
+    var len = timeline.length;
+    var t = elapsedTime;
+    if (t < 0) t = 0;
+    if (t > spawnCfg.MATCH_DURATION) t = spawnCfg.MATCH_DURATION;
+
+    var prev = timeline[0];
+    var next = timeline[len - 1];
+    for (var i = 0; i < len - 1; i++) {
+      if (t >= timeline[i].time && t <= timeline[i + 1].time) {
+        prev = timeline[i];
+        next = timeline[i + 1];
+        break;
+      }
+    }
+
+    var span = next.time - prev.time;
+    var ratio = span > 0 ? (t - prev.time) / span : 1;
+
+    out.targetCount = Math.round(prev.targetCount + (next.targetCount - prev.targetCount) * ratio);
+    out.spawnRate = prev.spawnRate + (next.spawnRate - prev.spawnRate) * ratio;
+    out.wSwarm = prev.weights.swarm + (next.weights.swarm - prev.weights.swarm) * ratio;
+    out.wTank = prev.weights.tank + (next.weights.tank - prev.weights.tank) * ratio;
+    out.wCharger = prev.weights.charger + (next.weights.charger - prev.weights.charger) * ratio;
+    return out;
+  }
+
+  function pickEnemyType(sample) {
+    var total = sample.wSwarm + sample.wTank + sample.wCharger;
+    var roll = Math.random() * total;
+    if (roll < sample.wSwarm) {
+      return 'swarm';
+    }
+    if (roll < sample.wSwarm + sample.wTank) {
+      return 'tank';
+    }
+    return 'charger';
+  }
+
+  function pickOffscreenPoint(camX, camY, marginMin, marginMax, out) {
+    var canvasCfg = Game.CONFIG.CANVAS;
+    var halfW = canvasCfg.DESIGN_WIDTH * 0.5;
+    var halfH = canvasCfg.DESIGN_HEIGHT * 0.5;
+    var margin = marginMin + Math.random() * (marginMax - marginMin);
+
+    var wSpan = canvasCfg.DESIGN_WIDTH + margin * 2;
+    var hSpan = canvasCfg.DESIGN_HEIGHT + margin * 2;
+    var perimeter = (wSpan + hSpan) * 2;
+    var pick = Math.random() * perimeter;
+
+    if (pick < wSpan) {
+      out.x = camX - halfW - margin + pick;
+      out.y = camY - halfH - margin;
+    } else if (pick < wSpan + hSpan) {
+      out.x = camX + halfW + margin;
+      out.y = camY - halfH - margin + (pick - wSpan);
+    } else if (pick < wSpan * 2 + hSpan) {
+      out.x = camX - halfW - margin + (pick - wSpan - hSpan);
+      out.y = camY + halfH + margin;
+    } else {
+      out.x = camX - halfW - margin;
+      out.y = camY - halfH - margin + (pick - wSpan * 2 - hSpan);
+    }
+    return out;
+  }
+
+  function configureEnemyByType(enemy, typeKey) {
+    var types = Game.CONFIG.ENEMIES.TYPES;
+    var spec = types[typeKey] || types.swarm;
+    var chargerCfg = Game.CONFIG.ENEMIES.CHARGER;
+
+    enemy.type = spec.key;
+    enemy.radius = spec.radius;
+    enemy.speed = spec.speed;
+    enemy.hp = spec.maxHp;
+    enemy.maxHp = spec.maxHp;
+    enemy.contactDamage = spec.contactDamage;
+    enemy.expValue = spec.expValue;
+    enemy.knockbackResist = spec.knockbackResist;
+    enemy.animPhase = Math.random() * TWO_PI;
+
+    if (spec.key === 'charger') {
+      enemy.chargeCooldown =
+        chargerCfg.INITIAL_COOLDOWN_MIN +
+        Math.random() * (chargerCfg.INITIAL_COOLDOWN_MAX - chargerCfg.INITIAL_COOLDOWN_MIN);
+    } else {
+      enemy.chargeCooldown = 0;
+    }
+  }
+
+  function spawnEnemy(typeKey, camX, camY, marginMin, marginMax) {
+    if (enemyPool.activeCount >= Game.CONFIG.SPAWN.HARD_CAP) {
+      return null;
+    }
+
+    var enemy = enemyPool.acquire();
+    configureEnemyByType(enemy, typeKey);
+    pickOffscreenPoint(camX, camY, marginMin, marginMax, spawnPos);
+    enemy.x = spawnPos.x;
+    enemy.y = spawnPos.y;
+    return enemy;
+  }
+
+  function updateSpawner(dt, state) {
+    var spawnCfg = Game.CONFIG.SPAWN;
+    sampleSpawnWave(state.elapsedTime, waveSample);
+
+    var target = waveSample.targetCount;
+    if (target > spawnCfg.HARD_CAP) {
+      target = spawnCfg.HARD_CAP;
+    }
+    state.combat.targetEnemyCount = target;
+
+    var active = enemyPool.activeCount;
+    if (active >= target || active >= spawnCfg.HARD_CAP) {
+      spawnAccumulator = 0;
+      return;
+    }
+
+    var deficitRatio = (target - active) / (target > 0 ? target : 1);
+    var rate = waveSample.spawnRate * (1 + deficitRatio * (spawnCfg.CATCHUP_MULTIPLIER - 1));
+    spawnAccumulator += rate * dt;
+
+    var spawnedThisFrame = 0;
+    var maxPerFrame = spawnCfg.MAX_SPAWN_PER_FRAME;
+    var camX = state.camera.x;
+    var camY = state.camera.y;
+
+    while (
+      spawnAccumulator >= 1 &&
+      spawnedThisFrame < maxPerFrame &&
+      enemyPool.activeCount < target &&
+      enemyPool.activeCount < spawnCfg.HARD_CAP
+    ) {
+      var typeKey = pickEnemyType(waveSample);
+      spawnEnemy(typeKey, camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX);
+      spawnAccumulator -= 1;
+      spawnedThisFrame += 1;
+    }
+  }
+
+  // ---- 4 种自动武器逻辑（联动全局攻速倍率） ----
+
+  function findNearestEnemy(originX, originY, range, excludeLightningStamp, queryBuf) {
+    var candidates = enemyGrid.queryRadius(originX, originY, range, queryBuf);
+    var len = candidates.length;
+    var best = null;
+    var bestDistSq = Infinity;
+
+    for (var i = 0; i < len; i++) {
+      var e = candidates[i];
+      if (!e.active) {
+        continue;
+      }
+      if (excludeLightningStamp > 0 && e._lightningStamp === excludeLightningStamp) {
+        continue;
+      }
+      var dx = e.x - originX;
+      var dy = e.y - originY;
+      var dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  function updateOrbitSword(dt, state) {
+    var lv = state.weapons.orbitSword;
+    if (lv <= 0) {
+      activeOrbitSwordCount = 0;
+      return;
+    }
+
+    var swordCfg = Game.CONFIG.WEAPONS.orbitSword;
+    var lvSpec = swordCfg.levels[lv - 1];
+    var player = state.player;
+    var atkSpd = player.attackSpeedMult;
+    var ws = state.weaponState;
+
+    ws.orbitAngle = (ws.orbitAngle + lvSpec.angularSpeed * atkSpd * dt) % TWO_PI;
+
+    var count = lvSpec.count > MAX_ORBIT_SWORDS ? MAX_ORBIT_SWORDS : lvSpec.count;
+    activeOrbitSwordCount = count;
+
+    var hitR = swordCfg.bladeHitRadius;
+    var kb = swordCfg.knockbackSpeed;
+    var sparkColor = swordCfg.sparkColor;
+    var hitInterval = lvSpec.hitInterval / atkSpd;
+
+    for (var s = 0; s < count; s++) {
+      var angle = ws.orbitAngle + (TWO_PI * s) / count;
+      var sx = player.x + Math.cos(angle) * lvSpec.radius;
+      var sy = player.y + Math.sin(angle) * lvSpec.radius;
+
+      var slot = orbitSwords[s];
+      slot.active = true;
+      slot.x = sx;
+      slot.y = sy;
+      slot.angle = angle;
+      slot.length = lvSpec.bladeLength;
+      slot.orbitRadius = lvSpec.radius;
+
+      var hits = enemyGrid.queryRadius(sx, sy, hitR, weaponQueryBuf);
+      var hLen = hits.length;
+      for (var i = 0; i < hLen; i++) {
+        var e = hits[i];
+        if (!e.active || e.swordHitTimer > 0) {
+          continue;
+        }
+        e.swordHitTimer = hitInterval;
+
+        var dx = e.x - player.x;
+        var dy = e.y - player.y;
+        var dist = Math.hypot(dx, dy);
+        var outX = dist > 0.001 ? dx / dist : Math.cos(angle);
+        var outY = dist > 0.001 ? dy / dist : Math.sin(angle);
+
+        damageEnemy(e, lvSpec.damage, outX, outY, kb, sparkColor, state);
+      }
+    }
+  }
+
+  function updateChainLightning(dt, state) {
+    var lv = state.weapons.chainLightning;
+    if (lv <= 0) {
+      return;
+    }
+
+    var ws = state.weaponState;
+    ws.lightningTimer -= dt;
+    if (ws.lightningTimer > 0) {
+      return;
+    }
+
+    var lightCfg = Game.CONFIG.WEAPONS.chainLightning;
+    var lvSpec = lightCfg.levels[lv - 1];
+    var player = state.player;
+
+    var first = findNearestEnemy(player.x, player.y, lvSpec.searchRange, 0, weaponQueryBuf);
+    if (!first) {
+      ws.lightningTimer = 0.12;
+      return;
+    }
+
+    ws.lightningTimer = lvSpec.cooldown / player.attackSpeedMult;
+    lightningVisitStamp += 1;
+    if (lightningVisitStamp >= 0x3fffffff) {
+      lightningVisitStamp = 1;
+    }
+    var visitStamp = lightningVisitStamp;
+
+    var bolt = null;
+    if (lightningPool.activeCount < Game.CONFIG.POOL.LIGHTNING_INITIAL_CAPACITY) {
+      bolt = lightningPool.acquire();
+      bolt.duration = lightCfg.boltDuration;
+      bolt.timer = 0;
+      bolt.seed = Math.random() * 1000;
+      bolt.nodesX[0] = first.x + (Math.random() - 0.5) * 26;
+      bolt.nodesY[0] = first.y - lightCfg.skyDropOffsetY;
+      bolt.nodeCount = 1;
+    }
+
+    var cur = first;
+    var maxChains = lvSpec.chainCount;
+    var kb = lightCfg.knockbackSpeed;
+    var sparkColor = lightCfg.sparkColor;
+
+    for (var hop = 0; hop < maxChains && cur; hop++) {
+      cur._lightningStamp = visitStamp;
+      var curX = cur.x;
+      var curY = cur.y;
+
+      if (bolt && bolt.nodeCount < MAX_LIGHTNING_NODES) {
+        bolt.nodesX[bolt.nodeCount] = curX;
+        bolt.nodesY[bolt.nodeCount] = curY;
+        bolt.nodeCount += 1;
+      }
+
+      var nextTarget = null;
+      if (hop + 1 < maxChains) {
+        nextTarget = findNearestEnemy(curX, curY, lvSpec.jumpRange, visitStamp, aoeQueryBuf);
+      }
+
+      var dx = curX - player.x;
+      var dy = curY - player.y;
+      var dist = Math.hypot(dx, dy);
+      var outX = dist > 0.001 ? dx / dist : 1;
+      var outY = dist > 0.001 ? dy / dist : 0;
+
+      damageEnemy(cur, lvSpec.damage, outX, outY, kb, sparkColor, state);
+      cur = nextTarget;
+    }
+  }
+
+  function updateFrostNova(dt, state) {
+    var lv = state.weapons.frostNova;
+    if (lv <= 0) {
+      return;
+    }
+
+    var ws = state.weaponState;
+    ws.frostTimer -= dt;
+    if (ws.frostTimer > 0) {
+      return;
+    }
+
+    var frostCfg = Game.CONFIG.WEAPONS.frostNova;
+    var lvSpec = frostCfg.levels[lv - 1];
+    var player = state.player;
+
+    ws.frostTimer = lvSpec.cooldown / player.attackSpeedMult;
+    spawnGroundEffect('frostNova', player.x, player.y, lvSpec.radius, frostCfg.ringDuration);
+
+    var hits = enemyGrid.queryRadius(player.x, player.y, lvSpec.radius, weaponQueryBuf);
+    var hLen = hits.length;
+    var kb = frostCfg.knockbackSpeed;
+    var sparkColor = frostCfg.sparkColor;
+
+    for (var i = 0; i < hLen; i++) {
+      var e = hits[i];
+      if (!e.active) {
+        continue;
+      }
+
+      if (lvSpec.slowDuration > e.slowTimer) {
+        e.slowTimer = lvSpec.slowDuration;
+      }
+      if (lvSpec.slowFactor < e.slowFactor) {
+        e.slowFactor = lvSpec.slowFactor;
+      }
+
+      var dx = e.x - player.x;
+      var dy = e.y - player.y;
+      var dist = Math.hypot(dx, dy);
+      var outX = dist > 0.001 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
+      var outY = dist > 0.001 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
+
+      damageEnemy(e, lvSpec.damage, outX, outY, kb, sparkColor, state);
+    }
+  }
+
+  function updateFireballLauncher(dt, state) {
+    var lv = state.weapons.fireball;
+    if (lv <= 0) {
+      return;
+    }
+
+    var ws = state.weaponState;
+    ws.fireballTimer -= dt;
+    if (ws.fireballTimer > 0) {
+      return;
+    }
+
+    var fireCfg = Game.CONFIG.WEAPONS.fireball;
+    var lvSpec = fireCfg.levels[lv - 1];
+    var player = state.player;
+
+    var target = findNearestEnemy(player.x, player.y, lvSpec.searchRange, 0, weaponQueryBuf);
+    if (!target) {
+      ws.fireballTimer = 0.12;
+      return;
+    }
+
+    ws.fireballTimer = lvSpec.cooldown / player.attackSpeedMult;
+
+    var baseAngle = Math.atan2(target.y - player.y, target.x - player.x);
+    var projCount = lvSpec.projectileCount;
+    var spread = fireCfg.spreadRad;
+    var maxCap = Game.CONFIG.POOL.PROJECTILE_INITIAL_CAPACITY;
+
+    for (var i = 0; i < projCount; i++) {
+      if (projectilePool.activeCount >= maxCap) {
+        break;
+      }
+      var offsetIdx = i - (projCount - 1) * 0.5;
+      var ang = baseAngle + offsetIdx * spread;
+      var cosA = Math.cos(ang);
+      var sinA = Math.sin(ang);
+
+      var proj = projectilePool.acquire();
+      proj.kind = 'fireball';
+      proj.x = player.x + cosA * fireCfg.spawnOffset;
+      proj.y = player.y + sinA * fireCfg.spawnOffset;
+      proj.vx = cosA * lvSpec.speed;
+      proj.vy = sinA * lvSpec.speed;
+      proj.radius = fireCfg.projectileRadius;
+      proj.damage = lvSpec.damage;
+      proj.explosionRadius = lvSpec.explosionRadius;
+      proj.maxLife = fireCfg.maxTravelTime;
+      proj.life = 0;
+      proj.trailTimer = 0;
+    }
+  }
+
+  function explodeFireball(proj, state) {
+    var fireCfg = Game.CONFIG.WEAPONS.fireball;
+    var fxCfg = Game.CONFIG.EFFECTS;
+
+    spawnGroundEffect('fireBlast', proj.x, proj.y, proj.explosionRadius, fireCfg.blastDuration);
+    spawnSparkBurst(proj.x, proj.y, fxCfg.EXPLOSION_SPARK_COUNT, fireCfg.sparkColor);
+
+    var aoeHits = enemyGrid.queryRadius(proj.x, proj.y, proj.explosionRadius, aoeQueryBuf);
+    var len = aoeHits.length;
+    var kb = fireCfg.knockbackSpeed;
+
+    for (var i = 0; i < len; i++) {
+      var e = aoeHits[i];
+      if (!e.active) {
+        continue;
+      }
+      var dx = e.x - proj.x;
+      var dy = e.y - proj.y;
+      var dist = Math.hypot(dx, dy);
+      var outX = dist > 0.001 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
+      var outY = dist > 0.001 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
+
+      damageEnemy(e, proj.damage, outX, outY, kb, fireCfg.sparkColor, state);
+    }
+  }
+
+  function updateProjectiles(dt, state) {
+    var fireCfg = Game.CONFIG.WEAPONS.fireball;
+    var items = projectilePool.items;
+
+    for (var i = projectilePool.activeCount - 1; i >= 0; i--) {
+      var p = items[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        projectilePool.release(p);
+        continue;
+      }
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      p.trailTimer += dt;
+      if (p.trailTimer >= fireCfg.trailSpawnInterval) {
+        p.trailTimer = 0;
+        spawnSparkBurst(p.x, p.y, 1, fireCfg.sparkColor, 18, 52);
+      }
+
+      var hits = enemyGrid.queryRadius(p.x, p.y, p.radius, weaponQueryBuf);
+      var hitEnemy = false;
+      for (var h = 0; h < hits.length; h++) {
+        if (hits[h].active) {
+          hitEnemy = true;
+          break;
+        }
+      }
+
+      if (hitEnemy) {
+        explodeFireball(p, state);
+        projectilePool.release(p);
+      }
+    }
+  }
+
+  function updateWeapons(dt, state) {
+    updateOrbitSword(dt, state);
+    updateChainLightning(dt, state);
+    updateFrostNova(dt, state);
+    updateFireballLauncher(dt, state);
+    updateProjectiles(dt, state);
+  }
+
+  // ---- 手动大招「哈气清波」 ----
+
+  function triggerUltimate(state) {
+    if (state.paused) {
+      return false;
+    }
+    var ult = state.ultimate;
+    if (ult.cooldownTimer > 0) {
+      return false;
+    }
+
+    var cfg = Game.CONFIG;
+    var ultCfg = cfg.ULTIMATE;
+    var player = state.player;
+    var cam = state.camera;
+
+    ult.cooldownTimer = ultCfg.COOLDOWN;
+
+    spawnGroundEffect('ultimateWave', player.x, player.y, ultCfg.WAVE_MAX_RADIUS, ultCfg.WAVE_DURATION);
+
+    var pCount = ultCfg.BURST_PARTICLE_COUNT;
+    var maxCap = cfg.POOL.PARTICLE_INITIAL_CAPACITY;
+    var fxCfg = cfg.EFFECTS;
+    for (var p = 0; p < pCount; p++) {
+      if (particlePool.activeCount >= maxCap) {
+        break;
+      }
+      var pt = particlePool.acquire();
+      var ang = (TWO_PI * p) / pCount + (Math.random() - 0.5) * 0.14;
+      var cosA = Math.cos(ang);
+      var sinA = Math.sin(ang);
+      var spd = ultCfg.PARTICLE_SPEED_MIN + Math.random() * (ultCfg.PARTICLE_SPEED_MAX - ultCfg.PARTICLE_SPEED_MIN);
+      pt.x = player.x + cosA * (player.radius + 10);
+      pt.y = player.y + sinA * (player.radius + 10);
+      pt.vx = cosA * spd;
+      pt.vy = sinA * spd;
+      pt.radius = fxCfg.PARTICLE_RADIUS_MAX;
+      pt.maxLife = 0.42;
+      pt.life = 0;
+      pt.color = ultCfg.PARTICLE_COLOR;
+    }
+
+    var halfW = cfg.CANVAS.DESIGN_WIDTH * 0.5 + ultCfg.SCREEN_HIT_PADDING;
+    var halfH = cfg.CANVAS.DESIGN_HEIGHT * 0.5 + ultCfg.SCREEN_HIT_PADDING;
+    var items = enemyPool.items;
+
+    for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
+      var e = items[i];
+      if (Math.abs(e.x - cam.x) > halfW || Math.abs(e.y - cam.y) > halfH) {
+        continue;
+      }
+
+      var dx = e.x - player.x;
+      var dy = e.y - player.y;
+      var dist = Math.hypot(dx, dy);
+      var outX = dist > 0.001 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
+      var outY = dist > 0.001 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
+
+      if (e.type === 'charger') {
+        e.aiState = AI_STATE.CHASE;
+        e.aiTimer = 0;
+        e.telegraphProgress = 0;
+      }
+
+      damageEnemy(e, ultCfg.DAMAGE, outX, outY, ultCfg.KNOCKBACK_SPEED, ultCfg.PARTICLE_COLOR, state);
+    }
+
+    state.combat.activeEnemyCount = enemyPool.activeCount;
+    state.combat.activeGemCount = expGemPool.activeCount;
+    return true;
+  }
+
+  // ---- 怪群 AI（含冲锋怪并发蓄力上限）、减速、击退、防重叠与主角受击结算 ----
+
+  function applyPlayerDamage(damage, state) {
+    var player = state.player;
+    var pCfg = Game.CONFIG.PLAYER;
+    var fxCfg = Game.CONFIG.EFFECTS;
+
+    if (player.invulnTimer > 0) {
+      return false;
+    }
+
+    player.hp -= damage;
+    if (player.hp < 0) {
+      player.hp = 0;
+    }
+    player.invulnTimer = pCfg.INVULN_DURATION;
+    player.hitFlashTimer = pCfg.HIT_FLASH_DURATION;
+
+    spawnSparkBurst(
+      player.x,
+      player.y,
+      fxCfg.PLAYER_HURT_SPARK_COUNT,
+      fxCfg.PLAYER_HURT_SPARK_COLOR,
+      90,
+      195
+    );
+    return true;
+  }
+
+  function updateEnemies(dt, state) {
+    var cfg = Game.CONFIG;
+    var enemyCfg = cfg.ENEMIES;
+    var sepCfg = enemyCfg.SEPARATION;
+    var chargerCfg = enemyCfg.CHARGER;
+    var spawnCfg = cfg.SPAWN;
+    var pCfg = cfg.PLAYER;
+    var types = enemyCfg.TYPES;
+    var player = state.player;
+    var cam = state.camera;
+
+    var halfW = cfg.CANVAS.DESIGN_WIDTH * 0.5;
+    var halfH = cfg.CANVAS.DESIGN_HEIGHT * 0.5;
+    var repositionDistSq = spawnCfg.REPOSITION_DISTANCE * spawnCfg.REPOSITION_DISTANCE;
+    var dashTotalDist = chargerCfg.DASH_SPEED * chargerCfg.DASH_DURATION;
+    var triggerMinSq = chargerCfg.MIN_TRIGGER_RANGE * chargerCfg.MIN_TRIGGER_RANGE;
+    var triggerMaxSq = chargerCfg.TRIGGER_RANGE * chargerCfg.TRIGGER_RANGE;
+    var viewMargin = chargerCfg.VIEW_TRIGGER_MARGIN;
+    var maxConcurrentWindup = chargerCfg.MAX_CONCURRENT_WINDUP;
+    var kbDamp = Math.exp(-cfg.EFFECTS.KNOCKBACK_DAMPING * dt);
+
+    var items = enemyPool.items;
+    var count = enemyPool.activeCount;
+
+    // 统计当前正在蓄力画红线的冲锋怪数量，严格遵守并发上限
+    var activeWindupCount = 0;
+    for (var w = 0; w < count; w++) {
+      var we = items[w];
+      if (we.type === 'charger' && we.aiState === AI_STATE.WINDUP) {
+        activeWindupCount += 1;
+      }
+    }
+
+    for (var j = 0; j < count; j++) {
+      var e = items[j];
+      var spec = types[e.type];
+
+      if (e.hitFlash > 0) {
+        e.hitFlash -= dt;
+        if (e.hitFlash < 0) e.hitFlash = 0;
+      }
+      if (e.swordHitTimer > 0) {
+        e.swordHitTimer -= dt;
+        if (e.swordHitTimer < 0) e.swordHitTimer = 0;
+      }
+
+      var speedMult = 1;
+      if (e.slowTimer > 0) {
+        e.slowTimer -= dt;
+        if (e.slowTimer <= 0) {
+          e.slowTimer = 0;
+          e.slowFactor = 1;
+        } else {
+          speedMult = e.slowFactor;
+        }
+      }
+
+      e.animPhase += dt * spec.animFreq * speedMult;
+
+      var dxP = player.x - e.x;
+      var dyP = player.y - e.y;
+      var distSqP = dxP * dxP + dyP * dyP;
+
+      if (distSqP > repositionDistSq) {
+        if (e.type === 'charger' && e.aiState === AI_STATE.WINDUP) {
+          activeWindupCount -= 1;
+        }
+        pickOffscreenPoint(cam.x, cam.y, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, spawnPos);
+        e.x = spawnPos.x;
+        e.y = spawnPos.y;
+        e.knockVx = 0;
+        e.knockVy = 0;
+        e.aiState = AI_STATE.CHASE;
+        e.aiTimer = 0;
+        e.telegraphProgress = 0;
+        continue;
+      }
+
+      var distP = distSqP > 0.0001 ? Math.sqrt(distSqP) : 0;
+      var dirPX = distP > 0 ? dxP / distP : 0;
+      var dirPY = distP > 0 ? dyP / distP : 0;
+
+      var hurtDist = player.radius + e.radius - pCfg.HURT_RADIUS_MARGIN;
+      if (hurtDist > 0 && distSqP <= hurtDist * hurtDist) {
+        applyPlayerDamage(e.contactDamage, state);
+      }
+
+      var moveVx = 0;
+      var moveVy = 0;
+      var sepResist = 1;
+
+      if (e.type === 'charger') {
+        if (e.aiState === AI_STATE.CHASE) {
+          moveVx = dirPX * e.speed * speedMult;
+          moveVy = dirPY * e.speed * speedMult;
+
+          if (e.chargeCooldown > 0) {
+            e.chargeCooldown -= dt;
+          }
+
+          var inVisibleRange =
+            Math.abs(e.x - cam.x) <= halfW - viewMargin &&
+            Math.abs(e.y - cam.y) <= halfH - viewMargin;
+
+          if (
+            activeWindupCount < maxConcurrentWindup &&
+            e.chargeCooldown <= 0 &&
+            inVisibleRange &&
+            distSqP >= triggerMinSq &&
+            distSqP <= triggerMaxSq &&
+            distP > 0
+          ) {
+            e.aiState = AI_STATE.WINDUP;
+            e.aiTimer = chargerCfg.WINDUP_DURATION;
+            e.chargeDirX = dirPX;
+            e.chargeDirY = dirPY;
+            e.telegraphStartX = e.x;
+            e.telegraphStartY = e.y;
+            e.telegraphEndX = e.x + dirPX * dashTotalDist;
+            e.telegraphEndY = e.y + dirPY * dashTotalDist;
+            e.telegraphProgress = 0;
+            moveVx = 0;
+            moveVy = 0;
+            sepResist = sepCfg.WINDUP_RESIST_SCALE;
+            activeWindupCount += 1;
+          }
+        } else if (e.aiState === AI_STATE.WINDUP) {
+          e.aiTimer -= dt;
+          var windupDur = chargerCfg.WINDUP_DURATION;
+          e.telegraphProgress = windupDur > 0 ? Math.min(1, 1 - Math.max(0, e.aiTimer) / windupDur) : 1;
+
+          e.telegraphStartX = e.x;
+          e.telegraphStartY = e.y;
+          e.telegraphEndX = e.x + e.chargeDirX * dashTotalDist;
+          e.telegraphEndY = e.y + e.chargeDirY * dashTotalDist;
+          sepResist = sepCfg.WINDUP_RESIST_SCALE;
+
+          if (e.aiTimer <= 0) {
+            e.aiState = AI_STATE.DASH;
+            e.aiTimer = chargerCfg.DASH_DURATION;
+            e.telegraphProgress = 0;
+            activeWindupCount -= 1;
+          }
+        } else {
+          e.aiTimer -= dt;
+          moveVx = e.chargeDirX * chargerCfg.DASH_SPEED * speedMult;
+          moveVy = e.chargeDirY * chargerCfg.DASH_SPEED * speedMult;
+          sepResist = sepCfg.DASH_RESIST_SCALE;
+
+          if (e.aiTimer <= 0) {
+            e.aiState = AI_STATE.CHASE;
+            e.aiTimer = 0;
+            e.chargeCooldown = chargerCfg.COOLDOWN_DURATION;
+          }
+        }
+      } else {
+        moveVx = dirPX * e.speed * speedMult;
+        moveVy = dirPY * e.speed * speedMult;
+      }
+
+      var neighbors = enemyGrid.queryRadius(e.x, e.y, e.radius + sepCfg.PADDING, sepQueryBuf);
+      var nLen = neighbors.length;
+      var pushX = 0;
+      var pushY = 0;
+      var resolved = 0;
+      var maxNeighbors = sepCfg.MAX_NEIGHBORS;
+      var pad = sepCfg.PADDING;
+
+      for (var k = 0; k < nLen && resolved < maxNeighbors; k++) {
+        var other = neighbors[k];
+        if (other === e || !other.active) {
+          continue;
+        }
+        var ndx = e.x - other.x;
+        var ndy = e.y - other.y;
+        var minDist = e.radius + other.radius + pad;
+        var ndSq = ndx * ndx + ndy * ndy;
+
+        if (ndSq < minDist * minDist) {
+          var ux;
+          var uy;
+          var overlap;
+          if (ndSq < 0.0001) {
+            var fallbackAngle = e.id * GOLDEN_ANGLE;
+            ux = Math.cos(fallbackAngle);
+            uy = Math.sin(fallbackAngle);
+            overlap = 1;
+          } else {
+            var nd = Math.sqrt(ndSq);
+            ux = ndx / nd;
+            uy = ndy / nd;
+            overlap = (minDist - nd) / minDist;
+          }
+
+          var massWeight = other.radius / (e.radius + other.radius);
+          pushX += ux * overlap * massWeight;
+          pushY += uy * overlap * massWeight;
+          resolved += 1;
+        }
+      }
+
+      var pushLenSq = pushX * pushX + pushY * pushY;
+      var maxPush = sepCfg.MAX_PUSH;
+      if (pushLenSq > maxPush * maxPush) {
+        var pushScale = maxPush / Math.sqrt(pushLenSq);
+        pushX *= pushScale;
+        pushY *= pushScale;
+      }
+
+      var sepVx = pushX * sepCfg.STRENGTH * sepResist;
+      var sepVy = pushY * sepCfg.STRENGTH * sepResist;
+
+      var minPlayerDist = e.radius + player.radius + sepCfg.PLAYER_PADDING;
+      if (e.aiState !== AI_STATE.DASH && distSqP < minPlayerDist * minPlayerDist) {
+        var pOverlap = distP > 0 ? (minPlayerDist - distP) / minPlayerDist : 1;
+        var awayX = distP > 0 ? -dirPX : Math.cos(e.id * GOLDEN_ANGLE);
+        var awayY = distP > 0 ? -dirPY : Math.sin(e.id * GOLDEN_ANGLE);
+        sepVx += awayX * pOverlap * sepCfg.PLAYER_PUSH_STRENGTH;
+        sepVy += awayY * pOverlap * sepCfg.PLAYER_PUSH_STRENGTH;
+      }
+
+      e.vx = moveVx + sepVx + e.knockVx;
+      e.vy = moveVy + sepVy + e.knockVy;
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+
+      e.knockVx *= kbDamp;
+      e.knockVy *= kbDamp;
+      if (e.knockVx * e.knockVx + e.knockVy * e.knockVy < 4) {
+        e.knockVx = 0;
+        e.knockVy = 0;
+      }
+
+      if (e.type === 'charger' && e.aiState !== AI_STATE.CHASE) {
+        if (e.chargeDirX > 0.05) e.facingSign = 1;
+        else if (e.chargeDirX < -0.05) e.facingSign = -1;
+      } else if (dirPX > 0.05) {
+        e.facingSign = 1;
+      } else if (dirPX < -0.05) {
+        e.facingSign = -1;
+      }
+    }
+  }
+
+  // ---- 特效生命周期推进 ----
+
+  function updateEffects(dt) {
+    var gItems = groundEffectPool.items;
+    for (var g = groundEffectPool.activeCount - 1; g >= 0; g--) {
+      var ge = gItems[g];
+      ge.timer += dt;
+      if (ge.timer >= ge.duration) {
+        groundEffectPool.release(ge);
+      }
+    }
+
+    var lItems = lightningPool.items;
+    for (var l = lightningPool.activeCount - 1; l >= 0; l--) {
+      var lb = lItems[l];
+      lb.timer += dt;
+      if (lb.timer >= lb.duration) {
+        lightningPool.release(lb);
+      }
+    }
+
+    var drag = Math.exp(-Game.CONFIG.EFFECTS.PARTICLE_DRAG * dt);
+    var pItems = particlePool.items;
+    for (var p = particlePool.activeCount - 1; p >= 0; p--) {
+      var pt = pItems[p];
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) {
+        particlePool.release(pt);
+        continue;
+      }
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= drag;
+      pt.vy *= drag;
+    }
+  }
+
+  function updateTimers(dt, state) {
+    var player = state.player;
+    if (player.invulnTimer > 0) {
+      player.invulnTimer -= dt;
+      if (player.invulnTimer < 0) player.invulnTimer = 0;
+    }
+    if (player.hitFlashTimer > 0) {
+      player.hitFlashTimer -= dt;
+      if (player.hitFlashTimer < 0) player.hitFlashTimer = 0;
+    }
+
+    var ult = state.ultimate;
+    if (ult.cooldownTimer > 0) {
+      ult.cooldownTimer -= dt;
+      if (ult.cooldownTimer < 0) ult.cooldownTimer = 0;
+    }
+  }
+
+  function rebuildEnemyGrid() {
+    enemyGrid.clear();
+    var items = enemyPool.items;
+    var count = enemyPool.activeCount;
+    for (var i = 0; i < count; i++) {
+      enemyGrid.insert(items[i]);
+    }
+  }
+
+  // ---- 三选一升级卡池与被动属性重算 ----
+
+  function recalcPlayerStats(state, healDelta) {
+    var pCfg = Game.CONFIG.PLAYER;
+    var pasCfg = Game.CONFIG.PASSIVES;
+    var pas = state.passives;
+    var player = state.player;
+
+    var speedLv = pas.moveSpeed || 0;
+    var pickupLv = pas.pickupRange || 0;
+    var hpLv = pas.maxHp || 0;
+    var atkLv = pas.attackSpeed || 0;
+
+    player.speed = pCfg.MOVE_SPEED * (1 + (speedLv * pasCfg.moveSpeed.perLevelPct) / 100);
+    player.pickupRadius = pCfg.PICKUP_RADIUS * (1 + (pickupLv * pasCfg.pickupRange.perLevelPct) / 100);
+    player.attackSpeedMult = 1 + (atkLv * pasCfg.attackSpeed.perLevelPct) / 100;
+
+    var newMaxHp = pCfg.MAX_HP + hpLv * pasCfg.maxHp.perLevelFlat;
+    player.maxHp = newMaxHp;
+    if (healDelta > 0) {
+      player.hp = Math.min(newMaxHp, player.hp + healDelta);
+    } else if (player.hp > newMaxHp) {
+      player.hp = newMaxHp;
+    }
+  }
+
+  function buildPassiveDesc(spec) {
+    if (spec.perLevelFlat !== undefined) {
+      return spec.descTemplate.replace('{val}', String(spec.perLevelFlat));
+    }
+    return spec.descTemplate.replace('{pct}', String(spec.perLevelPct));
+  }
+
+  /**
+   * 抽取 3 张随机不重复升级卡牌（包含新武器解锁、已有武器升级、4 种通用被动）
+   */
+  function rollUpgradeChoices(state) {
+    var cfg = Game.CONFIG;
+    var wCfg = cfg.WEAPONS;
+    var pCfg = cfg.PASSIVES;
+    var upgCfg = cfg.UPGRADE;
+    var candidates = [];
+
+    // 1. 武器候选（新解锁 & 已有武器升级）
+    var wOrder = wCfg.ORDER;
+    for (var i = 0; i < wOrder.length; i++) {
+      var wKey = wOrder[i];
+      var curLv = state.weapons[wKey] || 0;
+      if (curLv >= wCfg.MAX_LEVEL) {
+        continue;
+      }
+      var wSpec = wCfg[wKey];
+      var nextLv = curLv + 1;
+      var isUnlock = curLv === 0;
+      var lvInfo = wSpec.levels[nextLv - 1];
+
+      candidates.push({
+        id: 'weapon_' + wKey,
+        category: isUnlock ? 'weapon_unlock' : 'weapon_upgrade',
+        key: wKey,
+        name: wSpec.name,
+        badgeText: isUnlock ? '新武器' : '武器升级',
+        levelText: isUnlock ? 'Lv.1' : 'Lv.' + curLv + ' → Lv.' + nextLv,
+        desc: isUnlock ? wSpec.unlockDesc : lvInfo.upgradeDesc,
+        accentColor: wSpec.accentColor,
+        badgeBg: wSpec.badgeBg
+      });
+    }
+
+    // 2. 4 种通用被动候选
+    var pOrder = pCfg.ORDER;
+    for (var j = 0; j < pOrder.length; j++) {
+      var pKey = pOrder[j];
+      var pCurLv = state.passives[pKey] || 0;
+      if (pCurLv >= pCfg.MAX_LEVEL) {
+        continue;
+      }
+      var pSpec = pCfg[pKey];
+      var pNextLv = pCurLv + 1;
+
+      candidates.push({
+        id: 'passive_' + pKey,
+        category: 'passive',
+        key: pKey,
+        name: pSpec.name,
+        badgeText: '通用被动',
+        levelText: pCurLv === 0 ? 'Lv.1' : 'Lv.' + pCurLv + ' → Lv.' + pNextLv,
+        desc: buildPassiveDesc(pSpec),
+        accentColor: pSpec.accentColor,
+        badgeBg: pSpec.badgeBg
+      });
+    }
+
+    // Fisher-Yates 洗牌保证完全随机不重复
+    for (var k = candidates.length - 1; k > 0; k--) {
+      var r = Math.floor(Math.random() * (k + 1));
+      var tmp = candidates[k];
+      candidates[k] = candidates[r];
+      candidates[r] = tmp;
+    }
+
+    var choiceCount = upgCfg.CHOICE_COUNT;
+    var selected = candidates.slice(0, choiceCount);
+
+    // 极端满级兜底
+    while (selected.length < choiceCount) {
+      var fb = upgCfg.FALLBACK_CARD;
+      selected.push({
+        id: fb.id + '_' + selected.length,
+        category: 'fallback_heal',
+        key: 'fallback_heal',
+        name: fb.name,
+        badgeText: fb.badgeText,
+        levelText: '+' + upgCfg.FALLBACK_HEAL_AMOUNT + ' HP',
+        desc: fb.desc,
+        accentColor: fb.accentColor,
+        badgeBg: 'rgba(99, 230, 154, 0.16)'
+      });
+    }
+
+    return selected;
+  }
+
+  function applyUpgradeChoice(state, choice) {
+    if (!choice) {
+      return;
+    }
+
+    if (choice.category === 'weapon_unlock' || choice.category === 'weapon_upgrade') {
+      Game.Combat.upgradeWeapon(state, choice.key);
+    } else if (choice.category === 'passive') {
+      var pCfg = Game.CONFIG.PASSIVES;
+      var cur = state.passives[choice.key] || 0;
+      if (cur < pCfg.MAX_LEVEL) {
+        state.passives[choice.key] = cur + 1;
+        var healDelta = choice.key === 'maxHp' ? pCfg.maxHp.perLevelFlat : 0;
+        recalcPlayerStats(state, healDelta);
+      }
+    } else if (choice.category === 'fallback_heal') {
+      var heal = Game.CONFIG.UPGRADE.FALLBACK_HEAL_AMOUNT;
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + heal);
+    }
+  }
+
+  Game.Combat = {
+    AI_STATE: AI_STATE,
+    GEM_STATE: GEM_STATE,
+
+    init: function () {
+      var cfg = Game.CONFIG;
+      var poolCfg = cfg.POOL;
+      var gridCfg = cfg.GRID;
+
+      enemyPool = new Game.ObjectPool(createEnemy, resetEnemy, poolCfg.ENEMY_INITIAL_CAPACITY);
+      projectilePool = new Game.ObjectPool(createProjectile, resetProjectile, poolCfg.PROJECTILE_INITIAL_CAPACITY);
+      groundEffectPool = new Game.ObjectPool(createGroundEffect, resetGroundEffect, poolCfg.GROUND_EFFECT_INITIAL_CAPACITY);
+      lightningPool = new Game.ObjectPool(createLightningBolt, resetLightningBolt, poolCfg.LIGHTNING_INITIAL_CAPACITY);
+      particlePool = new Game.ObjectPool(createParticle, resetParticle, poolCfg.PARTICLE_INITIAL_CAPACITY);
+      expGemPool = new Game.ObjectPool(createExpGem, resetExpGem, poolCfg.EXP_GEM_INITIAL_CAPACITY);
+
+      enemyGrid = new Game.SpatialHashGrid(
+        gridCfg.CELL_SIZE,
+        gridCfg.TABLE_SIZE,
+        gridCfg.QUERY_BUFFER_CAPACITY
+      );
+
+      sepQueryBuf = new Array(gridCfg.QUERY_BUFFER_CAPACITY);
+      sepQueryBuf.length = 0;
+      weaponQueryBuf = new Array(gridCfg.QUERY_BUFFER_CAPACITY);
+      weaponQueryBuf.length = 0;
+      aoeQueryBuf = new Array(gridCfg.QUERY_BUFFER_CAPACITY);
+      aoeQueryBuf.length = 0;
+      mergePickBuf = new Array(cfg.EXP.MERGE_BATCH_SIZE);
+      mergePickBuf.length = 0;
+
+      nextEnemyId = 1;
+      nextGemOrder = 1;
+      lightningVisitStamp = 1;
+      spawnAccumulator = 0;
+      activeOrbitSwordCount = 0;
+    },
+
+    reset: function (state) {
+      if (enemyPool) enemyPool.releaseAll();
+      if (projectilePool) projectilePool.releaseAll();
+      if (groundEffectPool) groundEffectPool.releaseAll();
+      if (lightningPool) lightningPool.releaseAll();
+      if (particlePool) particlePool.releaseAll();
+      if (expGemPool) expGemPool.releaseAll();
+      if (enemyGrid) enemyGrid.clear();
+      spawnAccumulator = 0;
+      activeOrbitSwordCount = 0;
+
+      if (state) {
+        if (state.combat) {
+          state.combat.activeEnemyCount = 0;
+          state.combat.activeGemCount = 0;
+          state.combat.targetEnemyCount = Game.CONFIG.SPAWN.START_TARGET_COUNT;
+          state.combat.killCount = 0;
+        }
+        if (state.ultimate) {
+          state.ultimate.cooldownTimer = 0;
+        }
+        if (state.progression) {
+          state.progression.level = Game.CONFIG.EXP.START_LEVEL;
+          state.progression.exp = 0;
+          state.progression.expToNext = getExpForLevel(Game.CONFIG.EXP.START_LEVEL);
+          state.progression.pendingLevelUps = 0;
+        }
+        recalcPlayerStats(state, 0);
+      }
+    },
+
+    update: function (dt, state) {
+      updateTimers(dt, state);
+      updateSpawner(dt, state);
+      rebuildEnemyGrid();
+      updateWeapons(dt, state);
+      updateEnemies(dt, state);
+      updateExpGems(dt, state);
+      updateEffects(dt);
+      state.combat.activeEnemyCount = enemyPool.activeCount;
+      state.combat.activeGemCount = expGemPool.activeCount;
+    },
+
+    triggerUltimate: triggerUltimate,
+    getExpForLevel: getExpForLevel,
+    spawnExpGem: spawnExpGem,
+    recalcPlayerStats: recalcPlayerStats,
+    rollUpgradeChoices: rollUpgradeChoices,
+    applyUpgradeChoice: applyUpgradeChoice,
+
+    upgradeWeapon: function (state, weaponKey) {
+      var maxLv = Game.CONFIG.WEAPONS.MAX_LEVEL;
+      var cur = state.weapons[weaponKey] || 0;
+      if (cur < maxLv) {
+        state.weapons[weaponKey] = cur + 1;
+        if (cur === 0) {
+          if (weaponKey === 'chainLightning') state.weaponState.lightningTimer = 0.2;
+          if (weaponKey === 'frostNova') state.weaponState.frostTimer = 0.25;
+          if (weaponKey === 'fireball') state.weaponState.fireballTimer = 0.2;
+        }
+      }
+      return state.weapons[weaponKey];
+    },
+
+    getEnemyPool: function () { return enemyPool; },
+    getProjectilePool: function () { return projectilePool; },
+    getGroundEffectPool: function () { return groundEffectPool; },
+    getLightningPool: function () { return lightningPool; },
+    getParticlePool: function () { return particlePool; },
+    getExpGemPool: function () { return expGemPool; },
+    getEnemyGrid: function () { return enemyGrid; },
+    getOrbitSwords: function () { return orbitSwords; },
+    getActiveOrbitSwordCount: function () { return activeOrbitSwordCount; },
+    getActiveEnemyCount: function () { return enemyPool ? enemyPool.activeCount : 0; }
+  };
+})(window.Game = window.Game || {});
