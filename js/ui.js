@@ -2,12 +2,13 @@
   'use strict';
 
   /**
-   * 局内 HUD 与弹窗交互模块（Step 4）：
+   * 局内 HUD 与弹窗交互模块（Step 5）：
    * - 顶部通栏经验条
    * - 左上角主角血条 + 当前等级
    * - 右上角击杀计数 + 3:00 倒计时 + 可开关小巧 FPS + 暂停按钮
+   * - 顶部居中关底 Boss 大血条 + Boss 出场/二阶段醒目提示横幅
    * - 底部左侧武器技能栏（含紧凑被动小标）+ 右下角「哈气清波」大招冷却按钮
-   * - 三选一升级弹窗（暂停战斗，点击卡牌立刻应用并恢复）+ 极简手动暂停遮罩
+   * - 三选一升级弹窗 + 极简暂停遮罩 + 模拟看广告复活弹窗 + 局终结算弹窗
    * - 所有 UI 容器与按钮均阻止事件冒泡，杜绝误触发画布虚拟摇杆
    */
   var expFillEl = null;
@@ -17,7 +18,17 @@
   var killsTextEl = null;
   var timerEl = null;
   var fpsBtnEl = null;
+  var muteBtnEl = null;
   var pauseBtnEl = null;
+
+  var bossHudEl = null;
+  var bossNameEl = null;
+  var bossPhaseBadgeEl = null;
+  var bossHpTextEl = null;
+  var bossHpFillEl = null;
+  var bossBannerEl = null;
+  var bossBannerTitleEl = null;
+  var bossBannerSubEl = null;
 
   var skillBarEl = null;
   var passiveBarEl = null;
@@ -34,9 +45,24 @@
   var pauseSummaryEl = null;
   var resumeBtnEl = null;
 
+  var reviveModalEl = null;
+  var reviveBtnEl = null;
+  var reviveSkipBtnEl = null;
+
+  var resultModalEl = null;
+  var resultBadgeEl = null;
+  var resultTitleEl = null;
+  var resultSubtitleEl = null;
+  var resultTimeEl = null;
+  var resultKillsEl = null;
+  var resultLevelEl = null;
+  var restartBtnEl = null;
+
   var showFps = true;
   var activeChoices = null;
   var onSelectUpgradeCb = null;
+  var reviveLoading = false;
+  var reviveTimerId = 0;
 
   // 脏检查缓存，避免无变化时频繁操作 DOM
   var lastExpPct = -1;
@@ -53,6 +79,12 @@
   var lastUltReady = null;
   var lastUltText = '';
   var lastUltPct = -1;
+  var lastBossVisible = null;
+  var lastBossPhase = -1;
+  var lastBossHpPct = -1;
+  var lastBossHpText = '';
+  var lastBannerVisible = null;
+  var lastBannerKey = '';
   var hudRefreshTimer = 0;
 
   // 武器与被动极简矢量图标 SVG（零外部依赖）
@@ -105,6 +137,53 @@
     var mins = Math.floor(sec / 60);
     var rem = sec % 60;
     return (mins < 10 ? '0' : '') + mins + ':' + (rem < 10 ? '0' : '') + rem;
+  }
+
+  function formatElapsed(seconds) {
+    var sec = Math.floor(Math.max(0, seconds));
+    var mins = Math.floor(sec / 60);
+    var rem = sec % 60;
+    return (mins < 10 ? '0' : '') + mins + ':' + (rem < 10 ? '0' : '') + rem;
+  }
+
+  function cancelReviveTimer() {
+    if (reviveTimerId) {
+      window.clearTimeout(reviveTimerId);
+      reviveTimerId = 0;
+    }
+    reviveLoading = false;
+    if (reviveBtnEl) {
+      reviveBtnEl.disabled = false;
+      reviveBtnEl.classList.remove('is-loading');
+      reviveBtnEl.textContent = '看广告复活（满血 + 清怪）';
+    }
+    if (reviveSkipBtnEl) {
+      reviveSkipBtnEl.disabled = false;
+    }
+  }
+
+  function resetDirtyCaches() {
+    lastExpPct = -1;
+    lastLevel = -1;
+    lastHpText = '';
+    lastHpPct = -1;
+    lastHpTier = '';
+    lastKills = -1;
+    lastTimerText = '';
+    lastTimerUrgent = null;
+    lastFpsText = '';
+    lastSkillSig = '';
+    lastPassiveSig = '';
+    lastUltReady = null;
+    lastUltText = '';
+    lastUltPct = -1;
+    lastBossVisible = null;
+    lastBossPhase = -1;
+    lastBossHpPct = -1;
+    lastBossHpText = '';
+    lastBannerVisible = null;
+    lastBannerKey = '';
+    hudRefreshTimer = 0;
   }
 
   function renderTopHud(state) {
@@ -193,6 +272,78 @@
       if (fpsBtnEl) {
         fpsBtnEl.textContent = fpsText;
         fpsBtnEl.classList.toggle('is-off', !showFps);
+      }
+    }
+  }
+
+  function renderBossHud(state) {
+    var boss = state.boss;
+    var visible = !!(boss && boss.active);
+
+    if (visible !== lastBossVisible) {
+      lastBossVisible = visible;
+      if (bossHudEl) {
+        bossHudEl.classList.toggle('is-hidden', !visible);
+      }
+      if (visible && bossNameEl) {
+        bossNameEl.textContent = Game.CONFIG.BOSS.NAME;
+      }
+    }
+
+    if (visible) {
+      if (boss.phase !== lastBossPhase) {
+        lastBossPhase = boss.phase;
+        var isP2 = boss.phase >= 2;
+        if (bossHudEl) {
+          bossHudEl.classList.toggle('is-phase2', isP2);
+        }
+        if (bossPhaseBadgeEl) {
+          bossPhaseBadgeEl.classList.toggle('is-hidden', !isP2);
+        }
+      }
+
+      var maxHp = Math.max(1, boss.maxHp);
+      var curHp = Math.max(0, Math.ceil(boss.hp));
+      var ratio = Math.min(1, Math.max(0, boss.hp / maxHp));
+      var pct = Math.round(ratio * 1000) / 10;
+      if (pct !== lastBossHpPct) {
+        lastBossHpPct = pct;
+        if (bossHpFillEl) {
+          bossHpFillEl.style.width = pct + '%';
+        }
+      }
+
+      var hpStr = curHp + ' / ' + Math.ceil(maxHp);
+      if (hpStr !== lastBossHpText) {
+        lastBossHpText = hpStr;
+        if (bossHpTextEl) {
+          bossHpTextEl.textContent = hpStr;
+        }
+      }
+    }
+
+    // Boss 出场与二阶段提示横幅
+    var bannerVisible = !!(boss && boss.bannerTimer > 0 && boss.bannerTitle);
+    if (bannerVisible !== lastBannerVisible) {
+      lastBannerVisible = bannerVisible;
+      if (bossBannerEl) {
+        bossBannerEl.classList.toggle('is-hidden', !bannerVisible);
+      }
+    }
+
+    if (bannerVisible) {
+      var bannerKey = boss.bannerTone + '|' + boss.bannerTitle + '|' + boss.bannerSubtitle;
+      if (bannerKey !== lastBannerKey) {
+        lastBannerKey = bannerKey;
+        if (bossBannerEl) {
+          bossBannerEl.classList.toggle('is-phase2', boss.bannerTone === 'phase2');
+        }
+        if (bossBannerTitleEl) {
+          bossBannerTitleEl.textContent = boss.bannerTitle;
+        }
+        if (bossBannerSubEl) {
+          bossBannerSubEl.textContent = boss.bannerSubtitle;
+        }
       }
     }
   }
@@ -330,7 +481,17 @@
       killsTextEl = document.getElementById('hud-kills-text');
       timerEl = document.getElementById('hud-timer');
       fpsBtnEl = document.getElementById('btn-fps-toggle');
+      muteBtnEl = document.getElementById('btn-mute');
       pauseBtnEl = document.getElementById('btn-pause');
+
+      bossHudEl = document.getElementById('boss-hud');
+      bossNameEl = document.getElementById('boss-name');
+      bossPhaseBadgeEl = document.getElementById('boss-phase-badge');
+      bossHpTextEl = document.getElementById('boss-hp-text');
+      bossHpFillEl = document.getElementById('boss-hp-fill');
+      bossBannerEl = document.getElementById('boss-banner');
+      bossBannerTitleEl = document.getElementById('boss-banner-title');
+      bossBannerSubEl = document.getElementById('boss-banner-sub');
 
       skillBarEl = document.getElementById('skill-bar');
       passiveBarEl = document.getElementById('passive-bar');
@@ -347,14 +508,40 @@
       pauseSummaryEl = document.getElementById('pause-summary');
       resumeBtnEl = document.getElementById('btn-resume');
 
+      reviveModalEl = document.getElementById('revive-modal');
+      reviveBtnEl = document.getElementById('btn-revive-ad');
+      reviveSkipBtnEl = document.getElementById('btn-revive-skip');
+
+      resultModalEl = document.getElementById('result-modal');
+      resultBadgeEl = document.getElementById('result-badge');
+      resultTitleEl = document.getElementById('result-title');
+      resultSubtitleEl = document.getElementById('result-subtitle');
+      resultTimeEl = document.getElementById('result-time');
+      resultKillsEl = document.getElementById('result-kills');
+      resultLevelEl = document.getElementById('result-level');
+      restartBtnEl = document.getElementById('btn-restart');
+
       // 所有 HUD 展示块、按钮区与弹窗遮罩一律阻止冒泡，绝不穿透触发画布摇杆
       blockHudPassthrough(document.getElementById('exp-bar-wrap'), true);
       blockHudPassthrough(document.getElementById('hud-left'), true);
       blockHudPassthrough(document.getElementById('hud-right'), false);
+      blockHudPassthrough(bossHudEl, true);
       blockHudPassthrough(skillBarEl, true);
       blockHudPassthrough(passiveBarEl, true);
       blockHudPassthrough(upgradeModalEl, false);
       blockHudPassthrough(pauseModalEl, false);
+      blockHudPassthrough(reviveModalEl, false);
+      blockHudPassthrough(resultModalEl, false);
+
+      function syncMuteButton() {
+        if (!muteBtnEl) {
+          return;
+        }
+        var isMuted = Game.Audio ? Game.Audio.isMuted() : false;
+        muteBtnEl.classList.toggle('is-muted', isMuted);
+        muteBtnEl.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+        muteBtnEl.title = isMuted ? '已静音（点击开启音效）' : '点击静音';
+      }
 
       if (fpsBtnEl) {
         fpsBtnEl.addEventListener('pointerdown', stopPointerPropagation);
@@ -367,6 +554,21 @@
           lastFpsText = '';
           renderTopHud(state);
         });
+      }
+
+      if (muteBtnEl) {
+        muteBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        muteBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        muteBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        muteBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          muteBtnEl.blur();
+          if (Game.Audio) {
+            Game.Audio.toggleMuted();
+          }
+          syncMuteButton();
+        });
+        syncMuteButton();
       }
 
       if (pauseBtnEl) {
@@ -391,6 +593,63 @@
           resumeBtnEl.blur();
           if (cbs.onResume) {
             cbs.onResume();
+          }
+        });
+      }
+
+      if (reviveBtnEl) {
+        reviveBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        reviveBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        reviveBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        reviveBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          reviveBtnEl.blur();
+          if (reviveLoading) {
+            return;
+          }
+          reviveLoading = true;
+          reviveBtnEl.disabled = true;
+          reviveBtnEl.classList.add('is-loading');
+          reviveBtnEl.textContent = '模拟广告加载中...';
+          if (reviveSkipBtnEl) {
+            reviveSkipBtnEl.disabled = true;
+          }
+          var loadMs = Math.max(0, Math.round(Game.CONFIG.REVIVE.AD_LOAD_DURATION * 1000));
+          reviveTimerId = window.setTimeout(function () {
+            reviveTimerId = 0;
+            reviveLoading = false;
+            if (cbs.onConfirmRevive) {
+              cbs.onConfirmRevive();
+            }
+          }, loadMs);
+        });
+      }
+
+      if (reviveSkipBtnEl) {
+        reviveSkipBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        reviveSkipBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        reviveSkipBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        reviveSkipBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          reviveSkipBtnEl.blur();
+          if (reviveLoading) {
+            return;
+          }
+          if (cbs.onDeclineRevive) {
+            cbs.onDeclineRevive();
+          }
+        });
+      }
+
+      if (restartBtnEl) {
+        restartBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        restartBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        restartBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        restartBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          restartBtnEl.blur();
+          if (cbs.onRestart) {
+            cbs.onRestart();
           }
         });
       }
@@ -433,26 +692,13 @@
         });
       }
 
-      lastExpPct = -1;
-      lastLevel = -1;
-      lastHpText = '';
-      lastHpPct = -1;
-      lastHpTier = '';
-      lastKills = -1;
-      lastTimerText = '';
-      lastTimerUrgent = null;
-      lastFpsText = '';
-      lastSkillSig = '';
-      lastPassiveSig = '';
-      lastUltReady = null;
-      lastUltText = '';
-      lastUltPct = -1;
-      hudRefreshTimer = 0;
-
+      cancelReviveTimer();
+      resetDirtyCaches();
       this.forceRefresh(state);
     },
 
     update: function (dt, state) {
+      renderBossHud(state);
       renderSkillBar(state);
       renderUltimateButton(state);
 
@@ -465,8 +711,20 @@
 
     forceRefresh: function (state) {
       renderTopHud(state);
+      renderBossHud(state);
       renderSkillBar(state);
       renderUltimateButton(state);
+    },
+
+    reset: function (state) {
+      activeChoices = null;
+      cancelReviveTimer();
+      this.hideUpgradeModal();
+      this.hidePauseModal();
+      this.hideReviveModal();
+      this.hideResultModal();
+      resetDirtyCaches();
+      this.forceRefresh(state);
     },
 
     showUpgradeModal: function (state, choices) {
@@ -524,6 +782,62 @@
     hidePauseModal: function () {
       if (pauseModalEl) {
         pauseModalEl.classList.add('is-hidden');
+      }
+    },
+
+    showReviveModal: function () {
+      cancelReviveTimer();
+      if (reviveModalEl) {
+        reviveModalEl.classList.remove('is-hidden');
+      }
+    },
+
+    hideReviveModal: function () {
+      cancelReviveTimer();
+      if (reviveModalEl) {
+        reviveModalEl.classList.add('is-hidden');
+      }
+    },
+
+    showResultModal: function (state) {
+      var res = state.result;
+      var isVictory = !!(res && res.victory);
+      if (resultModalEl) {
+        resultModalEl.classList.toggle('is-victory', isVictory);
+        resultModalEl.classList.toggle('is-defeat', !isVictory);
+      }
+      if (resultBadgeEl) {
+        resultBadgeEl.textContent = isVictory ? 'CLEAR · 通关' : 'DEFEAT · 失败';
+      }
+      if (resultTitleEl) {
+        resultTitleEl.textContent = isVictory ? '通关成功！' : '挑战失败';
+      }
+      if (resultSubtitleEl) {
+        if (isVictory) {
+          resultSubtitleEl.textContent = res.reason === 'boss_killed'
+            ? '成功击败关底 Boss「' + Game.CONFIG.BOSS.NAME + '」'
+            : '成功撑完 03:00 影潮，守住竞技场！';
+        } else {
+          resultSubtitleEl.textContent = '橘猫在影潮围攻中力竭倒下';
+        }
+      }
+      if (resultTimeEl) {
+        resultTimeEl.textContent = formatElapsed(state.elapsedTime);
+      }
+      if (resultKillsEl) {
+        resultKillsEl.textContent = String(state.combat.killCount);
+      }
+      if (resultLevelEl) {
+        resultLevelEl.textContent = 'Lv.' + state.progression.level;
+      }
+      if (resultModalEl) {
+        resultModalEl.classList.remove('is-hidden');
+      }
+    },
+
+    hideResultModal: function () {
+      if (resultModalEl) {
+        resultModalEl.classList.add('is-hidden');
       }
     }
   };

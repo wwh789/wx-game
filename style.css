@@ -83,12 +83,12 @@ body {
 .hud-block {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   pointer-events: auto;
 }
 
 .hud-level-badge {
-  padding: 4px 7px;
+  padding: 4px 6px;
   border-radius: 7px;
   background: linear-gradient(180deg, rgba(255, 202, 86, 0.30) 0%, rgba(196, 108, 28, 0.42) 100%);
   border: 1.5px solid rgba(255, 224, 134, 0.78);
@@ -100,7 +100,7 @@ body {
 
 .hud-hp-group {
   position: relative;
-  width: 98px;
+  width: 84px;
   height: 18px;
   border-radius: 6px;
   background: rgba(8, 11, 20, 0.80);
@@ -147,12 +147,12 @@ body {
   align-items: center;
   gap: 3px;
   height: 24px;
-  padding: 0 7px;
+  padding: 0 6px;
   border-radius: 7px;
   background: rgba(8, 12, 22, 0.78);
   border: 1px solid rgba(180, 205, 255, 0.24);
   color: #eef4ff;
-  font: 700 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 700 10.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: nowrap;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
 }
@@ -177,7 +177,7 @@ body {
 .hud-icon-btn {
   height: 24px;
   min-width: 24px;
-  padding: 0 6px;
+  padding: 0 5px;
   border-radius: 7px;
   border: 1px solid rgba(190, 214, 255, 0.30);
   background: rgba(14, 20, 36, 0.82);
@@ -215,6 +215,28 @@ body {
 .hud-fps-btn.is-off {
   color: rgba(190, 205, 235, 0.56);
   border-color: rgba(170, 190, 225, 0.20);
+}
+
+.hud-mute-btn {
+  color: #9fd8ff;
+  border-color: rgba(128, 198, 255, 0.36);
+}
+
+.hud-mute-btn .icon-sound-off {
+  display: none;
+}
+
+.hud-mute-btn.is-muted {
+  color: #ff94a6;
+  border-color: rgba(255, 118, 142, 0.48);
+}
+
+.hud-mute-btn.is-muted .icon-sound-on {
+  display: none;
+}
+
+.hud-mute-btn.is-muted .icon-sound-off {
+  display: block;
 }
 
 /* ---- 底部左侧技能栏（武器 + 紧凑被动小标） ---- */
@@ -634,6 +656,334 @@ body {
 
 .primary-btn:active {
   transform: scale(0.96);
+}
+
+.primary-btn:disabled {
+  cursor: wait;
+  filter: saturate(0.75);
+}
+
+.secondary-btn {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(186, 204, 240, 0.30);
+  background: rgba(20, 27, 46, 0.72);
+  color: rgba(220, 232, 255, 0.84);
+  font: 600 12.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+  outline: none;
+  touch-action: manipulation;
+  transition: background-color 0.12s ease, transform 0.08s ease;
+}
+
+.secondary-btn:hover {
+  background: rgba(34, 44, 72, 0.88);
+}
+
+.secondary-btn:active {
+  transform: scale(0.97);
+}
+
+/* ---- 关底 Boss 顶部居中大血条 ---- */
+#boss-hud {
+  position: absolute;
+  top: 43px;
+  left: 14px;
+  right: 14px;
+  padding: 6px 10px 7px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(24, 12, 34, 0.90) 0%, rgba(12, 8, 22, 0.92) 100%);
+  border: 1.5px solid rgba(197, 123, 255, 0.65);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.56), 0 0 14px rgba(176, 86, 255, 0.24);
+  z-index: 13;
+  pointer-events: auto;
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+#boss-hud.is-hidden {
+  display: none;
+}
+
+#boss-hud.is-phase2 {
+  border-color: rgba(255, 78, 120, 0.88);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.62), 0 0 18px rgba(255, 58, 98, 0.42);
+}
+
+.boss-hud-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.boss-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.boss-crown-icon {
+  width: 15px;
+  height: 15px;
+  color: #ffd35c;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.boss-crown-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+#boss-name {
+  color: #fff3da;
+  font: 800 12.5px/1.1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.boss-phase-badge {
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  background: rgba(255, 56, 98, 0.26);
+  border: 1px solid rgba(255, 114, 144, 0.78);
+  color: #ffb0c2;
+  font: 800 9.5px/1.1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  white-space: nowrap;
+}
+
+.boss-phase-badge.is-hidden {
+  display: none;
+}
+
+.boss-hp-text {
+  color: rgba(255, 232, 240, 0.90);
+  font: 700 10.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.boss-hp-track {
+  position: relative;
+  width: 100%;
+  height: 11px;
+  border-radius: 6px;
+  background: rgba(8, 6, 16, 0.88);
+  border: 1px solid rgba(255, 180, 210, 0.26);
+  overflow: hidden;
+}
+
+#boss-hp-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #b8295e 0%, #ff4678 58%, #ff9374 100%);
+  box-shadow: 0 0 12px rgba(255, 72, 122, 0.62);
+  transition: width 0.08s linear;
+}
+
+#boss-hud.is-phase2 #boss-hp-fill {
+  background: linear-gradient(90deg, #cf173b 0%, #ff365e 52%, #ffc062 100%);
+}
+
+.boss-phase-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1.5px;
+  background: rgba(255, 244, 212, 0.65);
+  pointer-events: none;
+}
+
+/* ---- Boss 出场 / 二阶段提示横幅 ---- */
+#boss-banner {
+  position: absolute;
+  top: 100px;
+  left: 16px;
+  right: 16px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(22, 10, 34, 0.14) 0%, rgba(36, 12, 46, 0.92) 18%, rgba(36, 12, 46, 0.92) 82%, rgba(22, 10, 34, 0.14) 100%);
+  border-top: 1.5px solid rgba(255, 206, 102, 0.78);
+  border-bottom: 1.5px solid rgba(255, 206, 102, 0.78);
+  text-align: center;
+  z-index: 15;
+  pointer-events: none;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.50);
+  animation: bossBannerPop 0.26s ease-out;
+}
+
+#boss-banner.is-hidden {
+  display: none;
+}
+
+#boss-banner.is-phase2 {
+  background: linear-gradient(90deg, rgba(36, 8, 22, 0.14) 0%, rgba(62, 12, 28, 0.94) 18%, rgba(62, 12, 28, 0.94) 82%, rgba(36, 8, 22, 0.14) 100%);
+  border-top-color: rgba(255, 86, 122, 0.92);
+  border-bottom-color: rgba(255, 86, 122, 0.92);
+}
+
+.boss-banner-title {
+  color: #ffe8a3;
+  font: 800 15px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0.8px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+#boss-banner.is-phase2 .boss-banner-title {
+  color: #ff9cb2;
+}
+
+.boss-banner-sub {
+  margin-top: 3px;
+  color: rgba(246, 238, 255, 0.92);
+  font: 600 11px/1.3 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.82);
+}
+
+/* ---- 死亡复活弹窗 ---- */
+.revive-panel {
+  max-width: 296px;
+  padding: 18px 16px 16px;
+  text-align: center;
+  border-color: rgba(114, 240, 178, 0.48);
+}
+
+.revive-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(84, 232, 158, 0.16);
+  border: 1px solid rgba(124, 242, 182, 0.56);
+  color: #9cffcb;
+  font: 800 10px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.6px;
+  margin-bottom: 8px;
+}
+
+.revive-panel h2 {
+  font: 800 18px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #fff4dc;
+  margin-bottom: 7px;
+}
+
+.revive-desc {
+  font: 500 12px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: rgba(220, 232, 255, 0.86);
+  margin-bottom: 16px;
+}
+
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.revive-btn {
+  border-color: rgba(132, 250, 188, 0.88);
+  background: linear-gradient(180deg, rgba(64, 212, 134, 0.42) 0%, rgba(28, 138, 86, 0.68) 100%);
+  color: #f4fff8;
+}
+
+.revive-btn.is-loading {
+  border-color: rgba(255, 224, 134, 0.72);
+  background: linear-gradient(180deg, rgba(168, 132, 46, 0.42) 0%, rgba(96, 68, 22, 0.66) 100%);
+}
+
+/* ---- 局终结算弹窗 ---- */
+.result-panel {
+  max-width: 312px;
+  padding: 19px 16px 16px;
+  text-align: center;
+}
+
+#result-modal.is-victory .result-panel {
+  border-color: rgba(255, 218, 114, 0.72);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.74), 0 0 28px rgba(255, 198, 76, 0.22);
+}
+
+#result-modal.is-defeat .result-panel {
+  border-color: rgba(255, 108, 132, 0.56);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.76), 0 0 24px rgba(235, 62, 92, 0.18);
+}
+
+.result-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font: 800 10.5px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+}
+
+#result-modal.is-victory .result-badge {
+  background: rgba(255, 212, 92, 0.18);
+  border: 1px solid rgba(255, 224, 130, 0.64);
+  color: #ffe99c;
+}
+
+#result-modal.is-defeat .result-badge {
+  background: rgba(255, 86, 114, 0.18);
+  border: 1px solid rgba(255, 122, 144, 0.58);
+  color: #ff9eb0;
+}
+
+.result-panel h2 {
+  font: 800 20px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #fff6dc;
+  margin-bottom: 5px;
+}
+
+#result-modal.is-defeat .result-panel h2 {
+  color: #ffd0d8;
+}
+
+.result-subtitle {
+  font: 500 12px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: rgba(220, 232, 255, 0.84);
+  margin-bottom: 15px;
+}
+
+.result-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.result-stat-card {
+  padding: 9px 6px;
+  border-radius: 9px;
+  background: rgba(14, 20, 36, 0.86);
+  border: 1px solid rgba(186, 208, 248, 0.20);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.result-stat-label {
+  font: 600 10px/1.1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: rgba(192, 210, 242, 0.74);
+}
+
+.result-stat-val {
+  font: 800 14px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #fff4d2;
+}
+
+@keyframes bossBannerPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @keyframes ultPulse {

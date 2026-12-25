@@ -19,20 +19,31 @@
       INITIAL_FPS: 60
     },
 
-    // 镜头跟随配置
+    // 镜头跟随与震屏配置
     CAMERA: {
       SMOOTH_FOLLOW: false, // false 时主角严格锁定画面正中心，零拖影
-      FOLLOW_LERP_SPEED: 14
+      FOLLOW_LERP_SPEED: 14,
+      SHAKE: {
+        ULTIMATE_INTENSITY: 11,
+        ULTIMATE_DURATION: 0.34,
+        BOSS_DEATH_INTENSITY: 16,
+        BOSS_DEATH_DURATION: 0.56,
+        BOSS_PHASE2_INTENSITY: 7,
+        BOSS_PHASE2_DURATION: 0.28,
+        FREQUENCY: 44
+      }
     },
 
     // 全部高频战斗实体对象池预分配配置
     POOL: {
       ENEMY_INITIAL_CAPACITY: 350,
       PROJECTILE_INITIAL_CAPACITY: 64,
-      GROUND_EFFECT_INITIAL_CAPACITY: 40,
+      GROUND_EFFECT_INITIAL_CAPACITY: 44,
       LIGHTNING_INITIAL_CAPACITY: 24,
-      PARTICLE_INITIAL_CAPACITY: 260,
-      EXP_GEM_INITIAL_CAPACITY: 280
+      PARTICLE_INITIAL_CAPACITY: 280,
+      EXP_GEM_INITIAL_CAPACITY: 280,
+      POTION_INITIAL_CAPACITY: 24,
+      FLOATING_TEXT_INITIAL_CAPACITY: 120
     },
 
     // 空间哈希网格配置
@@ -275,7 +286,7 @@
         shortName: '移速',
         accentColor: '#5EEB9B',
         badgeBg: 'rgba(94, 235, 155, 0.16)',
-        perLevelPct: 12, // 每级移动速度 +12%
+        perLevelPct: 12,
         descTemplate: '移动速度 +{pct}%'
       },
       pickupRange: {
@@ -284,7 +295,7 @@
         shortName: '磁吸',
         accentColor: '#69D5FF',
         badgeBg: 'rgba(105, 213, 255, 0.16)',
-        perLevelPct: 30, // 每级经验磁吸范围 +30%
+        perLevelPct: 30,
         descTemplate: '经验磁吸范围 +{pct}%'
       },
       maxHp: {
@@ -293,7 +304,7 @@
         shortName: '生命',
         accentColor: '#FF7B8E',
         badgeBg: 'rgba(255, 123, 142, 0.18)',
-        perLevelFlat: 25, // 每级生命上限 +25 并立刻回复 25 HP
+        perLevelFlat: 25,
         descTemplate: '生命上限 +{val} 并回复等量生命'
       },
       attackSpeed: {
@@ -302,7 +313,7 @@
         shortName: '攻速',
         accentColor: '#FFD666',
         badgeBg: 'rgba(255, 214, 102, 0.18)',
-        perLevelPct: 14, // 每级全局攻速 +14%（缩短冷却并加快飞剑转速）
+        perLevelPct: 14,
         descTemplate: '全部武器攻速与冷却效率 +{pct}%'
       }
     },
@@ -318,7 +329,6 @@
         fireball: 0
       },
 
-      // 1. 环绕飞剑（第 6 层渲染，带单目标独立受击冷却）
       orbitSword: {
         key: 'orbitSword',
         name: '环绕飞剑',
@@ -343,7 +353,6 @@
         ]
       },
 
-      // 2. 连锁闪电（第 6 层锐利折线弹射）
       chainLightning: {
         key: 'chainLightning',
         name: '连锁闪电',
@@ -352,7 +361,7 @@
         accentColor: '#FFE066',
         badgeBg: 'rgba(255, 224, 102, 0.18)',
         boltDuration: 0.24,
-        skyDropOffsetY: 115, // 首道闪电从首目标上方劈下，绝不横穿主角身体
+        skyDropOffsetY: 115,
         jaggedSegments: 4,
         jaggedAmplitude: 11,
         outerColor: 'rgba(105, 225, 255, 0.72)',
@@ -371,7 +380,6 @@
         ]
       },
 
-      // 3. 冰霜新星（第 3 层低透明度底层冰环，绝不遮挡主角，附带范围减速）
       frostNova: {
         key: 'frostNova',
         name: '冰霜新星',
@@ -397,7 +405,6 @@
         ]
       },
 
-      // 4. 火球（自动索敌最近怪，命中后空间网格范围爆炸 AOE）
       fireball: {
         key: 'fireball',
         name: '烈焰火球',
@@ -408,7 +415,7 @@
         projectileRadius: 9,
         maxTravelTime: 1.45,
         spreadRad: 0.18,
-        spawnOffset: 24, // 从主角身前稍外侧生成，不遮挡猫脸
+        spawnOffset: 24,
         coreColor: '#FFF0B8',
         midColor: '#FF8F33',
         outerColor: 'rgba(255, 76, 36, 0.55)',
@@ -436,7 +443,7 @@
       KNOCKBACK_SPEED: 780,
       SCREEN_HIT_PADDING: 32,
       WAVE_DURATION: 0.68,
-      WAVE_MAX_RADIUS: 640, // 覆盖 540x960 全屏四角
+      WAVE_MAX_RADIUS: 640,
       WAVE_FILL_COLOR: 'rgba(255, 206, 94, 0.12)',
       WAVE_OUTER_COLOR: 'rgba(255, 232, 146, 0.72)',
       WAVE_INNER_COLOR: 'rgba(255, 166, 62, 0.44)',
@@ -448,12 +455,223 @@
       PARTICLE_SPEED_MAX: 540
     },
 
+    // 关底 Boss「暗影猫王」（倒计时剩余 30 秒触发，含二阶段狂暴与伴生小怪召唤）
+    BOSS: {
+      NAME: '暗影猫王',
+      TRIGGER_REMAINING_SECONDS: 30, // 倒计时剩余 30 秒时登场
+      SPAWN_OFFSET_Y: -310,
+      REPOSITION_DISTANCE: 820,
+      REPOSITION_OFFSET: 340,
+      MAX_HP: 2200,
+      RADIUS: 42,
+      SPEED_P1: 86,
+      SPEED_P2: 108,
+      CONTACT_DAMAGE: 24,
+      EXP_VALUE: 25,
+      KNOCKBACK_RESIST: 0.14,
+      ANIM_FREQ: 5.2,
+      BOB_AMP: 3.4,
+      SQUASH_AMP: 0.055,
+      DEATH_SPARK_COUNT: 28,
+      DEATH_SPARK_COLOR: '#FF84B2',
+
+      // Boss 周期性蓄力红线高速冲锋
+      CHARGE: {
+        INITIAL_COOLDOWN: 2.0,
+        COOLDOWN_P1: 4.2,
+        COOLDOWN_P2: 3.0,
+        MIN_TRIGGER_RANGE: 55,
+        TRIGGER_RANGE: 440,
+        WINDUP_DURATION: 0.95,
+        DASH_SPEED: 540,
+        DASH_DURATION: 0.62,
+        WINDUP_SHAKE_AMP: 3.6,
+        WINDUP_SHAKE_FREQ: 52,
+        DASH_STRETCH_X: 1.24,
+        DASH_SQUASH_Y: 0.80,
+        TELEGRAPH_BEAM_WIDTH: 44,
+        TELEGRAPH_CORE_WIDTH: 5.0,
+        TELEGRAPH_ARROW_SIZE: 16,
+        TELEGRAPH_BEAM_COLOR: 'rgba(255, 36, 76, 0.22)',
+        TELEGRAPH_FILL_COLOR: 'rgba(255, 42, 84, 0.42)',
+        TELEGRAPH_CORE_COLOR: 'rgba(255, 108, 134, 0.96)',
+        TELEGRAPH_PULSE_COLOR: 'rgba(255, 240, 206, 0.98)',
+        TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.88)'
+      },
+
+      // 血量降至 50% 以下触发二阶段并一次性召唤一批伴生小怪
+      PHASE2: {
+        HP_RATIO_THRESHOLD: 0.5,
+        SUMMON_COUNT: 14,
+        SUMMON_RADIUS_MIN: 76,
+        SUMMON_RADIUS_MAX: 132,
+        CHARGER_RATIO: 0.22,
+        BURST_WAVE_RADIUS: 210,
+        BURST_WAVE_DURATION: 0.58,
+        BURST_SPARK_COUNT: 20,
+        BURST_SPARK_COLOR: '#FF5C8D'
+      },
+
+      // 出场与二阶段醒目提示横幅
+      BANNER: {
+        DURATION: 2.8,
+        SPAWN_TITLE: '关底 Boss 降临',
+        SPAWN_SUBTITLE: '「暗影猫王」现身！击败它或撑过倒计时即可通关',
+        PHASE2_TITLE: '暗影猫王 · 狂暴二阶段',
+        PHASE2_SUBTITLE: '影卫倾巢而出，小心高频红线冲锋！'
+      },
+
+      // 底层暗影波纹与独立造型配色
+      WAVE_FILL_COLOR: 'rgba(182, 42, 92, 0.16)',
+      WAVE_STROKE_COLOR: 'rgba(255, 92, 138, 0.72)',
+      VISUAL: {
+        OUTLINE_P1: '#C57BFF',
+        OUTLINE_P2: '#FF4E78',
+        OUTLINE_WIDTH: 3.4,
+        FUR_DARK: '#1A1128',
+        FUR_MID: '#2C1B44',
+        FUR_HIGHLIGHT: '#472D6B',
+        EAR_INNER: '#9C2756',
+        CROWN_GOLD: '#FFD35C',
+        CROWN_SHADOW: '#B87616',
+        CROWN_GEM: '#FF3E68',
+        EYE_P1: '#FFCA4B',
+        EYE_P2: '#FF365E',
+        PUPIL_COLOR: '#15081F',
+        STRIPE_COLOR: '#120A1E',
+        WHISKER_COLOR: 'rgba(218, 178, 255, 0.62)',
+        AURA_P1: 'rgba(170, 92, 255, 0.34)',
+        AURA_P2: 'rgba(255, 58, 98, 0.52)',
+        DASH_TRAIL: 'rgba(255, 58, 102, 0.30)'
+      }
+    },
+
+    // 死亡模拟看广告复活配置（每局限 1 次）
+    REVIVE: {
+      MAX_USES: 1,
+      AD_LOAD_DURATION: 0.5, // 点击后模拟 0.5 秒加载
+      INVULN_DURATION: 2.0, // 复活后 2 秒无敌帧
+      CLEAR_RADIUS: 245, // 清空主角周围小怪范围
+      BOSS_SAFE_DISTANCE: 220, // 复活时将贴身 Boss 推至安全距离外（不清空 Boss）
+      WAVE_RADIUS: 260,
+      WAVE_DURATION: 0.58,
+      WAVE_FILL_COLOR: 'rgba(94, 242, 168, 0.16)',
+      WAVE_STROKE_COLOR: 'rgba(148, 255, 198, 0.78)',
+      SPARK_COUNT: 22,
+      SPARK_COLOR: '#8EFFC4'
+    },
+
+    // 回血药掉落与磁吸拾取配置（走对象池，低概率掉落，靠近磁吸回血并飘绿字）
+    POTION: {
+      DROP_CHANCE: 0.028, // 普通怪死亡 2.8% 低概率掉落
+      MAX_GROUND_POTIONS: 20,
+      HEAL_AMOUNT: 25,
+      DROP_SCATTER_RADIUS: 14,
+      RECOIL_DURATION: 0.11,
+      RECOIL_SPEED: 135,
+      PULL_INITIAL_SPEED: 240,
+      PULL_ACCELERATION: 1680,
+      PULL_MAX_SPEED: 900,
+      COLLECT_RADIUS: 24,
+      BOB_FREQ: 4.2,
+      BOB_AMP: 2.4,
+      SPARK_COUNT: 8,
+      SPARK_COLOR: '#6EFFA8',
+      VISUAL: {
+        RADIUS: 10,
+        SPRITE_SCALE: 2,
+        BODY_COLOR: '#2BD978',
+        HIGHLIGHT_COLOR: '#A8FFD0',
+        RIM_COLOR: '#0E4E2B',
+        CROSS_COLOR: '#FFFFFF',
+        GLOW_COLOR: 'rgba(84, 245, 152, 0.38)',
+        CORK_COLOR: '#F2C17A'
+      }
+    },
+
+    // 第 6 层：偏移伤害飘字与回血绿字配置（全走对象池，绝不遮挡主角）
+    DAMAGE_TEXT: {
+      CRIT_CHANCE: 0.16,
+      CRIT_MULTIPLIER: 1.6,
+      LIFETIME: 0.62,
+      CRIT_LIFETIME: 0.78,
+      ULT_LIFETIME: 0.84,
+      HEAL_LIFETIME: 0.82,
+      DRIFT_VX_MIN: 18,
+      DRIFT_VX_MAX: 44,
+      RISE_SPEED: 62,
+      CRIT_RISE_SPEED: 78,
+      HEAL_RISE_SPEED: 54,
+      GRAVITY: 54,
+      OFFSET_Y: -16,
+      SAFE_PLAYER_OFFSET_X: 28,
+      SAFE_PLAYER_OFFSET_Y: -36,
+      MAX_ULT_TEXTS_PER_CAST: 24,
+      FONT_FAMILY: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      NORMAL: { size: 15, color: '#FFF7E6', stroke: '#191426', strokeWidth: 3.2 },
+      CRIT: { size: 22, color: '#FFD84D', stroke: '#4A1908', strokeWidth: 4.2 },
+      ULTIMATE: { size: 24, color: '#FF9F45', stroke: '#3D0F10', strokeWidth: 4.6 },
+      HEAL: { size: 19, color: '#6EFFA8', stroke: '#0C3B22', strokeWidth: 3.8 }
+    },
+
+    // WebAudio 程序化音效合成与 50ms 并发节流配置
+    AUDIO: {
+      DEFAULT_MUTED: false,
+      MASTER_GAIN: 0.34,
+      THROTTLE_MS: 50,
+      MAX_CONCURRENT_VOICES: 12,
+      KILL: {
+        throttleMs: 50,
+        duration: 0.068,
+        startFreq: 260,
+        endFreq: 88,
+        gain: 0.24,
+        clickFreq: 980,
+        clickGain: 0.09
+      },
+      EXP: {
+        throttleMs: 50,
+        duration: 0.085,
+        baseFreq: 660,
+        pitchStepSemitones: 1.0,
+        maxComboSteps: 14,
+        comboResetMs: 480,
+        gain: 0.18
+      },
+      POTION: {
+        throttleMs: 60,
+        duration: 0.16,
+        freq1: 587.33,
+        freq2: 880,
+        gain: 0.20
+      },
+      LEVEL_UP: {
+        throttleMs: 120,
+        notes: [523.25, 659.25, 783.99, 1046.5],
+        stepDelay: 0.065,
+        noteDuration: 0.26,
+        gain: 0.22
+      },
+      ULTIMATE: {
+        throttleMs: 150,
+        duration: 0.52,
+        subStartFreq: 135,
+        subEndFreq: 34,
+        subGain: 0.42,
+        noiseDuration: 0.38,
+        noiseFilterStart: 620,
+        noiseFilterEnd: 110,
+        noiseGain: 0.26
+      }
+    },
+
     // 粒子特效与受击反馈通用配置
     EFFECTS: {
       ENEMY_HIT_FLASH_DURATION: 0.07, // 70ms（控制在 60~80ms 以内，防大招全屏命中刺眼）
-      KNOCKBACK_DAMPING: 7.5, // 击退速度指数衰减系数
+      KNOCKBACK_DAMPING: 7.5,
       HIT_SPARK_COUNT: 3,
-      DEATH_SPARK_COUNT: 6,
+      DEATH_SPARK_COUNT_MIN: 4, // 普通怪死亡爆散 4~6 颗简洁粒子
+      DEATH_SPARK_COUNT_MAX: 6,
       EXPLOSION_SPARK_COUNT: 10,
       PARTICLE_LIFE_MIN: 0.16,
       PARTICLE_LIFE_MAX: 0.34,
@@ -466,42 +684,40 @@
       PLAYER_HURT_SPARK_COLOR: '#FF6B7B'
     },
 
-    // 第 2 层与第 4 层：3 种怪物（小影子团子）数值、AI 与防重叠配置
+    // 第 2 层与第 4 层：3 种普通怪 + 关底 Boss 基础配置
     ENEMIES: {
-      SPRITE_SCALE: 2, // 离屏矢量精灵烘焙倍率，兼顾高 DPI 清晰度与 350 怪 60 FPS 渲染性能
-      SPRITE_PADDING: 10, // 离屏图章四周留白（容纳角/冠/描边）
+      SPRITE_SCALE: 2,
+      SPRITE_PADDING: 10,
       HIT_FLASH_COLOR: '#F2E9DA',
 
-      // 怪群柔和防重叠推力参数（由空间哈希网格驱动）
       SEPARATION: {
-        PADDING: 3.5, // 怪之间预留微缝隙，避免 300 只怪糊成一团
-        STRENGTH: 360, // 柔和推离速度（逻辑像素/秒）
-        MAX_PUSH: 2.6, // 单帧最大归一化推力，兼顾抗挤压与顺滑度
-        MAX_NEIGHBORS: 16, // 单只怪每帧最多结算的近邻数，稳住帧率
-        WINDUP_RESIST_SCALE: 0.35, // 冲锋怪停顿蓄力时的抗推系数
-        DASH_RESIST_SCALE: 0.2, // 冲锋怪高速冲刺时的抗推系数
+        PADDING: 3.5,
+        STRENGTH: 360,
+        MAX_PUSH: 2.6,
+        MAX_NEIGHBORS: 16,
+        WINDUP_RESIST_SCALE: 0.35,
+        DASH_RESIST_SCALE: 0.2,
+        BOSS_RESIST_SCALE: 0.18,
         PLAYER_PADDING: 4,
         PLAYER_PUSH_STRENGTH: 360,
-        VIEW_CULL_PADDING: 36
+        VIEW_CULL_PADDING: 48
       },
 
-      // 冲锋怪专用蓄力预警与冲刺配置
       CHARGER: {
-        MAX_CONCURRENT_WINDUP: 4, // 最多同时 4 只冲锋怪蓄力画红线，防止后期屏幕被红线封死
+        MAX_CONCURRENT_WINDUP: 4, // 最多同时 4 只普通冲锋怪蓄力画红线
         MIN_TRIGGER_RANGE: 58,
         TRIGGER_RANGE: 235,
-        VIEW_TRIGGER_MARGIN: 16, // 尽量在可见区域内发起蓄力，确保玩家能看清预警红线
-        WINDUP_DURATION: 0.82, // 停顿蓄力时长（秒）
-        DASH_SPEED: 465, // 高速直线冲刺速度（逻辑像素/秒）
-        DASH_DURATION: 0.54, // 冲刺时长（秒）
-        COOLDOWN_DURATION: 2.4, // 冲刺结束后冷却时间（秒）
+        VIEW_TRIGGER_MARGIN: 16,
+        WINDUP_DURATION: 0.82,
+        DASH_SPEED: 465,
+        DASH_DURATION: 0.54,
+        COOLDOWN_DURATION: 2.4,
         INITIAL_COOLDOWN_MIN: 0.4,
         INITIAL_COOLDOWN_MAX: 1.4,
         WINDUP_SHAKE_AMP: 2.2,
         WINDUP_SHAKE_FREQ: 48,
         DASH_STRETCH_X: 1.28,
         DASH_SQUASH_Y: 0.78,
-        // 第 2 层地面红色直线预警外观
         TELEGRAPH_BEAM_WIDTH: 16,
         TELEGRAPH_CORE_WIDTH: 3.6,
         TELEGRAPH_ARROW_SIZE: 10,
@@ -512,10 +728,8 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 76, 102, 0.78)'
       },
 
-      // 通用阴影颜色
       SHADOW_COLOR: 'rgba(5, 7, 14, 0.46)',
 
-      // 3 种小影子团子基础属性与配色
       TYPES: {
         swarm: {
           key: 'swarm',
@@ -587,53 +801,41 @@
           eyeRadius: 2.5,
           eyeOffsetX: 4.9,
           eyeOffsetY: -2.0
+        },
+        boss: {
+          key: 'boss',
+          name: '暗影猫王',
+          maxHp: 2200,
+          speed: 86,
+          radius: 42,
+          contactDamage: 24,
+          expValue: 25,
+          knockbackResist: 0.14,
+          animFreq: 5.2,
+          bobAmp: 3.4,
+          squashAmp: 0.055,
+          deathSparkColor: '#FF84B2'
         }
       }
     },
 
     // 3 分钟刷怪曲线配置（同屏目标数 20 -> 300，硬上限 350）
     SPAWN: {
-      MATCH_DURATION: 180, // 3 分钟时间轴（秒）
+      MATCH_DURATION: 180,
       START_TARGET_COUNT: 20,
       END_TARGET_COUNT: 300,
-      HARD_CAP: 350, // 同屏怪物绝对硬上限
-      SPAWN_MARGIN_MIN: 46, // 视野外最近刷出距离
-      SPAWN_MARGIN_MAX: 118, // 视野外最远刷出距离
-      MAX_SPAWN_PER_FRAME: 12, // 单帧常规刷怪数量上限，平滑帧时间
-      CATCHUP_MULTIPLIER: 2.4, // 低于目标数量过多时的加速补刷倍率
-      REPOSITION_DISTANCE: 860, // 掉队过远时重新环绕刷回视野外，保持高密度追击
-      // 3 分钟关键帧刷怪波次曲线（在关键帧之间平滑线性插值）
+      HARD_CAP: 350,
+      SPAWN_MARGIN_MIN: 46,
+      SPAWN_MARGIN_MAX: 118,
+      MAX_SPAWN_PER_FRAME: 12,
+      CATCHUP_MULTIPLIER: 2.4,
+      REPOSITION_DISTANCE: 860,
       TIMELINE: [
-        {
-          time: 0,
-          targetCount: 20,
-          spawnRate: 5.5,
-          weights: { swarm: 0.80, tank: 0.12, charger: 0.08 }
-        },
-        {
-          time: 30,
-          targetCount: 55,
-          spawnRate: 9.0,
-          weights: { swarm: 0.72, tank: 0.15, charger: 0.13 }
-        },
-        {
-          time: 60,
-          targetCount: 110,
-          spawnRate: 14.0,
-          weights: { swarm: 0.66, tank: 0.18, charger: 0.16 }
-        },
-        {
-          time: 120,
-          targetCount: 210,
-          spawnRate: 22.0,
-          weights: { swarm: 0.60, tank: 0.22, charger: 0.18 }
-        },
-        {
-          time: 180,
-          targetCount: 300,
-          spawnRate: 32.0,
-          weights: { swarm: 0.56, tank: 0.24, charger: 0.20 }
-        }
+        { time: 0, targetCount: 20, spawnRate: 5.5, weights: { swarm: 0.80, tank: 0.12, charger: 0.08 } },
+        { time: 30, targetCount: 55, spawnRate: 9.0, weights: { swarm: 0.72, tank: 0.15, charger: 0.13 } },
+        { time: 60, targetCount: 110, spawnRate: 14.0, weights: { swarm: 0.66, tank: 0.18, charger: 0.16 } },
+        { time: 120, targetCount: 210, spawnRate: 22.0, weights: { swarm: 0.60, tank: 0.22, charger: 0.18 } },
+        { time: 180, targetCount: 300, spawnRate: 32.0, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
       ]
     },
 

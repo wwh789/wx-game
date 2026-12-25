@@ -34,10 +34,13 @@
   var lightningPool = null;
   var particlePool = null;
   var expGemPool = null;
+  var potionPool = null;
+  var floatingTextPool = null;
   var enemyGrid = null;
 
   var nextEnemyId = 1;
   var nextGemOrder = 1;
+  var nextPotionOrder = 1;
   var lightningVisitStamp = 1;
   var spawnAccumulator = 0;
 
@@ -272,6 +275,151 @@
     g.pullSpeed = 0;
   }
 
+  function createPotion() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      healAmount: 25,
+      spawnOrder: 0,
+      bobPhase: 0,
+      magnetState: GEM_STATE.IDLE,
+      magnetTimer: 0,
+      pullSpeed: 0
+    };
+  }
+
+  function resetPotion(ptn) {
+    ptn.vx = 0;
+    ptn.vy = 0;
+    ptn.healAmount = Game.CONFIG.POTION.HEAL_AMOUNT;
+    ptn.spawnOrder = nextPotionOrder++;
+    ptn.bobPhase = Math.random() * TWO_PI;
+    ptn.magnetState = GEM_STATE.IDLE;
+    ptn.magnetTimer = 0;
+    ptn.pullSpeed = 0;
+  }
+
+  function createFloatingText() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      text: '',
+      kind: 'normal', // 'normal' | 'crit' | 'ultimate' | 'heal'
+      life: 0,
+      maxLife: 0.62
+    };
+  }
+
+  function resetFloatingText(ft) {
+    ft.x = 0;
+    ft.y = 0;
+    ft.vx = 0;
+    ft.vy = 0;
+    ft.text = '';
+    ft.kind = 'normal';
+    ft.life = 0;
+    ft.maxLife = Game.CONFIG.DAMAGE_TEXT.LIFETIME;
+  }
+
+  // ---- 震屏、对象池飘字与回血药生成 ----
+
+  function triggerScreenShake(state, intensity, duration) {
+    if (!state || !state.camera) {
+      return;
+    }
+    var cam = state.camera;
+    var curRemainingStrength = cam.shakeDuration > 0 && cam.shakeTimer > 0
+      ? cam.shakeIntensity * (cam.shakeTimer / cam.shakeDuration)
+      : 0;
+    if (intensity >= curRemainingStrength) {
+      cam.shakeIntensity = intensity;
+      cam.shakeDuration = duration;
+      cam.shakeTimer = duration;
+      cam.shakeSeed = Math.random() * 100;
+    }
+  }
+
+  function spawnFloatingText(x, y, text, kind, sideSign) {
+    if (!floatingTextPool) {
+      return null;
+    }
+    var dtCfg = Game.CONFIG.DAMAGE_TEXT;
+    var maxCap = Game.CONFIG.POOL.FLOATING_TEXT_INITIAL_CAPACITY;
+    if (floatingTextPool.activeCount >= maxCap) {
+      // 满池时复用最旧一条，杜绝每帧 new 对象
+      floatingTextPool.release(floatingTextPool.items[0]);
+    }
+
+    var ft = floatingTextPool.acquire();
+    var k = kind || 'normal';
+    var dirX = sideSign ? (sideSign > 0 ? 1 : -1) : (Math.random() < 0.5 ? -1 : 1);
+    var driftSpeed = dtCfg.DRIFT_VX_MIN + Math.random() * (dtCfg.DRIFT_VX_MAX - dtCfg.DRIFT_VX_MIN);
+
+    ft.x = x + dirX * (4 + Math.random() * 6);
+    ft.y = y;
+    ft.vx = dirX * driftSpeed;
+    ft.text = text;
+    ft.kind = k;
+    ft.life = 0;
+
+    if (k === 'ultimate') {
+      ft.vy = -dtCfg.CRIT_RISE_SPEED * 1.08;
+      ft.maxLife = dtCfg.ULT_LIFETIME;
+    } else if (k === 'crit') {
+      ft.vy = -dtCfg.CRIT_RISE_SPEED;
+      ft.maxLife = dtCfg.CRIT_LIFETIME;
+    } else if (k === 'heal') {
+      ft.vy = -dtCfg.HEAL_RISE_SPEED;
+      ft.maxLife = dtCfg.HEAL_LIFETIME;
+    } else {
+      ft.vy = -dtCfg.RISE_SPEED;
+      ft.maxLife = dtCfg.LIFETIME;
+    }
+    return ft;
+  }
+
+  function spawnPotion(x, y) {
+    if (!potionPool) {
+      return null;
+    }
+    var pCfg = Game.CONFIG.POTION;
+    if (potionPool.activeCount >= pCfg.MAX_GROUND_POTIONS) {
+      // 超过地面回血药上限时回收最旧的一瓶空闲回血药
+      var items = potionPool.items;
+      var oldest = null;
+      for (var i = 0; i < potionPool.activeCount; i++) {
+        var cur = items[i];
+        if (cur.magnetState !== GEM_STATE.IDLE) {
+          continue;
+        }
+        if (!oldest || cur.spawnOrder < oldest.spawnOrder) {
+          oldest = cur;
+        }
+      }
+      if (oldest) {
+        potionPool.release(oldest);
+      } else {
+        return null;
+      }
+    }
+
+    var ptn = potionPool.acquire();
+    var ang = Math.random() * TWO_PI;
+    var dist = Math.random() * pCfg.DROP_SCATTER_RADIUS;
+    ptn.x = x + Math.cos(ang) * dist;
+    ptn.y = y + Math.sin(ang) * dist;
+    ptn.healAmount = pCfg.HEAL_AMOUNT;
+    return ptn;
+  }
+
   // ---- 粒子与底层特效生成 ----
 
   function spawnSparkBurst(x, y, count, color, speedMin, speedMax) {
@@ -461,6 +609,9 @@
           expGemPool.release(g);
           grantPlayerExp(val, state);
           spawnSparkBurst(player.x, player.y, expCfg.COLLECT_SPARK_COUNT, expCfg.COLLECT_SPARK_COLOR, 45, 115);
+          if (Game.Audio) {
+            Game.Audio.playExpPickup();
+          }
           continue;
         }
 
@@ -476,6 +627,9 @@
           expGemPool.release(g);
           grantPlayerExp(valFast, state);
           spawnSparkBurst(player.x, player.y, expCfg.COLLECT_SPARK_COUNT, expCfg.COLLECT_SPARK_COLOR, 45, 115);
+          if (Game.Audio) {
+            Game.Audio.playExpPickup();
+          }
           continue;
         }
 
@@ -487,18 +641,243 @@
     state.combat.activeGemCount = expGemPool.activeCount;
   }
 
-  // ---- 伤害结算、受击闪白、击退与死亡掉落经验豆 ----
+  function applyPotionPickup(healAmount, state) {
+    var player = state.player;
+    var dtCfg = Game.CONFIG.DAMAGE_TEXT;
+    var pCfg = Game.CONFIG.POTION;
+    var beforeHp = player.hp;
+    player.hp = Math.min(player.maxHp, player.hp + healAmount);
+    var actualHealed = Math.ceil(player.hp - beforeHp);
+    var label = actualHealed > 0 ? '+' + actualHealed : '+' + Math.ceil(healAmount);
 
-  function damageEnemy(enemy, damage, knockDirX, knockDirY, knockSpeed, sparkColor, state) {
+    // 偏移到主角斜上方外侧，绝不遮挡橘猫本体
+    var offsetSide = player.facingSign >= 0 ? 1 : -1;
+    spawnFloatingText(
+      player.x + offsetSide * dtCfg.SAFE_PLAYER_OFFSET_X,
+      player.y + dtCfg.SAFE_PLAYER_OFFSET_Y,
+      label,
+      'heal',
+      offsetSide
+    );
+    spawnSparkBurst(player.x, player.y, pCfg.SPARK_COUNT, pCfg.SPARK_COLOR, 65, 150);
+    if (Game.Audio) {
+      Game.Audio.playHealPickup();
+    }
+  }
+
+  function updatePotions(dt, state) {
+    if (!potionPool || potionPool.activeCount === 0) {
+      return;
+    }
+
+    var pCfg = Game.CONFIG.POTION;
+    var player = state.player;
+    var pickupR = player.pickupRadius;
+    var pickupRSq = pickupR * pickupR;
+    var collectRSq = pCfg.COLLECT_RADIUS * pCfg.COLLECT_RADIUS;
+    var bobFreq = pCfg.BOB_FREQ;
+    var recoilDur = pCfg.RECOIL_DURATION;
+    var pullAcc = pCfg.PULL_ACCELERATION;
+    var pullMax = pCfg.PULL_MAX_SPEED;
+
+    var items = potionPool.items;
+    for (var i = potionPool.activeCount - 1; i >= 0; i--) {
+      var ptn = items[i];
+      ptn.bobPhase += dt * bobFreq;
+
+      var dx = player.x - ptn.x;
+      var dy = player.y - ptn.y;
+      var distSq = dx * dx + dy * dy;
+
+      if (ptn.magnetState === GEM_STATE.IDLE) {
+        if (distSq <= pickupRSq) {
+          ptn.magnetState = GEM_STATE.RECOIL;
+          ptn.magnetTimer = recoilDur;
+          var dist = distSq > 0.0001 ? Math.sqrt(distSq) : 1;
+          ptn.vx = (-dx / dist) * pCfg.RECOIL_SPEED;
+          ptn.vy = (-dy / dist) * pCfg.RECOIL_SPEED;
+          ptn.pullSpeed = pCfg.PULL_INITIAL_SPEED;
+        }
+      } else if (ptn.magnetState === GEM_STATE.RECOIL) {
+        ptn.magnetTimer -= dt;
+        var damp = recoilDur > 0 ? Math.max(0, ptn.magnetTimer / recoilDur) : 0;
+        ptn.x += ptn.vx * damp * dt;
+        ptn.y += ptn.vy * damp * dt;
+
+        if (ptn.magnetTimer <= 0) {
+          ptn.magnetState = GEM_STATE.PULL;
+          ptn.pullSpeed = pCfg.PULL_INITIAL_SPEED;
+        }
+      } else {
+        if (distSq <= collectRSq) {
+          var healVal = ptn.healAmount;
+          potionPool.release(ptn);
+          applyPotionPickup(healVal, state);
+          continue;
+        }
+
+        ptn.pullSpeed += pullAcc * dt;
+        if (ptn.pullSpeed > pullMax) {
+          ptn.pullSpeed = pullMax;
+        }
+
+        var d = Math.sqrt(distSq);
+        var stepDist = ptn.pullSpeed * dt;
+        if (stepDist >= d) {
+          var healFast = ptn.healAmount;
+          potionPool.release(ptn);
+          applyPotionPickup(healFast, state);
+          continue;
+        }
+
+        ptn.x += (dx / d) * stepDist;
+        ptn.y += (dy / d) * stepDist;
+      }
+    }
+  }
+
+  // ---- 关底 Boss 登场、二阶段召唤与死亡结算辅助 ----
+
+  function setBossBanner(state, title, subtitle, tone) {
+    var boss = state.boss;
+    if (!boss) {
+      return;
+    }
+    boss.bannerTitle = title;
+    boss.bannerSubtitle = subtitle;
+    boss.bannerTone = tone || 'spawn';
+    boss.bannerTimer = Game.CONFIG.BOSS.BANNER.DURATION;
+  }
+
+  function releaseFarthestNormalEnemy(playerX, playerY) {
+    var items = enemyPool.items;
+    var count = enemyPool.activeCount;
+    var farthest = null;
+    var bestDistSq = -1;
+    for (var i = 0; i < count; i++) {
+      var e = items[i];
+      if (!e.active || e.type === 'boss') {
+        continue;
+      }
+      var dx = e.x - playerX;
+      var dy = e.y - playerY;
+      var dSq = dx * dx + dy * dy;
+      if (dSq > bestDistSq) {
+        bestDistSq = dSq;
+        farthest = e;
+      }
+    }
+    if (farthest) {
+      enemyPool.release(farthest);
+      return true;
+    }
+    return false;
+  }
+
+  function summonBossPhase2Minions(bossEntity, state) {
+    var bossCfg = Game.CONFIG.BOSS;
+    var p2 = bossCfg.PHASE2;
+    var spawnCfg = Game.CONFIG.SPAWN;
+    var count = p2.SUMMON_COUNT;
+    var rMin = p2.SUMMON_RADIUS_MIN;
+    var rMax = p2.SUMMON_RADIUS_MAX;
+
+    for (var i = 0; i < count; i++) {
+      if (enemyPool.activeCount >= spawnCfg.HARD_CAP) {
+        if (!releaseFarthestNormalEnemy(state.player.x, state.player.y)) {
+          break;
+        }
+      }
+      var typeKey = Math.random() < p2.CHARGER_RATIO ? 'charger' : 'swarm';
+      var minion = enemyPool.acquire();
+      configureEnemyByType(minion, typeKey);
+      var ang = (TWO_PI * i) / count + (Math.random() - 0.5) * 0.25;
+      var dist = rMin + Math.random() * (rMax - rMin);
+      minion.x = bossEntity.x + Math.cos(ang) * dist;
+      minion.y = bossEntity.y + Math.sin(ang) * dist;
+    }
+  }
+
+  function triggerBossPhase2(bossEntity, state) {
+    var bossCfg = Game.CONFIG.BOSS;
+    var p2 = bossCfg.PHASE2;
+    var shakeCfg = Game.CONFIG.CAMERA.SHAKE;
+    state.boss.phase = 2;
+    bossEntity.speed = bossCfg.SPEED_P2;
+    if (bossEntity.chargeCooldown > bossCfg.CHARGE.COOLDOWN_P2 * 0.5) {
+      bossEntity.chargeCooldown = bossCfg.CHARGE.COOLDOWN_P2 * 0.45;
+    }
+
+    triggerScreenShake(state, shakeCfg.BOSS_PHASE2_INTENSITY, shakeCfg.BOSS_PHASE2_DURATION);
+    spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, p2.BURST_WAVE_RADIUS, p2.BURST_WAVE_DURATION);
+    spawnSparkBurst(bossEntity.x, bossEntity.y, p2.BURST_SPARK_COUNT, p2.BURST_SPARK_COLOR, 140, 320);
+    summonBossPhase2Minions(bossEntity, state);
+    setBossBanner(state, bossCfg.BANNER.PHASE2_TITLE, bossCfg.BANNER.PHASE2_SUBTITLE, 'phase2');
+  }
+
+  function spawnBoss(state) {
+    var bossCfg = Game.CONFIG.BOSS;
+    var spawnCfg = Game.CONFIG.SPAWN;
+
+    if (enemyPool.activeCount >= spawnCfg.HARD_CAP) {
+      releaseFarthestNormalEnemy(state.player.x, state.player.y);
+    }
+
+    var bossEntity = enemyPool.acquire();
+    configureEnemyByType(bossEntity, 'boss');
+    bossEntity.x = state.player.x;
+    bossEntity.y = state.player.y + bossCfg.SPAWN_OFFSET_Y;
+
+    state.boss.active = true;
+    state.boss.spawned = true;
+    state.boss.defeated = false;
+    state.boss.entity = bossEntity;
+    state.boss.phase = 1;
+    state.boss.hp = bossEntity.hp;
+    state.boss.maxHp = bossEntity.maxHp;
+
+    spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, bossCfg.PHASE2.BURST_WAVE_RADIUS, bossCfg.PHASE2.BURST_WAVE_DURATION);
+    spawnSparkBurst(bossEntity.x, bossEntity.y, bossCfg.PHASE2.BURST_SPARK_COUNT, bossCfg.DEATH_SPARK_COLOR, 120, 280);
+    setBossBanner(state, bossCfg.BANNER.SPAWN_TITLE, bossCfg.BANNER.SPAWN_SUBTITLE, 'spawn');
+    return bossEntity;
+  }
+
+  // ---- 伤害结算、受击闪白、伤害飘字、击退与死亡掉落 ----
+
+  function damageEnemy(enemy, damage, knockDirX, knockDirY, knockSpeed, sparkColor, state, hitStyle) {
     if (!enemy || !enemy.active) {
       return false;
     }
 
-    var fxCfg = Game.CONFIG.EFFECTS;
-    var spec = Game.CONFIG.ENEMIES.TYPES[enemy.type];
+    var cfg = Game.CONFIG;
+    var fxCfg = cfg.EFFECTS;
+    var dtCfg = cfg.DAMAGE_TEXT;
+    var spec = cfg.ENEMIES.TYPES[enemy.type];
 
-    enemy.hp -= damage;
+    var finalDamage = damage;
+    var textKind = 'normal';
+    var showText = hitStyle !== 'silent_text';
+
+    if (hitStyle === 'ultimate') {
+      textKind = 'ultimate';
+    } else if (hitStyle !== 'silent_text' && Math.random() < dtCfg.CRIT_CHANCE) {
+      finalDamage = Math.round(damage * dtCfg.CRIT_MULTIPLIER);
+      textKind = 'crit';
+    } else {
+      finalDamage = Math.round(damage);
+    }
+
+    enemy.hp -= finalDamage;
     enemy.hitFlash = fxCfg.ENEMY_HIT_FLASH_DURATION;
+
+    if (showText && finalDamage > 0) {
+      // 飘字向远离主角中心的斜上方轻飘，保证绝不遮挡第 5 层橘猫
+      var relX = enemy.x - state.player.x;
+      var sideSign = relX >= 0 ? 1 : -1;
+      var textY = enemy.y - enemy.radius + dtCfg.OFFSET_Y;
+      var label = textKind === 'crit' ? finalDamage + '!' : String(finalDamage);
+      spawnFloatingText(enemy.x, textY, label, textKind, sideSign);
+    }
 
     if (knockSpeed > 0) {
       var impulse = knockSpeed * enemy.knockbackResist;
@@ -506,14 +885,58 @@
       enemy.knockVy += knockDirY * impulse;
     }
 
+    // 关底 Boss 实时血量追踪与二阶段触发（血量降至 50% 以下）
+    if (enemy.type === 'boss' && state.boss) {
+      state.boss.hp = enemy.hp > 0 ? enemy.hp : 0;
+      if (
+        enemy.hp > 0 &&
+        state.boss.phase === 1 &&
+        enemy.hp <= enemy.maxHp * cfg.BOSS.PHASE2.HP_RATIO_THRESHOLD
+      ) {
+        triggerBossPhase2(enemy, state);
+      }
+    }
+
     if (enemy.hp <= 0) {
       var deathX = enemy.x;
       var deathY = enemy.y;
       var dropExp = enemy.expValue;
+      var isBoss = enemy.type === 'boss';
       state.combat.killCount += 1;
-      spawnSparkBurst(deathX, deathY, fxCfg.DEATH_SPARK_COUNT, spec.deathSparkColor);
+
+      if (isBoss) {
+        var bossCfg = cfg.BOSS;
+        var shakeCfg = cfg.CAMERA.SHAKE;
+        triggerScreenShake(state, shakeCfg.BOSS_DEATH_INTENSITY, shakeCfg.BOSS_DEATH_DURATION);
+        spawnGroundEffect('bossAuraBurst', deathX, deathY, bossCfg.PHASE2.BURST_WAVE_RADIUS * 1.25, bossCfg.PHASE2.BURST_WAVE_DURATION);
+        spawnSparkBurst(deathX, deathY, bossCfg.DEATH_SPARK_COUNT, bossCfg.DEATH_SPARK_COLOR, 140, 360);
+        if (Game.Audio) {
+          Game.Audio.playUltimate();
+        }
+        if (state.boss) {
+          state.boss.active = false;
+          state.boss.defeated = true;
+          state.boss.entity = null;
+          state.boss.hp = 0;
+        }
+      } else {
+        // 普通怪死亡爆散 4~6 颗简洁粒子
+        var minSparks = fxCfg.DEATH_SPARK_COUNT_MIN;
+        var maxSparks = fxCfg.DEATH_SPARK_COUNT_MAX;
+        var sparkCount = minSparks + Math.floor(Math.random() * (maxSparks - minSparks + 1));
+        spawnSparkBurst(deathX, deathY, sparkCount, spec.deathSparkColor);
+        if (Game.Audio) {
+          Game.Audio.playKill();
+        }
+      }
+
       enemyPool.release(enemy);
       spawnExpGem(deathX, deathY, dropExp);
+
+      // 低概率掉落回血药
+      if (!isBoss && Math.random() < cfg.POTION.DROP_CHANCE) {
+        spawnPotion(deathX, deathY);
+      }
       return true;
     }
 
@@ -595,6 +1018,7 @@
     var types = Game.CONFIG.ENEMIES.TYPES;
     var spec = types[typeKey] || types.swarm;
     var chargerCfg = Game.CONFIG.ENEMIES.CHARGER;
+    var bossCfg = Game.CONFIG.BOSS;
 
     enemy.type = spec.key;
     enemy.radius = spec.radius;
@@ -610,6 +1034,15 @@
       enemy.chargeCooldown =
         chargerCfg.INITIAL_COOLDOWN_MIN +
         Math.random() * (chargerCfg.INITIAL_COOLDOWN_MAX - chargerCfg.INITIAL_COOLDOWN_MIN);
+    } else if (spec.key === 'boss') {
+      enemy.radius = bossCfg.RADIUS;
+      enemy.speed = bossCfg.SPEED_P1;
+      enemy.hp = bossCfg.MAX_HP;
+      enemy.maxHp = bossCfg.MAX_HP;
+      enemy.contactDamage = bossCfg.CONTACT_DAMAGE;
+      enemy.expValue = bossCfg.EXP_VALUE;
+      enemy.knockbackResist = bossCfg.KNOCKBACK_RESIST;
+      enemy.chargeCooldown = bossCfg.CHARGE.INITIAL_COOLDOWN;
     } else {
       enemy.chargeCooldown = 0;
     }
@@ -630,6 +1063,14 @@
 
   function updateSpawner(dt, state) {
     var spawnCfg = Game.CONFIG.SPAWN;
+    var bossCfg = Game.CONFIG.BOSS;
+
+    // 倒计时剩余 30 秒时触发关底 Boss「暗影猫王」登场
+    var remainingTime = spawnCfg.MATCH_DURATION - state.elapsedTime;
+    if (state.boss && !state.boss.spawned && remainingTime <= bossCfg.TRIGGER_REMAINING_SECONDS) {
+      spawnBoss(state);
+    }
+
     sampleSpawnWave(state.elapsedTime, waveSample);
 
     var target = waveSample.targetCount;
@@ -1005,10 +1446,17 @@
 
     var cfg = Game.CONFIG;
     var ultCfg = cfg.ULTIMATE;
+    var shakeCfg = cfg.CAMERA.SHAKE;
+    var maxUltTexts = cfg.DAMAGE_TEXT.MAX_ULT_TEXTS_PER_CAST;
     var player = state.player;
     var cam = state.camera;
 
     ult.cooldownTimer = ultCfg.COOLDOWN;
+
+    triggerScreenShake(state, shakeCfg.ULTIMATE_INTENSITY, shakeCfg.ULTIMATE_DURATION);
+    if (Game.Audio) {
+      Game.Audio.playUltimate();
+    }
 
     spawnGroundEffect('ultimateWave', player.x, player.y, ultCfg.WAVE_MAX_RADIUS, ultCfg.WAVE_DURATION);
 
@@ -1037,6 +1485,7 @@
     var halfW = cfg.CANVAS.DESIGN_WIDTH * 0.5 + ultCfg.SCREEN_HIT_PADDING;
     var halfH = cfg.CANVAS.DESIGN_HEIGHT * 0.5 + ultCfg.SCREEN_HIT_PADDING;
     var items = enemyPool.items;
+    var ultTextCount = 0;
 
     for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
       var e = items[i];
@@ -1056,7 +1505,11 @@
         e.telegraphProgress = 0;
       }
 
-      damageEnemy(e, ultCfg.DAMAGE, outX, outY, ultCfg.KNOCKBACK_SPEED, ultCfg.PARTICLE_COLOR, state);
+      var hitStyle = (e.type === 'boss' || ultTextCount < maxUltTexts) ? 'ultimate' : 'silent_text';
+      if (hitStyle === 'ultimate') {
+        ultTextCount += 1;
+      }
+      damageEnemy(e, ultCfg.DAMAGE, outX, outY, ultCfg.KNOCKBACK_SPEED, ultCfg.PARTICLE_COLOR, state, hitStyle);
     }
 
     state.combat.activeEnemyCount = enemyPool.activeCount;
@@ -1093,11 +1546,66 @@
     return true;
   }
 
+  function revivePlayer(state) {
+    var revCfg = Game.CONFIG.REVIVE;
+    var player = state.player;
+
+    if (state.revive) {
+      state.revive.usedCount += 1;
+    }
+
+    player.hp = player.maxHp;
+    player.invulnTimer = revCfg.INVULN_DURATION;
+    player.hitFlashTimer = 0;
+
+    // 播放复活净场扩散波纹与光粒
+    spawnGroundEffect('reviveWave', player.x, player.y, revCfg.WAVE_RADIUS, revCfg.WAVE_DURATION);
+    spawnSparkBurst(player.x, player.y, revCfg.SPARK_COUNT, revCfg.SPARK_COLOR, 160, 380);
+
+    // 清空主角周围小怪，若 Boss 贴脸则温和推至安全距离外并打断蓄力
+    var clearRSq = revCfg.CLEAR_RADIUS * revCfg.CLEAR_RADIUS;
+    var bossSafeDist = revCfg.BOSS_SAFE_DISTANCE;
+    var items = enemyPool.items;
+
+    for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
+      var e = items[i];
+      var dx = e.x - player.x;
+      var dy = e.y - player.y;
+      var distSq = dx * dx + dy * dy;
+
+      if (e.type === 'boss') {
+        if (distSq < bossSafeDist * bossSafeDist) {
+          var dist = distSq > 0.0001 ? Math.sqrt(distSq) : 0;
+          var awayX = dist > 0 ? dx / dist : 0;
+          var awayY = dist > 0 ? dy / dist : -1;
+          e.x = player.x + awayX * bossSafeDist;
+          e.y = player.y + awayY * bossSafeDist;
+          e.knockVx = 0;
+          e.knockVy = 0;
+          e.aiState = AI_STATE.CHASE;
+          e.aiTimer = 0;
+          e.telegraphProgress = 0;
+        }
+        continue;
+      }
+
+      if (distSq <= clearRSq) {
+        var spec = Game.CONFIG.ENEMIES.TYPES[e.type];
+        spawnSparkBurst(e.x, e.y, 4, spec ? spec.deathSparkColor : revCfg.SPARK_COLOR, 80, 190);
+        enemyPool.release(e);
+      }
+    }
+
+    state.combat.activeEnemyCount = enemyPool.activeCount;
+  }
+
   function updateEnemies(dt, state) {
     var cfg = Game.CONFIG;
     var enemyCfg = cfg.ENEMIES;
     var sepCfg = enemyCfg.SEPARATION;
     var chargerCfg = enemyCfg.CHARGER;
+    var bossCfg = cfg.BOSS;
+    var bossChargeCfg = bossCfg.CHARGE;
     var spawnCfg = cfg.SPAWN;
     var pCfg = cfg.PLAYER;
     var types = enemyCfg.TYPES;
@@ -1107,9 +1615,13 @@
     var halfW = cfg.CANVAS.DESIGN_WIDTH * 0.5;
     var halfH = cfg.CANVAS.DESIGN_HEIGHT * 0.5;
     var repositionDistSq = spawnCfg.REPOSITION_DISTANCE * spawnCfg.REPOSITION_DISTANCE;
+    var bossRepositionDistSq = bossCfg.REPOSITION_DISTANCE * bossCfg.REPOSITION_DISTANCE;
     var dashTotalDist = chargerCfg.DASH_SPEED * chargerCfg.DASH_DURATION;
+    var bossDashTotalDist = bossChargeCfg.DASH_SPEED * bossChargeCfg.DASH_DURATION;
     var triggerMinSq = chargerCfg.MIN_TRIGGER_RANGE * chargerCfg.MIN_TRIGGER_RANGE;
     var triggerMaxSq = chargerCfg.TRIGGER_RANGE * chargerCfg.TRIGGER_RANGE;
+    var bossTriggerMinSq = bossChargeCfg.MIN_TRIGGER_RANGE * bossChargeCfg.MIN_TRIGGER_RANGE;
+    var bossTriggerMaxSq = bossChargeCfg.TRIGGER_RANGE * bossChargeCfg.TRIGGER_RANGE;
     var viewMargin = chargerCfg.VIEW_TRIGGER_MARGIN;
     var maxConcurrentWindup = chargerCfg.MAX_CONCURRENT_WINDUP;
     var kbDamp = Math.exp(-cfg.EFFECTS.KNOCKBACK_DAMPING * dt);
@@ -1117,7 +1629,7 @@
     var items = enemyPool.items;
     var count = enemyPool.activeCount;
 
-    // 统计当前正在蓄力画红线的冲锋怪数量，严格遵守并发上限
+    // 统计当前正在蓄力画红线的普通冲锋怪数量，严格遵守并发上限
     var activeWindupCount = 0;
     for (var w = 0; w < count; w++) {
       var we = items[w];
@@ -1129,6 +1641,7 @@
     for (var j = 0; j < count; j++) {
       var e = items[j];
       var spec = types[e.type];
+      var isBoss = e.type === 'boss';
 
       if (e.hitFlash > 0) {
         e.hitFlash -= dt;
@@ -1146,7 +1659,8 @@
           e.slowTimer = 0;
           e.slowFactor = 1;
         } else {
-          speedMult = e.slowFactor;
+          // Boss 受减速影响略微衰减，保留压迫感
+          speedMult = isBoss ? 1 - (1 - e.slowFactor) * 0.55 : e.slowFactor;
         }
       }
 
@@ -1156,7 +1670,18 @@
       var dyP = player.y - e.y;
       var distSqP = dxP * dxP + dyP * dyP;
 
-      if (distSqP > repositionDistSq) {
+      if (isBoss) {
+        // Boss 极端拉远时平滑传送到主角行进方向视野外，保持决战压迫
+        if (distSqP > bossRepositionDistSq) {
+          var farDist = Math.sqrt(distSqP);
+          e.x = player.x - (dxP / farDist) * bossCfg.REPOSITION_OFFSET;
+          e.y = player.y - (dyP / farDist) * bossCfg.REPOSITION_OFFSET;
+          e.aiState = AI_STATE.CHASE;
+          e.aiTimer = 0;
+          e.telegraphProgress = 0;
+          continue;
+        }
+      } else if (distSqP > repositionDistSq) {
         if (e.type === 'charger' && e.aiState === AI_STATE.WINDUP) {
           activeWindupCount -= 1;
         }
@@ -1182,9 +1707,65 @@
 
       var moveVx = 0;
       var moveVy = 0;
-      var sepResist = 1;
+      var sepResist = isBoss ? sepCfg.BOSS_RESIST_SCALE : 1;
 
-      if (e.type === 'charger') {
+      if (isBoss) {
+        // 关底 Boss「暗影猫王」AI：稳步追击 + 周期性蓄力画宽阔红线高速冲锋
+        if (e.aiState === AI_STATE.CHASE) {
+          moveVx = dirPX * e.speed * speedMult;
+          moveVy = dirPY * e.speed * speedMult;
+
+          if (e.chargeCooldown > 0) {
+            e.chargeCooldown -= dt;
+          }
+
+          if (
+            e.chargeCooldown <= 0 &&
+            distSqP >= bossTriggerMinSq &&
+            distSqP <= bossTriggerMaxSq &&
+            distP > 0
+          ) {
+            e.aiState = AI_STATE.WINDUP;
+            e.aiTimer = bossChargeCfg.WINDUP_DURATION;
+            e.chargeDirX = dirPX;
+            e.chargeDirY = dirPY;
+            e.telegraphStartX = e.x;
+            e.telegraphStartY = e.y;
+            e.telegraphEndX = e.x + dirPX * bossDashTotalDist;
+            e.telegraphEndY = e.y + dirPY * bossDashTotalDist;
+            e.telegraphProgress = 0;
+            moveVx = 0;
+            moveVy = 0;
+          }
+        } else if (e.aiState === AI_STATE.WINDUP) {
+          e.aiTimer -= dt;
+          var bWindupDur = bossChargeCfg.WINDUP_DURATION;
+          e.telegraphProgress = bWindupDur > 0 ? Math.min(1, 1 - Math.max(0, e.aiTimer) / bWindupDur) : 1;
+          e.telegraphStartX = e.x;
+          e.telegraphStartY = e.y;
+          e.telegraphEndX = e.x + e.chargeDirX * bossDashTotalDist;
+          e.telegraphEndY = e.y + e.chargeDirY * bossDashTotalDist;
+
+          if (e.aiTimer <= 0) {
+            e.aiState = AI_STATE.DASH;
+            e.aiTimer = bossChargeCfg.DASH_DURATION;
+            e.telegraphProgress = 0;
+          }
+        } else {
+          e.aiTimer -= dt;
+          moveVx = e.chargeDirX * bossChargeCfg.DASH_SPEED * speedMult;
+          moveVy = e.chargeDirY * bossChargeCfg.DASH_SPEED * speedMult;
+
+          if (e.aiTimer <= 0) {
+            e.aiState = AI_STATE.CHASE;
+            e.aiTimer = 0;
+            e.chargeCooldown =
+              state.boss && state.boss.phase >= 2
+                ? bossChargeCfg.COOLDOWN_P2
+                : bossChargeCfg.COOLDOWN_P1;
+          }
+        }
+      } else if (e.type === 'charger') {
         if (e.aiState === AI_STATE.CHASE) {
           moveVx = dirPX * e.speed * speedMult;
           moveVy = dirPY * e.speed * speedMult;
@@ -1326,7 +1907,7 @@
         e.knockVy = 0;
       }
 
-      if (e.type === 'charger' && e.aiState !== AI_STATE.CHASE) {
+      if ((e.type === 'charger' || isBoss) && e.aiState !== AI_STATE.CHASE) {
         if (e.chargeDirX > 0.05) e.facingSign = 1;
         else if (e.chargeDirX < -0.05) e.facingSign = -1;
       } else if (dirPX > 0.05) {
@@ -1372,6 +1953,22 @@
       pt.vx *= drag;
       pt.vy *= drag;
     }
+
+    // 推进伤害飘字与回血绿字（斜上方轻飘 + 柔和重力减速）
+    var ftGrav = Game.CONFIG.DAMAGE_TEXT.GRAVITY;
+    var ftItems = floatingTextPool.items;
+    for (var f = floatingTextPool.activeCount - 1; f >= 0; f--) {
+      var ft = ftItems[f];
+      ft.life += dt;
+      if (ft.life >= ft.maxLife) {
+        floatingTextPool.release(ft);
+        continue;
+      }
+      ft.x += ft.vx * dt;
+      ft.y += ft.vy * dt;
+      ft.vy += ftGrav * dt;
+      ft.vx *= 0.96;
+    }
   }
 
   function updateTimers(dt, state) {
@@ -1389,6 +1986,19 @@
     if (ult.cooldownTimer > 0) {
       ult.cooldownTimer -= dt;
       if (ult.cooldownTimer < 0) ult.cooldownTimer = 0;
+    }
+
+    if (state.boss && state.boss.bannerTimer > 0) {
+      state.boss.bannerTimer -= dt;
+      if (state.boss.bannerTimer < 0) state.boss.bannerTimer = 0;
+    }
+
+    if (state.camera && state.camera.shakeTimer > 0) {
+      state.camera.shakeTimer -= dt;
+      if (state.camera.shakeTimer < 0) {
+        state.camera.shakeTimer = 0;
+        state.camera.shakeIntensity = 0;
+      }
     }
   }
 
@@ -1434,9 +2044,6 @@
     return spec.descTemplate.replace('{pct}', String(spec.perLevelPct));
   }
 
-  /**
-   * 抽取 3 张随机不重复升级卡牌（包含新武器解锁、已有武器升级、4 种通用被动）
-   */
   function rollUpgradeChoices(state) {
     var cfg = Game.CONFIG;
     var wCfg = cfg.WEAPONS;
@@ -1444,7 +2051,6 @@
     var upgCfg = cfg.UPGRADE;
     var candidates = [];
 
-    // 1. 武器候选（新解锁 & 已有武器升级）
     var wOrder = wCfg.ORDER;
     for (var i = 0; i < wOrder.length; i++) {
       var wKey = wOrder[i];
@@ -1470,7 +2076,6 @@
       });
     }
 
-    // 2. 4 种通用被动候选
     var pOrder = pCfg.ORDER;
     for (var j = 0; j < pOrder.length; j++) {
       var pKey = pOrder[j];
@@ -1494,7 +2099,6 @@
       });
     }
 
-    // Fisher-Yates 洗牌保证完全随机不重复
     for (var k = candidates.length - 1; k > 0; k--) {
       var r = Math.floor(Math.random() * (k + 1));
       var tmp = candidates[k];
@@ -1505,7 +2109,6 @@
     var choiceCount = upgCfg.CHOICE_COUNT;
     var selected = candidates.slice(0, choiceCount);
 
-    // 极端满级兜底
     while (selected.length < choiceCount) {
       var fb = upgCfg.FALLBACK_CARD;
       selected.push({
@@ -1560,6 +2163,8 @@
       lightningPool = new Game.ObjectPool(createLightningBolt, resetLightningBolt, poolCfg.LIGHTNING_INITIAL_CAPACITY);
       particlePool = new Game.ObjectPool(createParticle, resetParticle, poolCfg.PARTICLE_INITIAL_CAPACITY);
       expGemPool = new Game.ObjectPool(createExpGem, resetExpGem, poolCfg.EXP_GEM_INITIAL_CAPACITY);
+      potionPool = new Game.ObjectPool(createPotion, resetPotion, poolCfg.POTION_INITIAL_CAPACITY);
+      floatingTextPool = new Game.ObjectPool(createFloatingText, resetFloatingText, poolCfg.FLOATING_TEXT_INITIAL_CAPACITY);
 
       enemyGrid = new Game.SpatialHashGrid(
         gridCfg.CELL_SIZE,
@@ -1578,6 +2183,7 @@
 
       nextEnemyId = 1;
       nextGemOrder = 1;
+      nextPotionOrder = 1;
       lightningVisitStamp = 1;
       spawnAccumulator = 0;
       activeOrbitSwordCount = 0;
@@ -1590,11 +2196,25 @@
       if (lightningPool) lightningPool.releaseAll();
       if (particlePool) particlePool.releaseAll();
       if (expGemPool) expGemPool.releaseAll();
+      if (potionPool) potionPool.releaseAll();
+      if (floatingTextPool) floatingTextPool.releaseAll();
       if (enemyGrid) enemyGrid.clear();
+      nextEnemyId = 1;
+      nextGemOrder = 1;
+      nextPotionOrder = 1;
       spawnAccumulator = 0;
       activeOrbitSwordCount = 0;
 
+      if (Game.Audio) {
+        Game.Audio.resetCombo();
+      }
+
       if (state) {
+        if (state.camera) {
+          state.camera.shakeTimer = 0;
+          state.camera.shakeDuration = 0;
+          state.camera.shakeIntensity = 0;
+        }
         if (state.combat) {
           state.combat.activeEnemyCount = 0;
           state.combat.activeGemCount = 0;
@@ -1610,6 +2230,22 @@
           state.progression.expToNext = getExpForLevel(Game.CONFIG.EXP.START_LEVEL);
           state.progression.pendingLevelUps = 0;
         }
+        if (state.boss) {
+          state.boss.active = false;
+          state.boss.spawned = false;
+          state.boss.defeated = false;
+          state.boss.entity = null;
+          state.boss.phase = 1;
+          state.boss.hp = Game.CONFIG.BOSS.MAX_HP;
+          state.boss.maxHp = Game.CONFIG.BOSS.MAX_HP;
+          state.boss.bannerTitle = '';
+          state.boss.bannerSubtitle = '';
+          state.boss.bannerTimer = 0;
+          state.boss.bannerTone = 'spawn';
+        }
+        if (state.revive) {
+          state.revive.usedCount = 0;
+        }
         recalcPlayerStats(state, 0);
       }
     },
@@ -1621,14 +2257,21 @@
       updateWeapons(dt, state);
       updateEnemies(dt, state);
       updateExpGems(dt, state);
+      updatePotions(dt, state);
       updateEffects(dt);
       state.combat.activeEnemyCount = enemyPool.activeCount;
       state.combat.activeGemCount = expGemPool.activeCount;
     },
 
     triggerUltimate: triggerUltimate,
+    triggerScreenShake: triggerScreenShake,
+    revivePlayer: revivePlayer,
+    spawnBoss: spawnBoss,
+    damageEnemy: damageEnemy,
     getExpForLevel: getExpForLevel,
     spawnExpGem: spawnExpGem,
+    spawnPotion: spawnPotion,
+    spawnFloatingText: spawnFloatingText,
     recalcPlayerStats: recalcPlayerStats,
     rollUpgradeChoices: rollUpgradeChoices,
     applyUpgradeChoice: applyUpgradeChoice,
@@ -1653,6 +2296,8 @@
     getLightningPool: function () { return lightningPool; },
     getParticlePool: function () { return particlePool; },
     getExpGemPool: function () { return expGemPool; },
+    getPotionPool: function () { return potionPool; },
+    getFloatingTextPool: function () { return floatingTextPool; },
     getEnemyGrid: function () { return enemyGrid; },
     getOrbitSwords: function () { return orbitSwords; },
     getActiveOrbitSwordCount: function () { return activeOrbitSwordCount; },

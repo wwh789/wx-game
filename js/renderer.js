@@ -23,6 +23,7 @@
   var bodyFurGradient = null;
   var enemySprites = null;
   var expGemSprites = null;
+  var potionSprite = null;
 
   function buildCachedGradients() {
     var cfg = Game.CONFIG;
@@ -293,6 +294,61 @@
     }
   }
 
+  function buildPotionSprite() {
+    var pv = Game.CONFIG.POTION.VISUAL;
+    var r = pv.RADIUS;
+    var scale = pv.SPRITE_SCALE;
+    var logicalSize = Math.ceil((r + 9) * 2);
+    var off = document.createElement('canvas');
+    off.width = Math.ceil(logicalSize * scale);
+    off.height = Math.ceil(logicalSize * scale);
+    var c = off.getContext('2d');
+    c.scale(scale, scale);
+
+    var cx = logicalSize * 0.5;
+    var cy = logicalSize * 0.5 + 1;
+
+    // 柔和翠绿外光晕
+    c.fillStyle = pv.GLOW_COLOR;
+    c.beginPath();
+    c.arc(cx, cy, r * 1.48, 0, TWO_PI);
+    c.fill();
+
+    // 瓶口木塞
+    c.fillStyle = pv.CORK_COLOR;
+    c.strokeStyle = pv.RIM_COLOR;
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.rect(cx - 3.6, cy - r - 3.2, 7.2, 4.4);
+    c.fill();
+    c.stroke();
+
+    // 圆润回血药瓶身
+    c.fillStyle = pv.BODY_COLOR;
+    c.strokeStyle = pv.RIM_COLOR;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(cx, cy + 1, r, 0, TWO_PI);
+    c.fill();
+    c.stroke();
+
+    // 左上高光弧
+    c.fillStyle = pv.HIGHLIGHT_COLOR;
+    c.beginPath();
+    c.ellipse(cx - r * 0.34, cy - r * 0.24, r * 0.30, r * 0.16, -0.55, 0, TWO_PI);
+    c.fill();
+
+    // 清晰白色急救十字
+    c.fillStyle = pv.CROSS_COLOR;
+    c.fillRect(cx - 1.7, cy - 3.6, 3.4, 9.2);
+    c.fillRect(cx - 4.6, cy - 0.7, 9.2, 3.4);
+
+    potionSprite = {
+      canvas: off,
+      size: logicalSize
+    };
+  }
+
   function resizeCanvas() {
     if (!canvas) {
       return;
@@ -347,8 +403,9 @@
     var tileSize = arena.TILE_SIZE;
     var majorEvery = arena.MAJOR_GRID_EVERY;
 
+    // 略微外扩背景填充，确保震屏偏移时不露黑边
     c.fillStyle = arena.BG_COLOR;
-    c.fillRect(0, 0, w, h);
+    c.fillRect(-28, -28, w + 56, h + 56);
 
     var viewLeft = state.camera.x - w * 0.5;
     var viewTop = state.camera.y - h * 0.5;
@@ -489,26 +546,50 @@
       }
     }
 
-    // 2b. 冲锋怪地面红线预警
+    // 2a-2. 地面回血药掉落（走对象池，带轻微漂浮呼吸效果）
+    var potionPool = Game.Combat.getPotionPool ? Game.Combat.getPotionPool() : null;
+    if (potionPool && potionPool.activeCount > 0 && potionSprite) {
+      var pBobAmp = cfg.POTION.BOB_AMP;
+      var pItems = potionPool.items;
+      var pCount = potionPool.activeCount;
+      var pHalf = potionSprite.size * 0.5;
+
+      for (var pIdx = 0; pIdx < pCount; pIdx++) {
+        var ptn = pItems[pIdx];
+        var px = ptn.x - viewLeft;
+        var py = ptn.y - viewTop;
+        if (px < -32 || px > w + 32 || py < -32 || py > h + 32) {
+          continue;
+        }
+        var pDrawY = ptn.magnetState === 0 ? py - Math.sin(ptn.bobPhase) * pBobAmp : py;
+        c.drawImage(potionSprite.canvas, px - pHalf, pDrawY - pHalf, potionSprite.size, potionSprite.size);
+      }
+    }
+
+    // 2b. 冲锋怪与关底 Boss 地面红线预警
     var pool = Game.Combat.getEnemyPool();
     if (!pool || pool.activeCount === 0) {
       return;
     }
 
     var chargerCfg = cfg.ENEMIES.CHARGER;
+    var bossChargeCfg = cfg.BOSS.CHARGE;
     var windupState = Game.Combat.AI_STATE.WINDUP;
     var items = pool.items;
     var count = pool.activeCount;
-    var pad = chargerCfg.TELEGRAPH_BEAM_WIDTH;
 
     c.lineCap = 'round';
     c.lineJoin = 'round';
 
     for (var i = 0; i < count; i++) {
       var e = items[i];
-      if (e.type !== 'charger' || e.aiState !== windupState) {
+      if ((e.type !== 'charger' && e.type !== 'boss') || e.aiState !== windupState) {
         continue;
       }
+
+      var isBossLine = e.type === 'boss';
+      var lineCfg = isBossLine ? bossChargeCfg : chargerCfg;
+      var pad = lineCfg.TELEGRAPH_BEAM_WIDTH;
 
       var sx = e.telegraphStartX - viewLeft;
       var sy = e.telegraphStartY - viewTop;
@@ -529,8 +610,8 @@
       var perpX = -dirY;
       var perpY = dirX;
 
-      c.strokeStyle = chargerCfg.TELEGRAPH_BEAM_COLOR;
-      c.lineWidth = chargerCfg.TELEGRAPH_BEAM_WIDTH;
+      c.strokeStyle = lineCfg.TELEGRAPH_BEAM_COLOR;
+      c.lineWidth = lineCfg.TELEGRAPH_BEAM_WIDTH;
       c.beginPath();
       c.moveTo(sx, sy);
       c.lineTo(ex, ey);
@@ -538,22 +619,22 @@
 
       var fillEndX = sx + (ex - sx) * prog;
       var fillEndY = sy + (ey - sy) * prog;
-      c.strokeStyle = chargerCfg.TELEGRAPH_FILL_COLOR;
-      c.lineWidth = chargerCfg.TELEGRAPH_BEAM_WIDTH * 0.62;
+      c.strokeStyle = lineCfg.TELEGRAPH_FILL_COLOR;
+      c.lineWidth = lineCfg.TELEGRAPH_BEAM_WIDTH * 0.62;
       c.beginPath();
       c.moveTo(sx, sy);
       c.lineTo(fillEndX, fillEndY);
       c.stroke();
 
       var pulseFlash = prog > 0.72 && Math.sin(prog * 38) > 0;
-      c.strokeStyle = pulseFlash ? chargerCfg.TELEGRAPH_PULSE_COLOR : chargerCfg.TELEGRAPH_CORE_COLOR;
-      c.lineWidth = chargerCfg.TELEGRAPH_CORE_WIDTH;
+      c.strokeStyle = pulseFlash ? lineCfg.TELEGRAPH_PULSE_COLOR : lineCfg.TELEGRAPH_CORE_COLOR;
+      c.lineWidth = lineCfg.TELEGRAPH_CORE_WIDTH;
       c.beginPath();
       c.moveTo(sx, sy);
       c.lineTo(ex, ey);
       c.stroke();
 
-      var arrow = chargerCfg.TELEGRAPH_ARROW_SIZE;
+      var arrow = lineCfg.TELEGRAPH_ARROW_SIZE;
       var backX = ex - dirX * arrow;
       var backY = ey - dirY * arrow;
       c.beginPath();
@@ -563,15 +644,15 @@
       c.stroke();
 
       var ringR = e.radius * (1.35 - prog * 0.35);
-      c.strokeStyle = chargerCfg.TELEGRAPH_RING_COLOR;
-      c.lineWidth = 2;
+      c.strokeStyle = lineCfg.TELEGRAPH_RING_COLOR;
+      c.lineWidth = isBossLine ? 3.2 : 2;
       c.beginPath();
       c.ellipse(sx, sy + e.radius * 0.55, ringR, ringR * 0.55, 0, 0, TWO_PI);
       c.stroke();
     }
   }
 
-  // ---- 第 3 层：低透明度底层范围特效（冰霜新星、火球爆波、哈气清波冲击波、冰冻脚环） ----
+  // ---- 第 3 层：低透明度底层范围特效（冰霜新星、火球爆波、哈气清波、Boss/复活波纹、冰冻脚环） ----
   function renderLayer3BottomEffects(c, state) {
     if (!Game.Combat) {
       return;
@@ -585,6 +666,8 @@
     var frostCfg = cfg.WEAPONS.frostNova;
     var fireCfg = cfg.WEAPONS.fireball;
     var ultCfg = cfg.ULTIMATE;
+    var bossCfg = cfg.BOSS;
+    var revCfg = cfg.REVIVE;
 
     // 3a. 池化底层范围波纹（全部在怪物层与主角层之下，绝不遮挡主角）
     var gPool = Game.Combat.getGroundEffectPool();
@@ -612,7 +695,6 @@
         c.globalAlpha = invT;
 
         if (g.kind === 'frostNova') {
-          // 低透明度冰环 + 冰晶辐射纹
           c.fillStyle = frostCfg.fillColor;
           c.beginPath();
           c.arc(sx, sy, curR, 0, TWO_PI);
@@ -638,7 +720,6 @@
           }
           c.stroke();
         } else if (g.kind === 'fireBlast') {
-          // 火球爆炸底层热浪
           c.fillStyle = fireCfg.blastFillColor;
           c.beginPath();
           c.arc(sx, sy, curR, 0, TWO_PI);
@@ -646,6 +727,28 @@
 
           c.strokeStyle = fireCfg.blastStrokeColor;
           c.lineWidth = 3 * invT + 1;
+          c.beginPath();
+          c.arc(sx, sy, curR, 0, TWO_PI);
+          c.stroke();
+        } else if (g.kind === 'bossAuraBurst') {
+          c.fillStyle = bossCfg.WAVE_FILL_COLOR;
+          c.beginPath();
+          c.arc(sx, sy, curR, 0, TWO_PI);
+          c.fill();
+
+          c.strokeStyle = bossCfg.WAVE_STROKE_COLOR;
+          c.lineWidth = 5.5 * (0.4 + 0.6 * invT);
+          c.beginPath();
+          c.arc(sx, sy, curR, 0, TWO_PI);
+          c.stroke();
+        } else if (g.kind === 'reviveWave') {
+          c.fillStyle = revCfg.WAVE_FILL_COLOR;
+          c.beginPath();
+          c.arc(sx, sy, curR, 0, TWO_PI);
+          c.fill();
+
+          c.strokeStyle = revCfg.WAVE_STROKE_COLOR;
+          c.lineWidth = 6 * (0.4 + 0.6 * invT);
           c.beginPath();
           c.arc(sx, sy, curR, 0, TWO_PI);
           c.stroke();
@@ -710,7 +813,228 @@
     }
   }
 
-  // ---- 第 4 层：怪物层（3 种不同体型与配色的小影子团子 + 受击闪白） ----
+  // ---- 辅助：独立绘制关底 Boss「暗影猫王」（大体型暗影巨猫 + 金色王冠 + 二阶段狂暴光环） ----
+  function renderBossEntity(c, e, sx, sy, state) {
+    var cfg = Game.CONFIG;
+    var bossCfg = cfg.BOSS;
+    var bv = bossCfg.VISUAL;
+    var bCharge = bossCfg.CHARGE;
+    var aiState = Game.Combat.AI_STATE;
+
+    var isPhase2 = state.boss && state.boss.phase >= 2;
+    var isWindup = e.aiState === aiState.WINDUP;
+    var isDash = e.aiState === aiState.DASH;
+    var isFlash = e.hitFlash > 0;
+    var r = e.radius;
+
+    var hop = Math.abs(Math.sin(e.animPhase));
+    var bobY = isWindup || isDash ? 0 : hop * bossCfg.BOB_AMP;
+    var sq = (hop - 0.5) * 2 * bossCfg.SQUASH_AMP;
+    var scaleW = 1 - sq;
+    var scaleH = 1 + sq;
+    var drawX = sx;
+    var drawY = sy - bobY;
+
+    if (isWindup) {
+      drawX += Math.sin(e.telegraphProgress * bCharge.WINDUP_SHAKE_FREQ) * bCharge.WINDUP_SHAKE_AMP;
+      drawY = sy + 2;
+      scaleW = 1.08 + e.telegraphProgress * 0.08;
+      scaleH = 0.90 - e.telegraphProgress * 0.06;
+    } else if (isDash) {
+      scaleW = bCharge.DASH_STRETCH_X;
+      scaleH = bCharge.DASH_SQUASH_Y;
+    }
+
+    c.save();
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+
+    // 脚底帝王暗影光环（二阶段脉动红金双环）
+    var pulse = 1 + Math.sin(e.animPhase * 1.4) * 0.07;
+    c.strokeStyle = isPhase2 ? bv.AURA_P2 : bv.AURA_P1;
+    c.lineWidth = isPhase2 ? 3.5 : 2.4;
+    c.beginPath();
+    c.ellipse(sx, sy + r * 0.68, r * 1.18 * pulse, r * 0.56 * pulse, 0, 0, TWO_PI);
+    c.stroke();
+
+    if (isPhase2) {
+      c.strokeStyle = bv.OUTLINE_P2;
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.ellipse(sx, sy + r * 0.68, r * 1.38 * (2 - pulse), r * 0.64 * (2 - pulse), 0, 0, TWO_PI);
+      c.stroke();
+    }
+
+    // 冲刺残影
+    if (isDash) {
+      c.fillStyle = bv.DASH_TRAIL;
+      c.beginPath();
+      c.ellipse(drawX - e.chargeDirX * r * 0.72, drawY - e.chargeDirY * r * 0.72, r * 0.96, r * 0.82, 0, 0, TWO_PI);
+      c.fill();
+    }
+
+    c.translate(drawX, drawY);
+    c.scale(scaleW, scaleH);
+
+    var outlineColor = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : (isPhase2 ? bv.OUTLINE_P2 : bv.OUTLINE_P1);
+    var bodyFill = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.FUR_MID;
+    var darkFill = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.FUR_DARK;
+    var tailDir = -e.facingSign;
+    var tailWave = Math.sin(e.animPhase * 1.2) * 9;
+
+    // 1. 飘逸巨型暗影长尾
+    c.strokeStyle = outlineColor;
+    c.lineWidth = 14;
+    c.beginPath();
+    c.moveTo(tailDir * (r * 0.55), r * 0.25);
+    c.quadraticCurveTo(tailDir * (r * 1.25), r * 0.1 + tailWave, tailDir * (r * 1.15), -r * 0.55 + tailWave);
+    c.stroke();
+
+    c.strokeStyle = darkFill;
+    c.lineWidth = 9;
+    c.stroke();
+
+    // 2. 威严尖耳（双锯齿暗影猫耳）
+    for (var side = -1; side <= 1; side += 2) {
+      c.fillStyle = darkFill;
+      c.strokeStyle = outlineColor;
+      c.lineWidth = bv.OUTLINE_WIDTH;
+      c.beginPath();
+      c.moveTo(side * (r * 0.82), -r * 0.28);
+      c.lineTo(side * (r * 0.94), -r * 1.12);
+      c.lineTo(side * (r * 0.50), -r * 0.82);
+      c.lineTo(side * (r * 0.28), -r * 0.96);
+      c.lineTo(side * (r * 0.22), -r * 0.58);
+      c.closePath();
+      c.fill();
+      c.stroke();
+
+      if (!isFlash) {
+        c.fillStyle = bv.EAR_INNER;
+        c.beginPath();
+        c.moveTo(side * (r * 0.72), -r * 0.42);
+        c.lineTo(side * (r * 0.80), -r * 0.92);
+        c.lineTo(side * (r * 0.40), -r * 0.62);
+        c.closePath();
+        c.fill();
+      }
+    }
+
+    // 3. 暗影猫王魁梧主体
+    c.fillStyle = bodyFill;
+    c.strokeStyle = outlineColor;
+    c.lineWidth = bv.OUTLINE_WIDTH;
+    c.beginPath();
+    c.ellipse(0, 0, r * 1.02, r * 0.92, 0, 0, TWO_PI);
+    c.fill();
+    c.stroke();
+
+    if (!isFlash) {
+      // 顶部暗紫高光 + 胸前暗影鬃毛
+      c.fillStyle = bv.FUR_HIGHLIGHT;
+      c.beginPath();
+      c.ellipse(0, -r * 0.34, r * 0.62, r * 0.30, 0, 0, TWO_PI);
+      c.fill();
+
+      c.fillStyle = bv.FUR_DARK;
+      c.beginPath();
+      c.moveTo(-r * 0.42, r * 0.28);
+      c.lineTo(-r * 0.18, r * 0.62);
+      c.lineTo(0, r * 0.44);
+      c.lineTo(r * 0.18, r * 0.62);
+      c.lineTo(r * 0.42, r * 0.28);
+      c.closePath();
+      c.fill();
+
+      // 额头霸气“王”字暗纹
+      c.strokeStyle = bv.STRIPE_COLOR;
+      c.lineWidth = 3.2;
+      c.beginPath();
+      c.moveTo(0, -r * 0.74);
+      c.lineTo(0, -r * 0.36);
+      c.moveTo(-r * 0.22, -r * 0.68);
+      c.lineTo(-r * 0.14, -r * 0.40);
+      c.moveTo(r * 0.22, -r * 0.68);
+      c.lineTo(r * 0.14, -r * 0.40);
+      c.stroke();
+    }
+
+    // 4. 金色锯齿猫王冠 + 猩红王冠宝石
+    c.fillStyle = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.CROWN_GOLD;
+    c.strokeStyle = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.CROWN_SHADOW;
+    c.lineWidth = 2.2;
+    c.beginPath();
+    c.moveTo(-r * 0.40, -r * 0.78);
+    c.lineTo(-r * 0.48, -r * 1.24);
+    c.lineTo(-r * 0.18, -r * 1.00);
+    c.lineTo(0, -r * 1.34);
+    c.lineTo(r * 0.18, -r * 1.00);
+    c.lineTo(r * 0.48, -r * 1.24);
+    c.lineTo(r * 0.40, -r * 0.78);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    if (!isFlash) {
+      c.fillStyle = bv.CROWN_GEM;
+      c.beginPath();
+      c.arc(0, -r * 0.94, 4.2, 0, TWO_PI);
+      c.fill();
+
+      // 5. 锐利凶悍发光猫眼 + 竖瞳
+      var eyeLookX = e.facingSign * 4;
+      var eyeY = -r * 0.08;
+      var eyeDX = r * 0.34;
+      var eyeCol = isPhase2 || isWindup ? bv.EYE_P2 : bv.EYE_P1;
+
+      c.fillStyle = eyeCol;
+      c.beginPath();
+      c.ellipse(-eyeDX + eyeLookX, eyeY, 7.6, 5.4, 0.22, 0, TWO_PI);
+      c.ellipse(eyeDX + eyeLookX, eyeY, 7.6, 5.4, -0.22, 0, TWO_PI);
+      c.fill();
+
+      c.fillStyle = bv.PUPIL_COLOR;
+      c.beginPath();
+      c.ellipse(-eyeDX + eyeLookX, eyeY, 2.2, 4.8, 0, 0, TWO_PI);
+      c.ellipse(eyeDX + eyeLookX, eyeY, 2.2, 4.8, 0, 0, TWO_PI);
+      c.fill();
+
+      // 邪气尖牙冷笑与长胡须
+      c.strokeStyle = bv.OUTLINE_P1;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(-11 + eyeLookX * 0.6, r * 0.18);
+      c.quadraticCurveTo(eyeLookX * 0.6, r * 0.30, 11 + eyeLookX * 0.6, r * 0.18);
+      c.stroke();
+
+      c.fillStyle = '#FFF5F8';
+      c.beginPath();
+      c.moveTo(-7 + eyeLookX * 0.6, r * 0.21);
+      c.lineTo(-5 + eyeLookX * 0.6, r * 0.33);
+      c.lineTo(-2.5 + eyeLookX * 0.6, r * 0.22);
+      c.moveTo(7 + eyeLookX * 0.6, r * 0.21);
+      c.lineTo(5 + eyeLookX * 0.6, r * 0.33);
+      c.lineTo(2.5 + eyeLookX * 0.6, r * 0.22);
+      c.fill();
+
+      c.strokeStyle = bv.WHISKER_COLOR;
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(-r * 0.62, r * 0.04);
+      c.lineTo(-r * 1.02, -r * 0.04);
+      c.moveTo(-r * 0.62, r * 0.18);
+      c.lineTo(-r * 1.00, r * 0.22);
+      c.moveTo(r * 0.62, r * 0.04);
+      c.lineTo(r * 1.02, -r * 0.04);
+      c.moveTo(r * 0.62, r * 0.18);
+      c.lineTo(r * 1.00, r * 0.22);
+      c.stroke();
+    }
+
+    c.restore();
+  }
+
+  // ---- 第 4 层：怪物层（3 种小影子团子 + 关底 Boss「暗影猫王」） ----
   function renderLayer4Enemies(c, state) {
     if (!Game.Combat) {
       return;
@@ -733,6 +1057,7 @@
 
     var items = pool.items;
     var count = pool.activeCount;
+    var bossToDraw = null;
 
     // Pass 4a：合并所有可见怪物阴影为单次填充
     c.fillStyle = enemyCfg.SHADOW_COLOR;
@@ -751,9 +1076,13 @@
     }
     c.fill();
 
-    // Pass 4b：离屏预烘焙矢量图章绘制（受击闪白直接切换 flash 图章）
+    // Pass 4b：先绘普通 3 种小影子团子，Boss 延迟到本层最后绘制（压过小怪但绝不遮挡第 5 层主角）
     for (var i = 0; i < count; i++) {
       var e = items[i];
+      if (e.type === 'boss') {
+        bossToDraw = e;
+        continue;
+      }
       var sx = e.x - viewLeft;
       var sy = e.y - viewTop;
       var r = e.radius;
@@ -824,6 +1153,16 @@
       var drawW = stamp.size * scaleW;
       var drawH = stamp.size * scaleH;
       c.drawImage(stamp.canvas, drawX - drawW * 0.5, drawY - drawH * 0.5, drawW, drawH);
+    }
+
+    if (bossToDraw) {
+      var bsx = bossToDraw.x - viewLeft;
+      var bsy = bossToDraw.y - viewTop;
+      var br = bossToDraw.radius;
+      var bossPad = cullPad + br;
+      if (bsx >= -bossPad && bsx <= w + bossPad && bsy >= -bossPad && bsy <= h + bossPad) {
+        renderBossEntity(c, bossToDraw, bsx, bsy, state);
+      }
     }
   }
 
@@ -1412,6 +1751,78 @@
       }
       c.restore();
     }
+
+    // 6e. 对象池偏移伤害飘字（普通 / 暴击 / 大招 / 回血绿字，斜上方轻飘渐隐，绝不遮主角）
+    var ftPool = Game.Combat.getFloatingTextPool ? Game.Combat.getFloatingTextPool() : null;
+    if (ftPool && ftPool.activeCount > 0) {
+      var dtCfg = cfg.DAMAGE_TEXT;
+      var ftItems = ftPool.items;
+      var ftCount = ftPool.activeCount;
+      var fontFam = dtCfg.FONT_FAMILY;
+
+      c.save();
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.lineJoin = 'round';
+      var lastFont = '';
+
+      for (var t = 0; t < ftCount; t++) {
+        var ft = ftItems[t];
+        var ftx = ft.x - viewLeft;
+        var fty = ft.y - viewTop;
+        if (ftx < -48 || ftx > w + 48 || fty < -48 || fty > h + 48) {
+          continue;
+        }
+        var progress = ft.maxLife > 0 ? ft.life / ft.maxLife : 1;
+        if (progress >= 1) {
+          continue;
+        }
+        // 前 55% 保持高清晰度，后 45% 平滑渐隐
+        var alpha = progress < 0.55 ? 1 : (1 - progress) / 0.45;
+        if (alpha <= 0.02) {
+          continue;
+        }
+
+        var style;
+        var popScale = 1;
+        if (ft.kind === 'ultimate') {
+          style = dtCfg.ULTIMATE;
+          popScale = progress < 0.16 ? 0.85 + (progress / 0.16) * 0.35 : (progress < 0.32 ? 1.20 - ((progress - 0.16) / 0.16) * 0.20 : 1);
+        } else if (ft.kind === 'crit') {
+          style = dtCfg.CRIT;
+          popScale = progress < 0.15 ? 0.82 + (progress / 0.15) * 0.34 : (progress < 0.30 ? 1.16 - ((progress - 0.15) / 0.15) * 0.16 : 1);
+        } else if (ft.kind === 'heal') {
+          style = dtCfg.HEAL;
+          popScale = progress < 0.16 ? 0.86 + (progress / 0.16) * 0.22 : 1;
+        } else {
+          style = dtCfg.NORMAL;
+        }
+
+        var fontStr = '800 ' + style.size + 'px ' + fontFam;
+        if (fontStr !== lastFont) {
+          c.font = fontStr;
+          lastFont = fontStr;
+        }
+
+        c.globalAlpha = alpha;
+        c.strokeStyle = style.stroke;
+        c.lineWidth = style.strokeWidth;
+        c.fillStyle = style.color;
+
+        if (popScale !== 1) {
+          c.save();
+          c.translate(ftx, fty);
+          c.scale(popScale, popScale);
+          c.strokeText(ft.text, 0, 0);
+          c.fillText(ft.text, 0, 0);
+          c.restore();
+        } else {
+          c.strokeText(ft.text, ftx, fty);
+          c.fillText(ft.text, ftx, fty);
+        }
+      }
+      c.restore();
+    }
   }
 
   // ---- 第 7 层：动态虚拟摇杆（最顶层） ----
@@ -1482,6 +1893,7 @@
       buildCachedGradients();
       buildEnemySprites();
       buildExpGemSprites();
+      buildPotionSprite();
     },
 
     resize: function () {
@@ -1493,7 +1905,7 @@
     },
 
     /**
-     * 严格遵循 7 层渲染铁律从底到顶绘制
+     * 严格遵循 7 层渲染铁律从底到顶绘制（震屏仅作用于 1~6 世界层，不震动第 7 层摇杆）
      */
     render: function (state) {
       if (!ctx) {
@@ -1502,9 +1914,27 @@
 
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
+      var cam = state.camera;
+      var hasShake = cam && cam.shakeTimer > 0 && cam.shakeDuration > 0 && cam.shakeIntensity > 0;
+      var shakeX = 0;
+      var shakeY = 0;
+      if (hasShake) {
+        var shakeRatio = cam.shakeTimer / cam.shakeDuration;
+        var amp = cam.shakeIntensity * shakeRatio * shakeRatio;
+        var freq = Game.CONFIG.CAMERA.SHAKE.FREQUENCY;
+        var phase = (cam.shakeDuration - cam.shakeTimer) * freq + (cam.shakeSeed || 0);
+        shakeX = Math.sin(phase * 1.13) * amp;
+        shakeY = Math.cos(phase * 1.47) * amp;
+      }
+
+      ctx.save();
+      if (hasShake) {
+        ctx.translate(shakeX, shakeY);
+      }
+
       // (1) 深色竞技场网格背景
       renderLayer1Background(ctx, state);
-      // (2) 地面掉落物（经验豆）与红线预警
+      // (2) 地面掉落物（经验豆 + 回血药）与红线预警
       renderLayer2GroundAndDrops(ctx, state);
       // (3) 低透明度底层范围特效
       renderLayer3BottomEffects(ctx, state);
@@ -1512,8 +1942,11 @@
       renderLayer4Enemies(ctx, state);
       // (5) 主角脚底光圈 + 橘猫本体 + 高对比外描边
       renderLayer5Player(ctx, state);
-      // (6) 飞剑 / 闪电 / 火球 / 粒子
+      // (6) 飞剑 / 闪电 / 火球 / 粒子 / 偏移飘字
       renderLayer6TopEffects(ctx, state);
+
+      ctx.restore();
+
       // (7) 虚拟摇杆
       renderLayer7Joystick(ctx, state);
     }

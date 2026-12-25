@@ -40,6 +40,16 @@
           </div>
           <div id="hud-timer" class="hud-pill hud-timer">03:00</div>
           <button id="btn-fps-toggle" class="hud-icon-btn hud-fps-btn" type="button" title="点击开关 FPS 显示">60</button>
+          <button id="btn-mute" class="hud-icon-btn hud-mute-btn" type="button" aria-label="静音开关" title="静音 / 开启音效">
+            <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.5H8.2L13.5 5V19L8.2 14.5H4V9.5Z" fill="currentColor"/>
+              <path d="M16.2 8.4C17.4 9.4 18.1 10.7 18.1 12C18.1 13.3 17.4 14.6 16.2 15.6M18.6 6C20.5 7.6 21.5 9.7 21.5 12C21.5 14.3 20.5 16.4 18.6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.5H8.2L13.5 5V19L8.2 14.5H4V9.5Z" fill="currentColor"/>
+              <path d="M16.5 9L21 15M21 9L16.5 15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+            </svg>
+          </button>
           <button id="btn-pause" class="hud-icon-btn" type="button" aria-label="暂停游戏" title="暂停 / 继续">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="6" y="5" width="4.2" height="14" rx="1.4" fill="currentColor"/>
@@ -47,6 +57,32 @@
             </svg>
           </button>
         </div>
+      </div>
+
+      <!-- 关底 Boss 大血条（倒计时剩余 30 秒时于顶部经验条下方居中展开） -->
+      <div id="boss-hud" class="is-hidden" aria-label="关底 Boss 血条">
+        <div class="boss-hud-header">
+          <div class="boss-title-wrap">
+            <span class="boss-crown-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M3 18L4.8 7.5L9.5 11.5L12 5.5L14.5 11.5L19.2 7.5L21 18H3Z" fill="currentColor"/>
+              </svg>
+            </span>
+            <span id="boss-name">暗影猫王</span>
+            <span id="boss-phase-badge" class="boss-phase-badge is-hidden">二阶段</span>
+          </div>
+          <span id="boss-hp-text" class="boss-hp-text">2200 / 2200</span>
+        </div>
+        <div class="boss-hp-track">
+          <div id="boss-hp-fill"></div>
+          <div class="boss-phase-mark" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <!-- Boss 出场 / 二阶段醒目提示横幅（不阻挡操控） -->
+      <div id="boss-banner" class="is-hidden" aria-live="polite">
+        <div id="boss-banner-title" class="boss-banner-title">关底 Boss 降临</div>
+        <div id="boss-banner-sub" class="boss-banner-sub">「暗影猫王」现身！击败它或撑过倒计时即可通关</div>
       </div>
 
       <!-- 底部左侧技能栏（武器与被动构筑状态） -->
@@ -93,12 +129,50 @@
           <button id="btn-resume" class="primary-btn" type="button">继续战斗</button>
         </div>
       </div>
+
+      <!-- 死亡模拟看广告复活弹窗（每局限 1 次，占位不接 SDK） -->
+      <div id="revive-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="revive-title">
+        <div class="modal-panel revive-panel">
+          <span class="revive-badge">REVIVE · 每局限 1 次</span>
+          <h2 id="revive-title">橘猫力竭倒下</h2>
+          <p id="revive-desc" class="revive-desc">观看模拟广告即可满血复活，清空周围小怪并获得 2 秒无敌保护</p>
+          <div class="modal-actions">
+            <button id="btn-revive-ad" class="primary-btn revive-btn" type="button">看广告复活（满血 + 清怪）</button>
+            <button id="btn-revive-skip" class="secondary-btn" type="button">放弃复活</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 局终结算弹窗（通关 / 失败 + 完整重置重新开始） -->
+      <div id="result-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="result-title">
+        <div class="modal-panel result-panel">
+          <span id="result-badge" class="result-badge">VICTORY</span>
+          <h2 id="result-title">挑战通关！</h2>
+          <p id="result-subtitle" class="result-subtitle">成功击败关底 Boss「暗影猫王」</p>
+          <div class="result-stats">
+            <div class="result-stat-card">
+              <span class="result-stat-label">存活时间</span>
+              <span id="result-time" class="result-stat-val">00:00</span>
+            </div>
+            <div class="result-stat-card">
+              <span class="result-stat-label">总击杀数</span>
+              <span id="result-kills" class="result-stat-val">0</span>
+            </div>
+            <div class="result-stat-card">
+              <span class="result-stat-label">最终等级</span>
+              <span id="result-level" class="result-stat-val">Lv.1</span>
+            </div>
+          </div>
+          <button id="btn-restart" class="primary-btn" type="button">重新开始</button>
+        </div>
+      </div>
     </div>
   </div>
 
   <!-- 按依赖顺序以传统 script 标签加载，确保双击 file:// 无跨域报错 -->
   <script src="js/config.js"></script>
   <script src="js/pool_grid.js"></script>
+  <script src="js/audio.js"></script>
   <script src="js/input.js"></script>
   <script src="js/combat.js"></script>
   <script src="js/renderer.js"></script>

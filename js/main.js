@@ -2,10 +2,10 @@
   'use strict';
 
   /**
-   * 游戏主控模块（Step 4）：
-   * - 管理完整局内运行时状态（主角、4 武器、4 被动、经验与等级、大招冷却、暂停状态）
+   * 游戏主控模块（Step 5）：
+   * - 管理完整局内运行时状态（主角、4 武器、4 被动、经验与等级、大招冷却、Boss 战、复活与结算状态）
    * - 驱动 requestAnimationFrame 主循环并对 dt 做上限钳制
-   * - 衔接升级触发 -> 暂停战斗并弹出三选一卡牌 -> 应用属性并恢复战斗的完整闭环
+   * - 衔接升级三选一、最后 30 秒关底 Boss 战、死亡模拟广告复活、通关/失败结算与无残留重开闭环
    */
   var rafId = 0;
   var lastTimestamp = 0;
@@ -22,7 +22,7 @@
     return {
       elapsedTime: 0,
       paused: false,
-      pauseReason: '', // '' | 'manual' | 'levelup'
+      pauseReason: '', // '' | 'manual' | 'levelup' | 'revive' | 'result'
       player: {
         x: pCfg.START_X,
         y: pCfg.START_Y,
@@ -47,7 +47,11 @@
       },
       camera: {
         x: pCfg.START_X,
-        y: pCfg.START_Y
+        y: pCfg.START_Y,
+        shakeTimer: 0,
+        shakeDuration: 0,
+        shakeIntensity: 0,
+        shakeSeed: 0
       },
       progression: {
         level: startLv,
@@ -76,6 +80,27 @@
       ultimate: {
         cooldownTimer: 0
       },
+      boss: {
+        active: false,
+        spawned: false,
+        defeated: false,
+        entity: null,
+        phase: 1,
+        hp: cfg.BOSS.MAX_HP,
+        maxHp: cfg.BOSS.MAX_HP,
+        bannerTitle: '',
+        bannerSubtitle: '',
+        bannerTimer: 0,
+        bannerTone: 'spawn'
+      },
+      revive: {
+        usedCount: 0
+      },
+      result: {
+        finished: false,
+        victory: false,
+        reason: '' // 'boss_killed' | 'survived' | 'defeat'
+      },
       combat: {
         activeEnemyCount: 0,
         activeGemCount: 0,
@@ -92,6 +117,26 @@
     };
   }
 
+  function resetStateInPlace(target) {
+    var fresh = createInitialState();
+    target.elapsedTime = fresh.elapsedTime;
+    target.paused = fresh.paused;
+    target.pauseReason = fresh.pauseReason;
+    target.player = fresh.player;
+    target.camera = fresh.camera;
+    target.progression = fresh.progression;
+    target.weapons = fresh.weapons;
+    target.passives = fresh.passives;
+    target.weaponState = fresh.weaponState;
+    target.ultimate = fresh.ultimate;
+    target.boss = fresh.boss;
+    target.revive = fresh.revive;
+    target.result = fresh.result;
+    target.combat = fresh.combat;
+    target.debug.frameCount = 0;
+    target.debug.sampleTimer = 0;
+  }
+
   var state = createInitialState();
 
   function setPauseState(isPaused, reason) {
@@ -105,12 +150,29 @@
     }
   }
 
+  function enterResult(isVictory, reason) {
+    state.result.finished = true;
+    state.result.victory = !!isVictory;
+    state.result.reason = reason || (isVictory ? 'survived' : 'defeat');
+    setPauseState(true, 'result');
+    if (Game.UI) {
+      Game.UI.hideUpgradeModal();
+      Game.UI.hidePauseModal();
+      Game.UI.hideReviveModal();
+      Game.UI.forceRefresh(state);
+      Game.UI.showResultModal(state);
+    }
+  }
+
   function openNextLevelUpIfPending() {
-    if (state.progression.pendingLevelUps <= 0) {
+    if (state.progression.pendingLevelUps <= 0 || state.result.finished) {
       return false;
     }
     state.progression.pendingLevelUps -= 1;
     setPauseState(true, 'levelup');
+    if (Game.Audio) {
+      Game.Audio.playLevelUp();
+    }
     var choices = Game.Combat.rollUpgradeChoices(state);
     if (Game.UI) {
       Game.UI.forceRefresh(state);
@@ -133,9 +195,58 @@
     }
   }
 
+  function handleConfirmRevive() {
+    if (state.pauseReason !== 'revive') {
+      return;
+    }
+    if (Game.Combat) {
+      Game.Combat.revivePlayer(state);
+    }
+    if (Game.UI) {
+      Game.UI.hideReviveModal();
+      Game.UI.forceRefresh(state);
+    }
+    if (!openNextLevelUpIfPending()) {
+      setPauseState(false, '');
+    }
+  }
+
+  function handleDeclineRevive() {
+    if (state.pauseReason !== 'revive') {
+      return;
+    }
+    if (Game.UI) {
+      Game.UI.hideReviveModal();
+    }
+    enterResult(false, 'defeat');
+  }
+
+  function handleRestart() {
+    resetStateInPlace(state);
+    if (Game.Combat) {
+      Game.Combat.reset(state);
+      state.progression.expToNext = Game.Combat.getExpForLevel(state.progression.level);
+      Game.Combat.recalcPlayerStats(state, 0);
+    }
+    if (Game.Input) {
+      Game.Input.reset();
+    }
+    setPauseState(false, '');
+    if (Game.UI) {
+      Game.UI.reset(state);
+    }
+    if (Game.Renderer) {
+      Game.Renderer.render(state);
+    }
+  }
+
   function handleTogglePause() {
-    // 升级选卡弹窗期间不允许用手动暂停覆盖
-    if (state.pauseReason === 'levelup') {
+    // 升级选卡、复活确认、局终结算期间不允许用手动暂停覆盖
+    if (
+      state.pauseReason === 'levelup' ||
+      state.pauseReason === 'revive' ||
+      state.pauseReason === 'result'
+    ) {
       return;
     }
     if (state.paused) {
@@ -264,7 +375,32 @@
       Game.Combat.update(dt, state);
     }
 
-    // 检测是否触发升级：立刻暂停战斗并弹出三选一卡牌
+    // 1. 优先判定主角血量归零：未用过复活则弹出模拟看广告复活，否则进入失败结算
+    if (state.player.hp <= 0) {
+      if (state.revive.usedCount < Game.CONFIG.REVIVE.MAX_USES) {
+        setPauseState(true, 'revive');
+        if (Game.UI) {
+          Game.UI.forceRefresh(state);
+          Game.UI.showReviveModal(state);
+        }
+      } else {
+        enterResult(false, 'defeat');
+      }
+      return;
+    }
+
+    // 2. 判定通关条件：击杀关底 Boss 或撑完 3:00 倒计时均判定为通关
+    if (state.boss.defeated) {
+      enterResult(true, 'boss_killed');
+      return;
+    }
+    if (state.elapsedTime >= Game.CONFIG.SPAWN.MATCH_DURATION) {
+      state.elapsedTime = Game.CONFIG.SPAWN.MATCH_DURATION;
+      enterResult(true, 'survived');
+      return;
+    }
+
+    // 3. 检测是否触发升级：立刻暂停战斗并弹出三选一卡牌
     if (state.progression.pendingLevelUps > 0) {
       openNextLevelUpIfPending();
       return;
@@ -317,6 +453,9 @@
       return;
     }
 
+    if (Game.Audio) {
+      Game.Audio.init();
+    }
     Game.Renderer.init(canvas, frameEl);
     Game.Input.init(canvas);
     Game.Input.setUltimateHandler(handleUltimate);
@@ -333,7 +472,10 @@
         onUltimate: handleUltimate,
         onTogglePause: handleTogglePause,
         onResume: handleResume,
-        onSelectUpgrade: handleSelectUpgrade
+        onSelectUpgrade: handleSelectUpgrade,
+        onConfirmRevive: handleConfirmRevive,
+        onDeclineRevive: handleDeclineRevive,
+        onRestart: handleRestart
       });
     }
 
@@ -362,7 +504,8 @@
   Game.state = state;
   Game.Main = {
     start: start,
-    stop: stop
+    stop: stop,
+    restart: handleRestart
   };
 
   if (document.readyState === 'loading') {
