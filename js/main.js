@@ -80,6 +80,13 @@
       ultimate: {
         cooldownTimer: 0
       },
+      evolution: {
+        stageIndex: 0,
+        stageName: cfg.EVOLUTION_STAGES[0].name,
+        bannerTitle: '',
+        bannerSubtitle: '',
+        bannerTimer: 0
+      },
       boss: {
         active: false,
         spawned: false,
@@ -129,6 +136,7 @@
     target.passives = fresh.passives;
     target.weaponState = fresh.weaponState;
     target.ultimate = fresh.ultimate;
+    target.evolution = fresh.evolution;
     target.boss = fresh.boss;
     target.revive = fresh.revive;
     target.result = fresh.result;

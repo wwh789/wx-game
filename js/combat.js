@@ -62,7 +62,7 @@
   // 预分配环绕飞剑实时世界坐标（供第 6 层渲染直接读取）
   var orbitSwords = [];
   for (var sw = 0; sw < MAX_ORBIT_SWORDS; sw++) {
-    orbitSwords.push({ active: false, x: 0, y: 0, angle: 0, length: 28, orbitRadius: 78 });
+    orbitSwords.push({ active: false, x: 0, y: 0, angle: 0, length: 28, orbitRadius: 84, scale: 1.7 });
   }
   var activeOrbitSwordCount = 0;
 
@@ -172,9 +172,9 @@
       y: 0,
       vx: 0,
       vy: 0,
-      radius: 9,
+      radius: 13.5,
       damage: 30,
-      explosionRadius: 68,
+      explosionRadius: 72,
       life: 0,
       maxLife: 1.4,
       trailTimer: 0
@@ -200,12 +200,14 @@
       y: 0,
       maxRadius: 100,
       timer: 0,
-      duration: 0.5
+      duration: 0.5,
+      shardsSpawned: false
     };
   }
 
   function resetGroundEffect(g) {
     g.timer = 0;
+    g.shardsSpawned = false;
   }
 
   function createLightningBolt() {
@@ -237,12 +239,18 @@
       radius: 3,
       life: 0,
       maxLife: 0.25,
-      color: '#FFFFFF'
+      color: '#FFFFFF',
+      shape: 'circle', // 'circle' | 'diamond'
+      rot: 0,
+      spin: 0
     };
   }
 
   function resetParticle(pt) {
     pt.life = 0;
+    pt.shape = 'circle';
+    pt.rot = 0;
+    pt.spin = 0;
   }
 
   function createExpGem() {
@@ -550,6 +558,106 @@
     return gem;
   }
 
+  function spawnFrostShards(x, y, ringRadius) {
+    if (!particlePool) {
+      return;
+    }
+    var frostCfg = Game.CONFIG.WEAPONS.frostNova;
+    var maxCap = Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var minC = frostCfg.shardCountMin;
+    var maxC = frostCfg.shardCountMax;
+    var count = minC + Math.floor(Math.random() * (maxC - minC + 1));
+
+    for (var i = 0; i < count; i++) {
+      if (particlePool.activeCount >= maxCap) {
+        return;
+      }
+      var pt = particlePool.acquire();
+      var ang = (TWO_PI * i) / count + (Math.random() - 0.5) * 0.22;
+      var cosA = Math.cos(ang);
+      var sinA = Math.sin(ang);
+      var spawnR = ringRadius * (0.82 + Math.random() * 0.20);
+      var spd = 75 + Math.random() * 115;
+
+      pt.x = x + cosA * spawnR;
+      pt.y = y + sinA * spawnR;
+      pt.vx = cosA * spd;
+      pt.vy = sinA * spd;
+      pt.radius = 4.2 + Math.random() * 2.8;
+      pt.life = 0;
+      pt.maxLife = 0.28 + Math.random() * 0.16;
+      pt.color = (i & 1) === 0 ? frostCfg.shardColor : frostCfg.shardHighlightColor;
+      pt.shape = 'diamond';
+      pt.rot = ang;
+      pt.spin = (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 5);
+    }
+  }
+
+  function resolveEvolutionStageIndex(level) {
+    var stages = Game.CONFIG.EVOLUTION_STAGES;
+    var bestIdx = 0;
+    for (var i = 0; i < stages.length; i++) {
+      if (level >= stages[i].level) {
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  function checkAndTriggerEvolution(state) {
+    if (!state || !state.evolution || !state.progression) {
+      return false;
+    }
+    var targetIdx = resolveEvolutionStageIndex(state.progression.level);
+    if (targetIdx <= state.evolution.stageIndex) {
+      return false;
+    }
+
+    var cfg = Game.CONFIG;
+    var evoCfg = cfg.EVOLUTION;
+    var stageSpec = cfg.EVOLUTION_STAGES[targetIdx];
+    var player = state.player;
+
+    state.evolution.stageIndex = targetIdx;
+    state.evolution.stageName = stageSpec.name;
+    state.evolution.bannerTitle = '形态进化 · ' + stageSpec.name;
+    state.evolution.bannerSubtitle = stageSpec.bannerSubtitle || ('已达到 Lv.' + state.progression.level);
+    state.evolution.bannerTimer = evoCfg.BANNER_DURATION;
+
+    // 锁死受击盒：绝不随贴图变大而修改 player.radius
+    player.radius = cfg.PLAYER.RADIUS;
+
+    // 进化演出：金色爆发冲击波 + 轻微震屏 + 金色光粒 + 轻微击退周边贴脸小怪
+    spawnGroundEffect('evolutionWave', player.x, player.y, evoCfg.WAVE_RADIUS, evoCfg.WAVE_DURATION);
+    spawnSparkBurst(player.x, player.y, evoCfg.SPARK_COUNT, evoCfg.SPARK_COLOR, 140, 340);
+    triggerScreenShake(state, evoCfg.SHAKE_INTENSITY, evoCfg.SHAKE_DURATION);
+
+    var kbRSq = evoCfg.KNOCKBACK_RADIUS * evoCfg.KNOCKBACK_RADIUS;
+    var items = enemyPool.items;
+    for (var i = 0; i < enemyPool.activeCount; i++) {
+      var e = items[i];
+      if (!e.active || e.type === 'boss') {
+        continue;
+      }
+      var dx = e.x - player.x;
+      var dy = e.y - player.y;
+      var dSq = dx * dx + dy * dy;
+      if (dSq <= kbRSq) {
+        var dist = dSq > 0.0001 ? Math.sqrt(dSq) : 0;
+        var outX = dist > 0 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
+        var outY = dist > 0 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
+        var impulse = evoCfg.KNOCKBACK_SPEED * e.knockbackResist;
+        e.knockVx += outX * impulse;
+        e.knockVy += outY * impulse;
+      }
+    }
+
+    if (Game.Audio) {
+      Game.Audio.playLevelUp();
+    }
+    return true;
+  }
+
   function grantPlayerExp(amount, state) {
     var prog = state.progression;
     prog.exp += amount;
@@ -559,6 +667,7 @@
       prog.level += 1;
       prog.expToNext = getExpForLevel(prog.level);
       prog.pendingLevelUps += 1;
+      checkAndTriggerEvolution(state);
     }
   }
 
@@ -1141,7 +1250,9 @@
       return;
     }
 
-    var swordCfg = Game.CONFIG.WEAPONS.orbitSword;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var swordCfg = wCfg.orbitSword;
+    var hitboxScale = wCfg.HITBOX_SCALE;
     var lvSpec = swordCfg.levels[lv - 1];
     var player = state.player;
     var atkSpd = player.attackSpeedMult;
@@ -1152,7 +1263,10 @@
     var count = lvSpec.count > MAX_ORBIT_SWORDS ? MAX_ORBIT_SWORDS : lvSpec.count;
     activeOrbitSwordCount = count;
 
-    var hitR = swordCfg.bladeHitRadius;
+    // 剑身整体放大至 1.7 倍，且每升 1 级再递增 8%
+    var swordScale = swordCfg.visualScaleBase * (1 + (lv - 1) * swordCfg.levelScaleStep);
+    var visualHitR = swordCfg.bladeVisualRadius * swordScale;
+    var hitR = visualHitR * hitboxScale;
     var kb = swordCfg.knockbackSpeed;
     var sparkColor = swordCfg.sparkColor;
     var hitInterval = lvSpec.hitInterval / atkSpd;
@@ -1167,8 +1281,9 @@
       slot.x = sx;
       slot.y = sy;
       slot.angle = angle;
-      slot.length = lvSpec.bladeLength;
+      slot.length = lvSpec.bladeLength * swordScale;
       slot.orbitRadius = lvSpec.radius;
+      slot.scale = swordScale;
 
       var hits = enemyGrid.queryRadius(sx, sy, hitR, weaponQueryBuf);
       var hLen = hits.length;
@@ -1202,11 +1317,13 @@
       return;
     }
 
-    var lightCfg = Game.CONFIG.WEAPONS.chainLightning;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var lightCfg = wCfg.chainLightning;
+    var hitboxScale = wCfg.HITBOX_SCALE;
     var lvSpec = lightCfg.levels[lv - 1];
     var player = state.player;
 
-    var first = findNearestEnemy(player.x, player.y, lvSpec.searchRange, 0, weaponQueryBuf);
+    var first = findNearestEnemy(player.x, player.y, lvSpec.searchRange * hitboxScale, 0, weaponQueryBuf);
     if (!first) {
       ws.lightningTimer = 0.12;
       return;
@@ -1232,6 +1349,7 @@
 
     var cur = first;
     var maxChains = lvSpec.chainCount;
+    var jumpRange = lvSpec.jumpRange * hitboxScale;
     var kb = lightCfg.knockbackSpeed;
     var sparkColor = lightCfg.sparkColor;
 
@@ -1248,7 +1366,7 @@
 
       var nextTarget = null;
       if (hop + 1 < maxChains) {
-        nextTarget = findNearestEnemy(curX, curY, lvSpec.jumpRange, visitStamp, aoeQueryBuf);
+        nextTarget = findNearestEnemy(curX, curY, jumpRange, visitStamp, aoeQueryBuf);
       }
 
       var dx = curX - player.x;
@@ -1274,14 +1392,16 @@
       return;
     }
 
-    var frostCfg = Game.CONFIG.WEAPONS.frostNova;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var frostCfg = wCfg.frostNova;
     var lvSpec = frostCfg.levels[lv - 1];
     var player = state.player;
+    var hitRadius = lvSpec.radius * wCfg.HITBOX_SCALE;
 
     ws.frostTimer = lvSpec.cooldown / player.attackSpeedMult;
     spawnGroundEffect('frostNova', player.x, player.y, lvSpec.radius, frostCfg.ringDuration);
 
-    var hits = enemyGrid.queryRadius(player.x, player.y, lvSpec.radius, weaponQueryBuf);
+    var hits = enemyGrid.queryRadius(player.x, player.y, hitRadius, weaponQueryBuf);
     var hLen = hits.length;
     var kb = frostCfg.knockbackSpeed;
     var sparkColor = frostCfg.sparkColor;
@@ -1321,7 +1441,8 @@
       return;
     }
 
-    var fireCfg = Game.CONFIG.WEAPONS.fireball;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var fireCfg = wCfg.fireball;
     var lvSpec = fireCfg.levels[lv - 1];
     var player = state.player;
 
@@ -1337,6 +1458,7 @@
     var projCount = lvSpec.projectileCount;
     var spread = fireCfg.spreadRad;
     var maxCap = Game.CONFIG.POOL.PROJECTILE_INITIAL_CAPACITY;
+    var visualRadius = fireCfg.baseProjectileRadius * fireCfg.visualScale;
 
     for (var i = 0; i < projCount; i++) {
       if (projectilePool.activeCount >= maxCap) {
@@ -1353,7 +1475,7 @@
       proj.y = player.y + sinA * fireCfg.spawnOffset;
       proj.vx = cosA * lvSpec.speed;
       proj.vy = sinA * lvSpec.speed;
-      proj.radius = fireCfg.projectileRadius;
+      proj.radius = visualRadius;
       proj.damage = lvSpec.damage;
       proj.explosionRadius = lvSpec.explosionRadius;
       proj.maxLife = fireCfg.maxTravelTime;
@@ -1363,13 +1485,15 @@
   }
 
   function explodeFireball(proj, state) {
-    var fireCfg = Game.CONFIG.WEAPONS.fireball;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var fireCfg = wCfg.fireball;
     var fxCfg = Game.CONFIG.EFFECTS;
+    var aoeHitRadius = proj.explosionRadius * wCfg.HITBOX_SCALE;
 
     spawnGroundEffect('fireBlast', proj.x, proj.y, proj.explosionRadius, fireCfg.blastDuration);
     spawnSparkBurst(proj.x, proj.y, fxCfg.EXPLOSION_SPARK_COUNT, fireCfg.sparkColor);
 
-    var aoeHits = enemyGrid.queryRadius(proj.x, proj.y, proj.explosionRadius, aoeQueryBuf);
+    var aoeHits = enemyGrid.queryRadius(proj.x, proj.y, aoeHitRadius, aoeQueryBuf);
     var len = aoeHits.length;
     var kb = fireCfg.knockbackSpeed;
 
@@ -1389,7 +1513,9 @@
   }
 
   function updateProjectiles(dt, state) {
-    var fireCfg = Game.CONFIG.WEAPONS.fireball;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var fireCfg = wCfg.fireball;
+    var hitboxScale = wCfg.HITBOX_SCALE;
     var items = projectilePool.items;
 
     for (var i = projectilePool.activeCount - 1; i >= 0; i--) {
@@ -1406,10 +1532,10 @@
       p.trailTimer += dt;
       if (p.trailTimer >= fireCfg.trailSpawnInterval) {
         p.trailTimer = 0;
-        spawnSparkBurst(p.x, p.y, 1, fireCfg.sparkColor, 18, 52);
+        spawnSparkBurst(p.x, p.y, 1, fireCfg.sparkColor, 22, 68);
       }
 
-      var hits = enemyGrid.queryRadius(p.x, p.y, p.radius, weaponQueryBuf);
+      var hits = enemyGrid.queryRadius(p.x, p.y, p.radius * hitboxScale, weaponQueryBuf);
       var hitEnemy = false;
       for (var h = 0; h < hits.length; h++) {
         if (hits[h].active) {
@@ -1921,10 +2047,16 @@
   // ---- 特效生命周期推进 ----
 
   function updateEffects(dt) {
+    var frostCfg = Game.CONFIG.WEAPONS.frostNova;
+    var shardTrigger = frostCfg.shardTriggerProgress;
     var gItems = groundEffectPool.items;
     for (var g = groundEffectPool.activeCount - 1; g >= 0; g--) {
       var ge = gItems[g];
       ge.timer += dt;
+      if (ge.kind === 'frostNova' && !ge.shardsSpawned && ge.duration > 0 && ge.timer / ge.duration >= shardTrigger) {
+        ge.shardsSpawned = true;
+        spawnFrostShards(ge.x, ge.y, ge.maxRadius);
+      }
       if (ge.timer >= ge.duration) {
         groundEffectPool.release(ge);
       }
@@ -1952,6 +2084,9 @@
       pt.y += pt.vy * dt;
       pt.vx *= drag;
       pt.vy *= drag;
+      if (pt.spin !== 0) {
+        pt.rot += pt.spin * dt;
+      }
     }
 
     // 推进伤害飘字与回血绿字（斜上方轻飘 + 柔和重力减速）
@@ -1991,6 +2126,11 @@
     if (state.boss && state.boss.bannerTimer > 0) {
       state.boss.bannerTimer -= dt;
       if (state.boss.bannerTimer < 0) state.boss.bannerTimer = 0;
+    }
+
+    if (state.evolution && state.evolution.bannerTimer > 0) {
+      state.evolution.bannerTimer -= dt;
+      if (state.evolution.bannerTimer < 0) state.evolution.bannerTimer = 0;
     }
 
     if (state.camera && state.camera.shakeTimer > 0) {
@@ -2246,6 +2386,14 @@
         if (state.revive) {
           state.revive.usedCount = 0;
         }
+        if (state.evolution) {
+          var firstStage = Game.CONFIG.EVOLUTION_STAGES[0];
+          state.evolution.stageIndex = 0;
+          state.evolution.stageName = firstStage ? firstStage.name : '';
+          state.evolution.bannerTitle = '';
+          state.evolution.bannerSubtitle = '';
+          state.evolution.bannerTimer = 0;
+        }
         recalcPlayerStats(state, 0);
       }
     },
@@ -2269,6 +2417,9 @@
     spawnBoss: spawnBoss,
     damageEnemy: damageEnemy,
     getExpForLevel: getExpForLevel,
+    grantPlayerExp: grantPlayerExp,
+    resolveEvolutionStageIndex: resolveEvolutionStageIndex,
+    checkAndTriggerEvolution: checkAndTriggerEvolution,
     spawnExpGem: spawnExpGem,
     spawnPotion: spawnPotion,
     spawnFloatingText: spawnFloatingText,

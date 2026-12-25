@@ -30,6 +30,10 @@
   var bossBannerTitleEl = null;
   var bossBannerSubEl = null;
 
+  var evoBannerEl = null;
+  var evoBannerTitleEl = null;
+  var evoBannerSubEl = null;
+
   var skillBarEl = null;
   var passiveBarEl = null;
   var ultBtnEl = null;
@@ -85,6 +89,8 @@
   var lastBossHpText = '';
   var lastBannerVisible = null;
   var lastBannerKey = '';
+  var lastEvoBannerVisible = null;
+  var lastEvoBannerKey = '';
   var hudRefreshTimer = 0;
 
   // 武器与被动极简矢量图标 SVG（零外部依赖）
@@ -183,6 +189,8 @@
     lastBossHpText = '';
     lastBannerVisible = null;
     lastBannerKey = '';
+    lastEvoBannerVisible = null;
+    lastEvoBannerKey = '';
     hudRefreshTimer = 0;
   }
 
@@ -348,6 +356,29 @@
     }
   }
 
+  function renderEvolutionBanner(state) {
+    var evo = state.evolution;
+    var visible = !!(evo && evo.bannerTimer > 0 && evo.bannerTitle);
+    if (visible !== lastEvoBannerVisible) {
+      lastEvoBannerVisible = visible;
+      if (evoBannerEl) {
+        evoBannerEl.classList.toggle('is-hidden', !visible);
+      }
+    }
+    if (visible) {
+      var key = evo.bannerTitle + '|' + evo.bannerSubtitle;
+      if (key !== lastEvoBannerKey) {
+        lastEvoBannerKey = key;
+        if (evoBannerTitleEl) {
+          evoBannerTitleEl.textContent = evo.bannerTitle;
+        }
+        if (evoBannerSubEl) {
+          evoBannerSubEl.textContent = evo.bannerSubtitle;
+        }
+      }
+    }
+  }
+
   function renderSkillBar(state) {
     if (!skillBarEl) {
       return;
@@ -492,6 +523,10 @@
       bossBannerEl = document.getElementById('boss-banner');
       bossBannerTitleEl = document.getElementById('boss-banner-title');
       bossBannerSubEl = document.getElementById('boss-banner-sub');
+
+      evoBannerEl = document.getElementById('evolution-banner');
+      evoBannerTitleEl = document.getElementById('evo-banner-title');
+      evoBannerSubEl = document.getElementById('evo-banner-sub');
 
       skillBarEl = document.getElementById('skill-bar');
       passiveBarEl = document.getElementById('passive-bar');
@@ -699,6 +734,7 @@
 
     update: function (dt, state) {
       renderBossHud(state);
+      renderEvolutionBanner(state);
       renderSkillBar(state);
       renderUltimateButton(state);
 
@@ -712,6 +748,7 @@
     forceRefresh: function (state) {
       renderTopHud(state);
       renderBossHud(state);
+      renderEvolutionBanner(state);
       renderSkillBar(state);
       renderUltimateButton(state);
     },

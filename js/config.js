@@ -207,7 +207,122 @@
         WHISKER_LEN: 7.5,
         WHISKER_Y_TOP: -5.2,
         WHISKER_Y_BOT: -2.2
+      },
+
+      // 真实 PNG 立绘程序化动画与 4 阶脚底光圈/法阵配置（受击半径始终锁死 PLAYER.RADIUS）
+      SPRITE_ANIM: {
+        FOOT_ANCHOR_OFFSET_Y: 20, // 脚底中心锚点相对碰撞圆心的 Y 偏移
+        MAX_TILT_RAD: 0.105, // ±6° 左右倾角摆动
+        SQUASH_AMP: 0.068, // 移动 Q 弹压扁拉伸幅度
+        BREATHE_FREQ: 3.1, // 待机极轻微呼吸频率
+        BREATHE_AMP: 0.025, // 待机呼吸幅度
+        WALK_HOP_Y: 4.0, // 移动轻弹跳幅度
+        HURT_TINT_ALPHA: 0.45,
+        HURT_FLASH_RING_RADIUS: 34,
+        SHADOW_RX_RATIO: 0.34,
+        SHADOW_RY_RATIO: 0.14,
+        AURA_TILT_Y: 0.48, // 脚底法阵透视压扁比例
+        TIERS: [
+          // 1阶：白金单圈
+          {
+            radius: 34,
+            rotSpeed: 0.65,
+            glowInner: 'rgba(255, 245, 210, 0.34)',
+            glowOuter: 'rgba(255, 224, 140, 0)',
+            ringColor: 'rgba(255, 247, 218, 0.82)',
+            ringWidth: 2.2,
+            accentColor: 'rgba(255, 234, 166, 0.65)'
+          },
+          // 2阶：青金双圈
+          {
+            radius: 40,
+            innerRadius: 29,
+            rotSpeed: 1.05,
+            glowInner: 'rgba(110, 236, 255, 0.32)',
+            glowOuter: 'rgba(72, 210, 245, 0)',
+            ringColor: 'rgba(122, 242, 255, 0.86)',
+            innerRingColor: 'rgba(255, 226, 134, 0.82)',
+            ringWidth: 2.3,
+            accentColor: '#FFE58F'
+          },
+          // 3阶：暗金符文阵
+          {
+            radius: 47,
+            innerRadius: 34,
+            rotSpeed: 1.25,
+            glowInner: 'rgba(255, 164, 58, 0.34)',
+            glowOuter: 'rgba(186, 52, 28, 0)',
+            ringColor: 'rgba(255, 198, 92, 0.90)',
+            innerRingColor: 'rgba(224, 92, 58, 0.78)',
+            runeColor: 'rgba(255, 226, 142, 0.76)',
+            ringWidth: 2.6
+          },
+          // 4阶：璀璨金色星阵
+          {
+            radius: 54,
+            innerRadius: 39,
+            rotSpeed: 1.55,
+            glowInner: 'rgba(255, 228, 118, 0.44)',
+            glowOuter: 'rgba(255, 186, 48, 0)',
+            ringColor: 'rgba(255, 242, 168, 0.96)',
+            innerRingColor: 'rgba(255, 196, 66, 0.88)',
+            starColor: 'rgba(255, 248, 206, 0.86)',
+            ringWidth: 2.8
+          }
+        ]
       }
+    },
+
+    // 4 阶橘猫形态进化配置（每 5 级触发进化；Hurtbox 始终锁死在 PLAYER.RADIUS 不随体型放大）
+    EVOLUTION_STAGES: [
+      {
+        stage: 1,
+        level: 1,
+        name: '灵猫',
+        imagePath: 'assets/cat_lv1.png',
+        renderHeight: 52,
+        bannerSubtitle: '灵巧身姿，初入暗影战场'
+      },
+      {
+        stage: 2,
+        level: 5,
+        name: '剑侠猫',
+        imagePath: 'assets/cat_lv5.png',
+        renderHeight: 64,
+        bannerSubtitle: '形态跃升！红巾飘扬，拳剑生风'
+      },
+      {
+        stage: 3,
+        level: 10,
+        name: '霸王猫',
+        imagePath: 'assets/cat_lv10.png',
+        renderHeight: 86,
+        bannerSubtitle: '王者觉醒！披风猎猎，横扫影潮'
+      },
+      {
+        stage: 4,
+        level: 15,
+        name: '圣尊橘神',
+        imagePath: 'assets/cat_lv15.png',
+        renderHeight: 106,
+        bannerSubtitle: '终极形态降临！金翼神光震慑全场'
+      }
+    ],
+
+    // 进化演出配置（金色爆发冲击波 + 轻击退周边贴脸小怪 + 轻震屏 + 顶部金色横幅）
+    EVOLUTION: {
+      WAVE_RADIUS: 240,
+      WAVE_DURATION: 0.62,
+      WAVE_FILL_COLOR: 'rgba(255, 220, 98, 0.16)',
+      WAVE_OUTER_COLOR: 'rgba(255, 238, 152, 0.90)',
+      WAVE_INNER_COLOR: 'rgba(255, 192, 68, 0.62)',
+      KNOCKBACK_RADIUS: 210,
+      KNOCKBACK_SPEED: 460,
+      SHAKE_INTENSITY: 6.5,
+      SHAKE_DURATION: 0.28,
+      SPARK_COUNT: 26,
+      SPARK_COLOR: '#FFE680',
+      BANNER_DURATION: 2.4
     },
 
     // 经验豆掉落、磁吸拾取、自动合并与升级曲线配置
@@ -318,9 +433,10 @@
       }
     },
 
-    // 4 种自动武器配置（初始默认 1 级环绕飞剑，每把武器预设 1~5 级成长数值）
+    // 4 种自动武器配置（v1.1：统一宽容碰撞 = 视觉半径 × HITBOX_SCALE，放大视觉辨识度与极寒表现）
     WEAPONS: {
       MAX_LEVEL: 5,
+      HITBOX_SCALE: 1.18, // 宽容碰撞铁律：实际碰撞半径 = 视觉半径 × 1.18
       ORDER: ['orbitSword', 'chainLightning', 'frostNova', 'fireball'],
       INITIAL_LEVELS: {
         orbitSword: 1,
@@ -336,20 +452,25 @@
         unlockDesc: '召唤 2 把飞剑环绕护体并持续切割近敌',
         accentColor: '#72F5FF',
         badgeBg: 'rgba(56, 212, 240, 0.18)',
-        bladeHitRadius: 15,
+        visualScaleBase: 1.7, // 基础剑身整体放大至 1.7 倍
+        levelScaleStep: 0.08, // 每升 1 级尺寸递增 8%
+        bladeVisualRadius: 15, // 1.0 倍基准视觉判定半径（实际视觉半径 = bladeVisualRadius × 当前倍率）
         knockbackSpeed: 120,
-        trailArcRad: 0.42,
-        bladeColor: '#BFFBFF',
-        bladeEdgeColor: '#3BD8F6',
+        trailArcRad: (35 * Math.PI) / 180, // 随旋转方向拖出 35° 青蓝剑气弧形拖尾
+        trailWidthBase: 9.5,
+        bladeColor: '#D6FDFF',
+        bladeEdgeColor: '#36D9F8',
+        bladeCoreColor: '#FFFFFF',
         hiltColor: '#FFD670',
-        trailColor: 'rgba(84, 234, 255, 0.28)',
+        trailOuterColor: 'rgba(64, 214, 255, 0.24)',
+        trailInnerColor: 'rgba(150, 248, 255, 0.48)',
         sparkColor: '#8DF7FF',
         levels: [
-          { count: 2, damage: 16, radius: 78, angularSpeed: 3.1, bladeLength: 28, hitInterval: 0.28, upgradeDesc: '召唤 2 把飞剑环绕切割' },
-          { count: 3, damage: 21, radius: 86, angularSpeed: 3.35, bladeLength: 30, hitInterval: 0.26, upgradeDesc: '飞剑 +1（共 3 把），半径与伤害提升' },
-          { count: 4, damage: 27, radius: 95, angularSpeed: 3.6, bladeLength: 32, hitInterval: 0.24, upgradeDesc: '飞剑 +1（共 4 把），伤害与转速提升' },
-          { count: 5, damage: 34, radius: 104, angularSpeed: 3.9, bladeLength: 34, hitInterval: 0.22, upgradeDesc: '飞剑 +1（共 5 把），大范围高速绞杀' },
-          { count: 6, damage: 44, radius: 114, angularSpeed: 4.25, bladeLength: 36, hitInterval: 0.20, upgradeDesc: '满级 6 剑剑阵，伤害与护体半径拉满' }
+          { count: 2, damage: 16, radius: 84, angularSpeed: 3.1, bladeLength: 28, hitInterval: 0.28, upgradeDesc: '召唤 2 把巨剑环绕切割' },
+          { count: 3, damage: 21, radius: 92, angularSpeed: 3.35, bladeLength: 29, hitInterval: 0.26, upgradeDesc: '飞剑 +1（共 3 把），剑身更大、伤害提升' },
+          { count: 4, damage: 27, radius: 102, angularSpeed: 3.6, bladeLength: 30, hitInterval: 0.24, upgradeDesc: '飞剑 +1（共 4 把），剑气范围与转速提升' },
+          { count: 5, damage: 34, radius: 112, angularSpeed: 3.9, bladeLength: 31, hitInterval: 0.22, upgradeDesc: '飞剑 +1（共 5 把），大范围高速绞杀' },
+          { count: 6, damage: 44, radius: 124, angularSpeed: 4.25, bladeLength: 32, hitInterval: 0.20, upgradeDesc: '满级 6 剑御剑阵，剑身与护体半径拉满' }
         ]
       },
 
@@ -360,15 +481,17 @@
         unlockDesc: '周期劈向近敌并在 3 名敌人间链式弹射',
         accentColor: '#FFE066',
         badgeBg: 'rgba(255, 224, 102, 0.18)',
-        boltDuration: 0.24,
-        skyDropOffsetY: 115,
-        jaggedSegments: 4,
-        jaggedAmplitude: 11,
-        outerColor: 'rgba(105, 225, 255, 0.72)',
-        coreColor: '#FFFDF0',
-        outerWidth: 5.5,
-        coreWidth: 2.2,
-        nodeRadius: 5,
+        boltDuration: 0.26,
+        skyDropOffsetY: 122,
+        jaggedSegments: 5,
+        jaggedAmplitude: 13,
+        glowColor: 'rgba(72, 206, 255, 0.28)', // 外层低透明电光描边
+        outerColor: 'rgba(120, 232, 255, 0.84)',
+        coreColor: '#FFFDF4',
+        glowWidth: 15.5,
+        outerWidth: 8.2,
+        coreWidth: 3.6,
+        nodeRadius: 6.8,
         knockbackSpeed: 75,
         sparkColor: '#B8F3FF',
         levels: [
@@ -384,24 +507,37 @@
         key: 'frostNova',
         name: '冰霜新星',
         shortName: '冰环',
-        unlockDesc: '周期爆发范围寒冰光环，造成伤害并减速怪群',
+        unlockDesc: '周期爆发极寒雪花冰环，冰冻减速并重创怪群',
         accentColor: '#76C9FF',
         badgeBg: 'rgba(118, 201, 255, 0.18)',
-        ringDuration: 0.56,
-        fillColor: 'rgba(116, 212, 255, 0.13)',
-        strokeColor: 'rgba(166, 234, 255, 0.52)',
-        innerRingColor: 'rgba(210, 245, 255, 0.32)',
-        strokeWidth: 3.2,
-        spokeCount: 8,
-        chillRingColor: 'rgba(130, 220, 255, 0.58)',
+        ringDuration: 0.62,
+        mistFillColor: 'rgba(116, 212, 255, 0.15)', // 淡冰蓝霜雾底面
+        mistCoreColor: 'rgba(186, 240, 255, 0.12)',
+        strokeColor: 'rgba(176, 238, 255, 0.72)', // 外缘尖刺冰晶轮廓
+        snowflakeColor: 'rgba(218, 248, 255, 0.56)', // 旋转六角雪花骨架
+        innerHexColor: 'rgba(154, 228, 255, 0.36)',
+        strokeWidth: 2.8,
+        snowflakeArms: 6,
+        snowflakeRotSpeed: 0.72,
+        spikeCount: 24,
+        spikeDepthRatio: 0.13,
+        shardTriggerProgress: 0.72, // 扩散末端触发 12~16 颗菱形冰屑粒子
+        shardCountMin: 12,
+        shardCountMax: 16,
+        shardColor: '#BEEFFF',
+        shardHighlightColor: '#F2FCFF',
+        chillRingColor: 'rgba(130, 220, 255, 0.45)',
+        frozenShellFill: 'rgba(126, 218, 255, 0.34)', // 被减速怪物表面半透明冰蓝多边形霜晶外壳
+        frozenShellStroke: 'rgba(212, 246, 255, 0.86)',
+        frozenShellHighlight: 'rgba(244, 252, 255, 0.62)',
         knockbackSpeed: 95,
         sparkColor: '#A6E6FF',
         levels: [
-          { cooldown: 3.8, damage: 14, radius: 118, slowFactor: 0.55, slowDuration: 2.2, upgradeDesc: '爆发冰环并减速敌人 45%' },
-          { cooldown: 3.4, damage: 20, radius: 136, slowFactor: 0.50, slowDuration: 2.6, upgradeDesc: '冰环半径扩大，减速效果增至 50%' },
-          { cooldown: 3.0, damage: 28, radius: 156, slowFactor: 0.45, slowDuration: 3.0, upgradeDesc: '冷却缩短，伤害与冰冻范围提升' },
-          { cooldown: 2.6, damage: 38, radius: 178, slowFactor: 0.40, slowDuration: 3.4, upgradeDesc: '大范围寒潮，减速 60% 持续更久' },
-          { cooldown: 2.2, damage: 52, radius: 204, slowFactor: 0.35, slowDuration: 4.0, upgradeDesc: '满级极寒新星，全场强控高伤' }
+          { cooldown: 3.8, damage: 14, radius: 120, slowFactor: 0.55, slowDuration: 2.2, upgradeDesc: '爆发极寒雪花冰环并减速敌人 45%' },
+          { cooldown: 3.4, damage: 20, radius: 138, slowFactor: 0.50, slowDuration: 2.6, upgradeDesc: '冰环半径扩大，减速效果增至 50%' },
+          { cooldown: 3.0, damage: 28, radius: 158, slowFactor: 0.45, slowDuration: 3.0, upgradeDesc: '冷却缩短，伤害与冰冻范围提升' },
+          { cooldown: 2.6, damage: 38, radius: 180, slowFactor: 0.40, slowDuration: 3.4, upgradeDesc: '大范围寒潮，减速 60% 持续更久' },
+          { cooldown: 2.2, damage: 52, radius: 206, slowFactor: 0.35, slowDuration: 4.0, upgradeDesc: '满级极寒新星，全场强控高伤' }
         ]
       },
 
@@ -412,25 +548,29 @@
         unlockDesc: '自动索敌发射爆裂火球，命中引发范围爆炸',
         accentColor: '#FF8442',
         badgeBg: 'rgba(255, 132, 66, 0.20)',
-        projectileRadius: 9,
+        visualScale: 1.5, // 火球弹体放大 1.5 倍
+        baseProjectileRadius: 9,
         maxTravelTime: 1.45,
-        spreadRad: 0.18,
-        spawnOffset: 24,
-        coreColor: '#FFF0B8',
-        midColor: '#FF8F33',
-        outerColor: 'rgba(255, 76, 36, 0.55)',
-        blastDuration: 0.36,
-        blastFillColor: 'rgba(255, 108, 42, 0.20)',
-        blastStrokeColor: 'rgba(255, 184, 92, 0.62)',
+        spreadRad: 0.19,
+        spawnOffset: 26,
+        coreColor: '#FFF7D0',
+        midColor: '#FF9234',
+        outerColor: 'rgba(255, 72, 30, 0.62)',
+        tailGlowColor: 'rgba(255, 128, 38, 0.34)',
+        blastDuration: 0.42,
+        blastFillColor: 'rgba(255, 102, 36, 0.22)',
+        blastMidColor: 'rgba(255, 178, 68, 0.30)',
+        blastStrokeColor: 'rgba(255, 206, 112, 0.82)',
+        blastInnerStrokeColor: 'rgba(255, 244, 198, 0.72)',
         knockbackSpeed: 195,
         sparkColor: '#FFAC4B',
-        trailSpawnInterval: 0.032,
+        trailSpawnInterval: 0.026,
         levels: [
-          { cooldown: 1.9, damage: 30, explosionRadius: 68, speed: 385, projectileCount: 1, searchRange: 340, upgradeDesc: '发射 1 颗爆裂火球造成范围伤害' },
-          { cooldown: 1.7, damage: 40, explosionRadius: 78, speed: 405, projectileCount: 1, searchRange: 360, upgradeDesc: '爆炸半径与火球伤害显著提升' },
-          { cooldown: 1.5, damage: 52, explosionRadius: 88, speed: 425, projectileCount: 2, searchRange: 380, upgradeDesc: '齐射增至 2 颗火球，爆破范围扩大' },
-          { cooldown: 1.3, damage: 66, explosionRadius: 98, speed: 445, projectileCount: 2, searchRange: 400, upgradeDesc: '高速双发烈焰，高额范围清怪' },
-          { cooldown: 1.1, damage: 86, explosionRadius: 112, speed: 470, projectileCount: 3, searchRange: 420, upgradeDesc: '满级三连爆裂火球，超广域轰炸' }
+          { cooldown: 1.9, damage: 30, explosionRadius: 72, speed: 385, projectileCount: 1, searchRange: 340, upgradeDesc: '发射 1 颗巨型爆裂火球造成范围伤害' },
+          { cooldown: 1.7, damage: 40, explosionRadius: 82, speed: 405, projectileCount: 1, searchRange: 360, upgradeDesc: '爆炸半径与火球伤害显著提升' },
+          { cooldown: 1.5, damage: 52, explosionRadius: 92, speed: 425, projectileCount: 2, searchRange: 380, upgradeDesc: '齐射增至 2 颗火球，爆破范围扩大' },
+          { cooldown: 1.3, damage: 66, explosionRadius: 102, speed: 445, projectileCount: 2, searchRange: 400, upgradeDesc: '高速双发烈焰，高额范围清怪' },
+          { cooldown: 1.1, damage: 86, explosionRadius: 116, speed: 470, projectileCount: 3, searchRange: 420, upgradeDesc: '满级三连爆裂火球，超广域轰炸' }
         ]
       }
     },
