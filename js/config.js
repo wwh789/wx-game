@@ -114,7 +114,7 @@
     ONBOARDING: {
       STORAGE_KEY: 'orange_cat_survivor_onboarding_v15',
       MOVE_TIP_DURATION: 4.0,
-      MOVE_TIP_TEXT: '拖动屏幕移动 · 武器自动攻击',
+      MOVE_TIP_TEXT: '拖动屏幕移动 · 活到 02:30 击败暗影猫王通关',
       ULT_READY_TIP_TEXT: '点此释放激光 · 边走位边扫射击退！',
       LASER_SWEEP_TIP_TEXT: '边走位边扫射，推开周围怪群！'
     },
@@ -159,10 +159,10 @@
       MOVE_SPEED: 220, // 基础移速（逻辑像素/秒）
       RADIUS: 22,
       MAX_HP: 100,
-      PICKUP_RADIUS: 92, // 基础经验豆磁吸半径
+      PICKUP_RADIUS: 155, // 基础经验豆磁吸半径（大幅提升，防止走位风筝漏豆）
       // 受击闪红与无敌帧参数
       HURT_RADIUS_MARGIN: 3, // 略微宽容的受击判定缓冲，提升走位手感
-      INVULN_DURATION: 0.65, // 受击后 0.65 秒无敌帧，防止被怪堆瞬间连续蹭死
+      INVULN_DURATION: 0.9, // 受击后 0.9 秒无敌帧，显著降低前期贴脸承伤暴毙风险
       HIT_FLASH_DURATION: 0.18, // 短暂闪红时长（秒）
       INVULN_BLINK_FREQ: 34, // 无敌帧闪烁频率
       INVULN_MIN_ALPHA: 0.46,
@@ -415,45 +415,51 @@
       }
     ],
 
-    // v1.6 8 张 1×4 横向序列帧资产集中配置（加载后自动缩样预缓存至紧凑离屏条带 + 受击闪光条带，保 200+ 怪 60 FPS）
+    // v1.7 8 张 1×4 压缩高清序列帧配置（首屏仅加载 cat_lv1 + 3 类小怪，其余入局后后台懒加载；onload 一次性预烘焙纯白/红光剪影）
     SPRITE_SHEETS: {
       FRAME_COUNT: 4,
       HERO_WALK_PHASE_TO_FRAME: 0.92, // walkPhase 驱动 0->1->2->3->0 平滑步频系数
       HERO_FLY_IDLE_FPS: 5.2, // Lv.15 圣尊橘神待机羽翼扇动帧率
+      LAZY_LOAD_START_DELAY_MS: 800, // 进入游戏后延迟启动后台懒加载
+      LAZY_LOAD_STAGGER_MS: 450, // 每张懒加载资产错峰间隔
       HERO_HIT_FLASH_TINT: 'rgba(255, 72, 92, 0.56)',
-      MONSTER_HIT_FLASH_TINT: 'rgba(255, 248, 236, 0.76)',
+      MONSTER_HIT_FLASH_TINT: 'rgba(255, 255, 255, 0.90)',
       ASSETS: {
         cat_lv1: {
           path: 'assets/sprites/cat_lv1.png',
           drawSize: 68,
           anchorY: 0.92,
-          bakeFrameSize: 160,
+          bakeFrameSize: 128,
           idleFrame: 3,
+          lazy: false,
           isHero: true
         },
         cat_lv5: {
           path: 'assets/sprites/cat_lv5.png',
           drawSize: 80,
           anchorY: 0.92,
-          bakeFrameSize: 192,
+          bakeFrameSize: 128,
           idleFrame: 3,
+          lazy: true,
           isHero: true
         },
         cat_lv10: {
           path: 'assets/sprites/cat_lv10.png',
           drawSize: 102,
           anchorY: 0.93,
-          bakeFrameSize: 224,
+          bakeFrameSize: 160,
           idleFrame: 0,
+          lazy: true,
           isHero: true
         },
         cat_lv15: {
           path: 'assets/sprites/cat_lv15.png',
           drawSize: 126,
           anchorY: 0.92,
-          bakeFrameSize: 256,
+          bakeFrameSize: 160,
           idleFrame: 0,
           alwaysAnimate: true,
+          lazy: true,
           isHero: true
         },
         swarm: {
@@ -461,27 +467,31 @@
           drawSize: 44, // 对应碰撞半径 11px（~3.0x 视觉实高）
           anchorY: 0.88,
           bakeFrameSize: 96,
+          lazy: false,
           phaseScale: 1.05
         },
         charger: {
           path: 'assets/sprites/mob_charger.png',
           drawSize: 76, // 对应碰撞半径 15px（修长四足恶兽）
           anchorY: 0.80,
-          bakeFrameSize: 128,
+          bakeFrameSize: 112,
+          lazy: false,
           phaseScale: 1.25
         },
         tank: {
           path: 'assets/sprites/mob_tank.png',
           drawSize: 78, // 对应碰撞半径 23px（厚重魁梧石魔）
           anchorY: 0.93,
-          bakeFrameSize: 160,
+          bakeFrameSize: 128,
+          lazy: false,
           phaseScale: 0.85
         },
         boss: {
           path: 'assets/sprites/boss_cat.png',
           drawSize: 138, // 对应 Boss 碰撞半径 42px（威严放大并附带脚底危险红环）
           anchorY: 0.94,
-          bakeFrameSize: 256,
+          bakeFrameSize: 224,
+          lazy: true,
           phaseScale: 0.95
         }
       }
@@ -503,16 +513,19 @@
       BANNER_DURATION: 2.4
     },
 
-    // 经验豆掉落、磁吸拾取、自动合并与升级曲线配置（热修：10~18s 首升 → 50~60s Lv.5 → 140~155s Lv.15，终局 Lv.15~18）
+    // 经验豆掉落、磁吸拾取、自动回吸与升级曲线配置（v1.7 砍半重校：50s Lv.5 → 100s Lv.10 → 145s Lv.15）
     EXP: {
       START_LEVEL: 1,
-      // Lv.1→18 每级所需经验（Lv.1~4: 16/38/72/115；Lv.5 起平滑递增，累计 6066 达 Lv.15 圣尊橘神，终局稳定 Lv.15~18）
-      LEVEL_THRESHOLDS: [16, 38, 72, 115, 170, 235, 310, 395, 490, 595, 710, 835, 970, 1115, 1270, 1435, 1610],
-      GROWTH_BASE_INCREMENT: 185,
-      GROWTH_EXTRA_PER_LEVEL: 10,
+      // Lv.1→18 每级所需经验（前 14 项 Lv.1→15 累计 2500 经验，较旧版 6066 砍半以上）
+      LEVEL_THRESHOLDS: [10, 22, 38, 58, 82, 108, 138, 172, 210, 248, 288, 330, 374, 422, 474, 530, 590],
+      GROWTH_BASE_INCREMENT: 65,
+      GROWTH_EXTRA_PER_LEVEL: 8,
 
-      // 地面经验豆硬上限与自动合豆参数（硬上限压降至 120；超 90 颗自动合并远处普通豆为高价值大晶石）
+      // 地面经验豆硬上限、超 55 颗自动远端飞吸回收与兜底合豆参数
       MAX_GROUND_GEMS: 120,
+      AUTO_VACUUM_TRIGGER_COUNT: 55, // 地面豆子超 55 颗时自动触发一轮远端豆向主角飞吸
+      AUTO_VACUUM_TARGET_IDLE: 28, // 单轮飞吸将远处静置豆压至约 28 颗，防滞留卡顿并稳步升级
+      AUTO_VACUUM_COOLDOWN: 0.65,
       MERGE_TRIGGER_COUNT: 90,
       MERGE_BATCH_SIZE: 5,
       DROP_SCATTER_RADIUS: 10,
@@ -752,11 +765,11 @@
         maxStarSparkCount: 2,
         maxStarSparkColor: '#FFE066',
         levels: [
-          { count: 2, damage: 20, radiusOffset: 0, angularSpeed: 3.15, bladeLength: 32, hitInterval: 0.27, upgradeDesc: '召唤 2 把径向仙侠光剑剑尖朝外护体击退' },
-          { count: 3, damage: 25, radiusOffset: 2, angularSpeed: 3.45, bladeLength: 33, hitInterval: 0.25, upgradeDesc: '飞剑 +1（共 3 把），剑身更修长、伤害提升' },
-          { count: 4, damage: 31, radiusOffset: 4, angularSpeed: 3.75, bladeLength: 34, hitInterval: 0.23, upgradeDesc: '飞剑 +1（共 4 把），彗星剑气提速横扫' },
-          { count: 5, damage: 39, radiusOffset: 6, angularSpeed: 4.10, bladeLength: 35, hitInterval: 0.21, upgradeDesc: '飞剑 +1（共 5 把），高速流光护体剑阵' },
-          { count: 6, damage: 50, radiusOffset: 8, angularSpeed: 4.75, bladeLength: 37, hitInterval: 0.19, upgradeDesc: '【万剑金轮】6 把炽金白芯光剑连成 65° 金色光轮，命中爆十字星芒' }
+          { count: 2, damage: 24, radiusOffset: 0, angularSpeed: 3.15, bladeLength: 32, hitInterval: 0.27, upgradeDesc: '召唤 2 把径向仙侠光剑剑尖朝外护体击退' },
+          { count: 3, damage: 29, radiusOffset: 2, angularSpeed: 3.45, bladeLength: 33, hitInterval: 0.25, upgradeDesc: '飞剑 +1（共 3 把），剑身更修长、伤害提升' },
+          { count: 4, damage: 35, radiusOffset: 4, angularSpeed: 3.75, bladeLength: 34, hitInterval: 0.23, upgradeDesc: '飞剑 +1（共 4 把），彗星剑气提速横扫' },
+          { count: 5, damage: 42, radiusOffset: 6, angularSpeed: 4.10, bladeLength: 35, hitInterval: 0.21, upgradeDesc: '飞剑 +1（共 5 把），高速流光护体剑阵' },
+          { count: 6, damage: 52, radiusOffset: 8, angularSpeed: 4.75, bladeLength: 37, hitInterval: 0.19, upgradeDesc: '【万剑金轮】6 把炽金白芯光剑连成 65° 金色光轮，命中爆十字星芒' }
         ]
       },
 
@@ -1004,31 +1017,37 @@
       BURST_PARTICLE_COUNT: 32
     },
 
-    // 关底 Boss 基础配置（热修：第 1 关基础血量 6800 + 动态等级系数 0.12 + 地面 DoT 25% 抗性 + 防遮挡高对比轮廓）
+    // 关底 Boss 基础配置（v1.7 校准：第 1 关基础血量 3200 / 接触伤害 20 / 超 Lv.15 每级 +10% / Boss 战期间普通小怪上限 25 / 登场前 10s 暗红预警）
     BOSS: {
       NAME: '暗影猫王',
+      WARNING_REMAINING_SECONDS: 40, // 02:20（倒计时剩 00:40，Boss 登场前 10 秒）弹出暗红预警横幅
       TRIGGER_REMAINING_SECONDS: 30, // 倒计时剩余 30 秒时登场
       SPAWN_OFFSET_Y: -310,
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 340,
-      MAX_HP: 6800, // 第 1 关校准基础血量（登场时再乘关卡倍率与动态等级系数，Lv.15~18 约 30~45 秒击杀）
-      DYNAMIC_HP_START_LEVEL: 14,
-      DYNAMIC_HP_PER_LEVEL: 0.12, // 1 + Math.max(0, playerLevel - 14) * 0.12
+      MAX_HP: 3200, // 第 1 关校准基础血量（目标 Lv.14~16 玩家 25~40 秒紧张击杀）
+      DYNAMIC_HP_START_LEVEL: 15,
+      DYNAMIC_HP_PER_LEVEL: 0.10, // 超过 Lv.15 每级额外 +10% 血量：1 + Math.max(0, playerLevel - 15) * 0.10
       GROUND_DOT_DAMAGE_RESIST: 0.25, // 对冰霜/火海/雷电网地面 DoT 具备 25% 减伤抗性
       VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
       VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见
       RADIUS: 42,
       SPEED_P1: 90,
       SPEED_P2: 116,
-      CONTACT_DAMAGE: 32,
+      CONTACT_DAMAGE: 20,
       EXP_VALUE: 25,
       KNOCKBACK_RESIST: 0.14,
       ANIM_FREQ: 5.2,
       BOB_AMP: 3.4,
       SQUASH_AMP: 0.055,
       VICTORY_DELAY: 0.60, // 击杀 Boss 后 0.6 秒震屏/粒子大爆发演出再弹出结算
+      SPAWN_CLEAR_RADIUS: 250, // Boss 登场瞬间清空主角周围 250px 贴脸小怪
+      SPAWN_KNOCKBACK_RADIUS: 420, // Boss 登场瞬间将 250~420px 内残余小怪强力震退
+      SPAWN_KNOCKBACK_DIST: 135,
+      MAX_NORMAL_MOBS_DURING_BOSS: 25, // Boss 战期间场上存量普通小怪硬上限压低至 25 只，防止怪海淹没
+      BOSS_FIGHT_SPAWN_RATE_MULT: 0.28, // Boss 登场后至决战前的温和补刷倍率
       DUEL_SPAWN_RATE_MULT: 0.18, // 进入 BOSS 决战后普通刷怪频率大幅降低
-      DUEL_TARGET_COUNT_CAP: 28, // BOSS 决战阶段普通小怪同屏上限，避免无限怪海干扰单挑
+      DUEL_TARGET_COUNT_CAP: 25, // BOSS 决战阶段普通小怪同屏上限与 Boss 战一致（25 只）
       DEATH_SPARK_COUNT: 48,
       DEATH_SPARK_COLOR: '#FF84B2',
       DEATH_GOLD_SPARK_COLOR: '#FFE678',
@@ -1058,10 +1077,10 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
       },
 
-      // 血量降至 50% 以下触发二阶段并一次性召唤一批伴生小怪
+      // 血量降至 50% 以下触发二阶段并一次性召唤一批伴生小怪（严格受 25 只上限约束）
       PHASE2: {
         HP_RATIO_THRESHOLD: 0.5,
-        SUMMON_COUNT: 14,
+        SUMMON_COUNT: 10,
         SUMMON_RADIUS_MIN: 76,
         SUMMON_RADIUS_MAX: 132,
         CHARGER_RATIO: 0.25,
@@ -1071,9 +1090,12 @@
         BURST_SPARK_COLOR: '#FF5C8D'
       },
 
-      // 出场与二阶段醒目提示横幅（支持 {bossName} 替换当前关卡 Boss 称号）
+      // 10 秒倒计时预警、出场与二阶段醒目提示横幅（支持 {bossName} 替换当前关卡 Boss 称号）
       BANNER: {
         DURATION: 2.8,
+        WARNING_DURATION: 2.5,
+        WARNING_TITLE: '警告：{bossName} 10 秒后降临！',
+        WARNING_SUBTITLE: '准备走位清场，击败关底 Boss 即可通关！',
         SPAWN_TITLE: '关底 Boss 降临',
         SPAWN_SUBTITLE: '「{bossName}」现身！亲手击败它方可通关！',
         PHASE2_TITLE: '{bossName} · 狂暴二阶段',
@@ -1269,27 +1291,27 @@
       PLAYER_HURT_SPARK_COLOR: '#FF6B7B'
     },
 
-    // 热修动态等级难度系数（延迟至 Lv.4 起平滑生效，保护前 60 秒爽感，压制中后期数值膨胀）
+    // v1.7 动态等级难度系数（延迟至 Lv.6 起平滑生效：每级怪物血量 +8%、伤害 +3%，避免前期越升级怪越硬）
     DYNAMIC_DIFFICULTY: {
-      HP_START_LEVEL: 3, // Lv.4 起生效：1 + Math.max(0, playerLevel - 3) * 0.11
-      HP_PER_LEVEL: 0.11,
-      DAMAGE_START_LEVEL: 5, // Lv.6 起生效：1 + Math.max(0, playerLevel - 5) * 0.04
-      DAMAGE_PER_LEVEL: 0.04,
+      HP_START_LEVEL: 5, // Lv.6 起生效：1 + Math.max(0, playerLevel - 5) * 0.08
+      HP_PER_LEVEL: 0.08,
+      DAMAGE_START_LEVEL: 5, // Lv.6 起生效：1 + Math.max(0, playerLevel - 5) * 0.03
+      DAMAGE_PER_LEVEL: 0.03,
       STAGE_DAMAGE_STEP: 0.12, // 每高 1 关额外 +12% 接触伤害（第 1 关 = 1.0）
-      SPEED_START_LEVEL: 6, // Lv.7 起生效：1 + Math.min(0.20, Math.max(0, playerLevel - 6) * 0.018)
-      SPEED_PER_LEVEL: 0.018,
-      SPEED_MAX_BONUS: 0.20,
-      // 随时间波次增长的基础血量倍率（前 30s 保持温和，确保初期 2 剑必杀小怪）
+      SPEED_START_LEVEL: 7, // Lv.8 起生效：1 + Math.min(0.18, Math.max(0, playerLevel - 7) * 0.015)
+      SPEED_PER_LEVEL: 0.015,
+      SPEED_MAX_BONUS: 0.18,
+      // 随时间波次增长的基础血量倍率（前 60s 温和递增，保前期清怪爽感）
       TIME_HP_TIMELINE: [
         { time: 0, hpMult: 1.00 },
-        { time: 30, hpMult: 1.05 },
-        { time: 60, hpMult: 1.25 },
-        { time: 120, hpMult: 1.65 },
-        { time: 180, hpMult: 2.15 }
+        { time: 30, hpMult: 1.04 },
+        { time: 60, hpMult: 1.18 },
+        { time: 120, hpMult: 1.50 },
+        { time: 180, hpMult: 1.90 }
       ]
     },
 
-    // 第 2 层与第 4 层：3 种普通怪 + 关底 Boss 基础配置（热修回调第 1 关基准：小怪 28HP/5伤/115速、冲锋 95HP/11伤、坦克 240HP/14伤）
+    // 第 2 层与第 4 层：3 种普通怪 + 关底 Boss 基础配置（v1.7 减压校准：小怪 28HP/3伤、冲锋 95HP/8伤、坦克 240HP/10伤、Boss 3200HP/20伤）
     ENEMIES: {
       SPRITE_SCALE: 2,
       SPRITE_PADDING: 10,
@@ -1343,7 +1365,7 @@
           maxHp: 28,
           speed: 115,
           radius: 11,
-          contactDamage: 5,
+          contactDamage: 3,
           expValue: 1,
           knockbackResist: 1.0,
           animFreq: 11.5,
@@ -1365,7 +1387,7 @@
           maxHp: 240,
           speed: 66,
           radius: 23,
-          contactDamage: 14,
+          contactDamage: 10,
           expValue: 9,
           knockbackResist: 0.52,
           animFreq: 5.4,
@@ -1388,7 +1410,7 @@
           maxHp: 95,
           speed: 104,
           radius: 15,
-          contactDamage: 11,
+          contactDamage: 8,
           expValue: 5,
           knockbackResist: 0.82,
           animFreq: 9.2,
@@ -1411,10 +1433,10 @@
         boss: {
           key: 'boss',
           name: '暗影猫王',
-          maxHp: 6800,
+          maxHp: 3200,
           speed: 90,
           radius: 42,
-          contactDamage: 32,
+          contactDamage: 20,
           expValue: 25,
           knockbackResist: 0.14,
           animFreq: 5.2,
@@ -1425,11 +1447,11 @@
       }
     },
 
-    // 3 分钟刷怪曲线配置（热修：0~5s 喘息期 10 只 → 5~30s 16→38 → 60s 72 → 120s 140 → 180s 190；硬上限 240；缺怪 <55% 仅提速 1.8x）
+    // 3 分钟刷怪曲线配置（v1.7 减压曲线：0~5s 8 只 → 30s 24 只 → 60s 48 只 → 120s 105 只 → 180s 150 只；硬上限 240）
     SPAWN: {
       MATCH_DURATION: 180,
-      START_TARGET_COUNT: 10,
-      END_TARGET_COUNT: 190,
+      START_TARGET_COUNT: 8,
+      END_TARGET_COUNT: 150,
       HARD_CAP: 240,
       SPAWN_MARGIN_MIN: 46,
       SPAWN_MARGIN_MAX: 118,
@@ -1438,20 +1460,20 @@
       CATCHUP_RATIO_THRESHOLD: 0.55, // 场上存活数低于目标数 55% 时才触发缺怪提速
       CATCHUP_RATE_MULT: 1.8, // 缺怪补刷提速 1.8 倍（禁止开局成组堆怪）
       REPOSITION_DISTANCE: 860,
-      // 前 60 秒普通小怪经验豆掉率保持 100%，60 秒后按波次温和降至 75% → 65%（坦克/冲锋怪始终 100%）
+      // 前 60 秒普通小怪经验豆掉率保持 100%，60 秒后温和降至 85% → 78%（确保配合砍半经验稳出 Lv.15）
       SWARM_GEM_DROP_TIMELINE: [
         { time: 0, chance: 1.00 },
-        { time: 60, chance: 0.75 },
-        { time: 120, chance: 0.65 }
+        { time: 60, chance: 0.85 },
+        { time: 120, chance: 0.78 }
       ],
       TIMELINE: [
-        { time: 0, targetCount: 10, spawnRate: 2.2, weights: { swarm: 0.96, tank: 0.02, charger: 0.02 } },
-        { time: 4.99, targetCount: 10, spawnRate: 2.5, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
-        { time: 5, targetCount: 16, spawnRate: 3.6, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
-        { time: 30, targetCount: 38, spawnRate: 7.2, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
-        { time: 60, targetCount: 72, spawnRate: 13.5, weights: { swarm: 0.68, tank: 0.18, charger: 0.14 } },
-        { time: 120, targetCount: 140, spawnRate: 22.5, weights: { swarm: 0.60, tank: 0.22, charger: 0.18 } },
-        { time: 180, targetCount: 190, spawnRate: 29.0, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
+        { time: 0, targetCount: 8, spawnRate: 1.8, weights: { swarm: 0.96, tank: 0.02, charger: 0.02 } },
+        { time: 4.99, targetCount: 8, spawnRate: 2.0, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
+        { time: 5, targetCount: 12, spawnRate: 2.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
+        { time: 30, targetCount: 24, spawnRate: 5.0, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
+        { time: 60, targetCount: 48, spawnRate: 9.2, weights: { swarm: 0.68, tank: 0.18, charger: 0.14 } },
+        { time: 120, targetCount: 105, spawnRate: 17.5, weights: { swarm: 0.60, tank: 0.22, charger: 0.18 } },
+        { time: 180, targetCount: 150, spawnRate: 23.5, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
       ]
     },
 

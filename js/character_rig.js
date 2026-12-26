@@ -2,59 +2,85 @@
   'use strict';
 
   /**
-   * 动漫赛璐璐 1×4 横向序列帧渲染模块（v1.6）：
-   * - 彻底弃用几何简笔画 Canvas 角色代码，全量预加载 assets/sprites/ 下的 8 张 1×4 横向序列帧 PNG
-   * - 加载完成后自动一次性缩样预烘焙至紧凑离屏条带（普通态 + 受击半透明红/白滤镜覆盖态），
-   *   释放原始 4096×1024 巨图内存并确保 200+ 怪原生 drawImage 裁剪稳跑 60 FPS
-   * - 所有素材原生朝右，向左移动时通过 ctx.scale(-1, 1) 水平镜像翻转
+   * 动漫赛璐璐 1×4 横向序列帧渲染模块（v1.7 懒加载与轻量受击闪白优化）：
+   * - 首屏仅立即预加载 cat_lv1 与 3 类小怪（mob_swarm / mob_charger / mob_tank）；
+   *   cat_lv5 / cat_lv10 / cat_lv15 与 boss_cat 在进入游戏后后台异步懒加载，缩短首屏等待时间
+   * - 8 张序列帧已离线压缩至 1:1 紧凑高清尺寸（384×96 ~ 896×224），运行期直接复用原生 Image
+   *   做 drawImage 矩形裁剪；仅在 img.onload 时一次性离屏预烘焙 1 张对应纯白/红光剪影条用于受击闪白，
+   *   严禁在每帧绘制循环中使用 ctx.filter 或新建临时 canvas（100% 兼容 file://）
+   * - 所有素材原生朝右，向左移动时使用 ctx.scale(-1, 1) 水平镜像翻转
    */
   var TWO_PI = Math.PI * 2;
   var HERO_KEYS = ['cat_lv1', 'cat_lv5', 'cat_lv10', 'cat_lv15'];
+  var LAZY_ORDER = ['cat_lv5', 'cat_lv10', 'cat_lv15', 'boss'];
 
   var spriteSlots = null;
   var initialized = false;
+  var lazyScheduled = false;
 
   function getSheetCfg() {
     return Game.CONFIG.SPRITE_SHEETS;
   }
 
-  function bakeCompactStrip(img, spec, frameCount, hitTint) {
-    var bakeSize = spec.bakeFrameSize || 128;
-    var stripW = bakeSize * frameCount;
-    var stripH = bakeSize;
-
-    // 1. 高质量预滤波缩样条带（将 4096×1024 一次性降采样至紧凑 2x 条带，运行期 drawImage 极速且无锯齿）
-    var normalCanvas = document.createElement('canvas');
-    normalCanvas.width = stripW;
-    normalCanvas.height = stripH;
-    var nc = normalCanvas.getContext('2d');
-    nc.imageSmoothingEnabled = true;
-    if (typeof nc.imageSmoothingQuality === 'string') {
-      nc.imageSmoothingQuality = 'high';
-    }
-    nc.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, 0, 0, stripW, stripH);
-
-    // 2. 受击半透明白光/红光覆盖条带（仅合成 source-atop，不调用 getImageData，100% 兼容 file://）
+  /**
+   * 仅在单张贴图 onload 时执行一次：预烘焙与原图等大的紧凑受击闪光剪影条（source-atop，零 getImageData）
+   */
+  function bakeFlashSilhouetteStrip(img, hitTint) {
+    var w = img.naturalWidth;
+    var h = img.naturalHeight;
     var flashCanvas = document.createElement('canvas');
-    flashCanvas.width = stripW;
-    flashCanvas.height = stripH;
+    flashCanvas.width = w;
+    flashCanvas.height = h;
     var fc = flashCanvas.getContext('2d');
-    fc.drawImage(normalCanvas, 0, 0);
+    fc.drawImage(img, 0, 0, w, h);
     fc.globalCompositeOperation = 'source-atop';
     fc.fillStyle = hitTint;
-    fc.fillRect(0, 0, stripW, stripH);
+    fc.fillRect(0, 0, w, h);
     fc.globalCompositeOperation = 'source-over';
-
     return {
-      normalCanvas: normalCanvas,
       flashCanvas: flashCanvas,
-      frameW: bakeSize,
-      frameH: bakeSize,
-      bytes: stripW * stripH * 4 * 2
+      bytes: w * h * 4
     };
   }
 
-  function loadAllSpriteSheets() {
+  function startLoadSlot(slot) {
+    if (!slot || slot.loading || slot.loaded || slot.failed) {
+      return;
+    }
+    var cfg = getSheetCfg();
+    var frameCount = cfg.FRAME_COUNT || 4;
+    var hitTint = slot.spec.isHero ? cfg.HERO_HIT_FLASH_TINT : cfg.MONSTER_HIT_FLASH_TINT;
+
+    slot.loading = true;
+    var img = new Image();
+    slot.img = img;
+
+    img.onload = function () {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        slot.frameW = Math.floor(img.naturalWidth / frameCount);
+        slot.frameH = img.naturalHeight;
+        try {
+          var baked = bakeFlashSilhouetteStrip(img, hitTint);
+          slot.flashCanvas = baked.flashCanvas;
+          slot.flashBytes = baked.bytes;
+        } catch (err) {
+          slot.flashCanvas = null;
+          slot.flashBytes = 0;
+        }
+        slot.loaded = true;
+        slot.loading = false;
+      }
+    };
+
+    img.onerror = function () {
+      slot.failed = true;
+      slot.loading = false;
+    };
+
+    img.src = slot.spec.path;
+  }
+
+  function initSpriteRegistry() {
     if (initialized && spriteSlots) {
       return spriteSlots;
     }
@@ -63,57 +89,79 @@
 
     var cfg = getSheetCfg();
     var assets = cfg.ASSETS;
-    var frameCount = cfg.FRAME_COUNT || 4;
     var keys = Object.keys(assets);
 
     for (var i = 0; i < keys.length; i++) {
       var key = keys[i];
       var spec = assets[key];
-      var hitTint = spec.isHero ? cfg.HERO_HIT_FLASH_TINT : cfg.MONSTER_HIT_FLASH_TINT;
       var slot = {
         key: key,
         spec: spec,
-        img: new Image(),
+        lazy: !!spec.lazy,
+        img: null,
+        loading: false,
         loaded: false,
         failed: false,
-        normalCanvas: null,
         flashCanvas: null,
         frameW: 0,
         frameH: 0,
-        bytes: 0
+        flashBytes: 0
       };
-
-      (function (s, sp, tint) {
-        s.img.onload = function () {
-          if (s.img.naturalWidth > 0 && s.img.naturalHeight > 0) {
-            try {
-              var baked = bakeCompactStrip(s.img, sp, frameCount, tint);
-              s.normalCanvas = baked.normalCanvas;
-              s.flashCanvas = baked.flashCanvas;
-              s.frameW = baked.frameW;
-              s.frameH = baked.frameH;
-              s.bytes = baked.bytes;
-              s.loaded = true;
-              // 烘焙完成后释放原始 4096px 大图引用以节省内存
-              s.img = null;
-            } catch (err) {
-              // 极端环境回退至直接裁剪原图
-              s.frameW = Math.floor(s.img.naturalWidth / frameCount);
-              s.frameH = s.img.naturalHeight;
-              s.loaded = true;
-            }
-          }
-        };
-        s.img.onerror = function () {
-          s.failed = true;
-        };
-      })(slot, spec, hitTint);
-
-      slot.img.src = spec.path;
       spriteSlots[key] = slot;
+
+      // 首屏仅立即加载非懒加载资产（cat_lv1 + 3 类小怪）
+      if (!slot.lazy) {
+        startLoadSlot(slot);
+      }
     }
 
     return spriteSlots;
+  }
+
+  /**
+   * 进入游戏后在后台错峰异步加载 cat_lv5 / cat_lv10 / cat_lv15 / boss_cat
+   */
+  function scheduleLazyLoads() {
+    if (!spriteSlots) {
+      initSpriteRegistry();
+    }
+    if (lazyScheduled) {
+      return;
+    }
+    lazyScheduled = true;
+
+    var cfg = getSheetCfg();
+    var baseDelay = cfg.LAZY_LOAD_START_DELAY_MS !== undefined ? cfg.LAZY_LOAD_START_DELAY_MS : 800;
+    var stagger = cfg.LAZY_LOAD_STAGGER_MS !== undefined ? cfg.LAZY_LOAD_STAGGER_MS : 450;
+
+    for (var i = 0; i < LAZY_ORDER.length; i++) {
+      (function (assetKey, delayMs) {
+        var trigger = function () {
+          var s = spriteSlots && spriteSlots[assetKey];
+          if (s && !s.loaded && !s.loading && !s.failed) {
+            startLoadSlot(s);
+          }
+        };
+        window.setTimeout(function () {
+          if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(trigger, { timeout: 1000 });
+          } else {
+            trigger();
+          }
+        }, delayMs);
+      })(LAZY_ORDER[i], baseDelay + i * stagger);
+    }
+  }
+
+  function ensureSlotLoading(key) {
+    if (!spriteSlots) {
+      initSpriteRegistry();
+    }
+    var slot = spriteSlots[key];
+    if (slot && !slot.loaded && !slot.loading && !slot.failed) {
+      startLoadSlot(slot);
+    }
+    return slot;
   }
 
   /**
@@ -124,8 +172,8 @@
       return false;
     }
     var src = useFlash
-      ? (slot.flashCanvas || slot.normalCanvas || slot.img)
-      : (slot.normalCanvas || slot.img);
+      ? (slot.flashCanvas || slot.img)
+      : slot.img;
     if (!src) {
       return false;
     }
@@ -142,16 +190,25 @@
   }
 
   /**
-   * 主角 4 阶橘猫序列帧绘制（调用方已完成脚底锚点平移与 facingSign 镜像翻转）
+   * 主角 4 阶橘猫序列帧绘制（若高阶贴图仍在后台解码则平滑回退至最近已加载低阶，杜绝隐身帧）
    */
   function drawHero(c, stageIdx, animState) {
     if (!spriteSlots) {
-      loadAllSpriteSheets();
+      initSpriteRegistry();
     }
     var idx = stageIdx < 0 ? 0 : (stageIdx >= HERO_KEYS.length ? HERO_KEYS.length - 1 : stageIdx);
-    var slot = spriteSlots[HERO_KEYS[idx]];
+    var slot = ensureSlotLoading(HERO_KEYS[idx]);
     if (!slot || !slot.loaded) {
-      return;
+      for (var fb = idx - 1; fb >= 0; fb--) {
+        var fallbackSlot = spriteSlots[HERO_KEYS[fb]];
+        if (fallbackSlot && fallbackSlot.loaded) {
+          slot = fallbackSlot;
+          break;
+        }
+      }
+      if (!slot || !slot.loaded) {
+        return;
+      }
     }
 
     var cfg = getSheetCfg();
@@ -160,10 +217,8 @@
     var frameIdx;
 
     if (animState && animState.moveBlend > 0.08) {
-      // 跑动时按 walkPhase 流畅循环 0 -> 1 -> 2 -> 3 -> 0
       frameIdx = Math.floor(Math.abs(animState.walkPhase) * (cfg.HERO_WALK_PHASE_TO_FRAME || 0.92)) % frameCount;
     } else if (spec.alwaysAnimate && animState) {
-      // Lv.15 圣尊橘神待机保持金翼扇动循环
       frameIdx = Math.floor(Math.abs(animState.idleTime) * (cfg.HERO_FLY_IDLE_FPS || 5.2)) % frameCount;
     } else {
       frameIdx = spec.idleFrame !== undefined ? spec.idleFrame : 0;
@@ -176,10 +231,11 @@
 
   /**
    * 3 类小怪（影魔小兽 / 狂暴红角魔 / 重铠影魔）原生 drawImage 极速切帧绘制
+   * - 严禁每帧使用 ctx.filter 或临时 canvas：受击直接切至一次性预烘焙纯白剪影条
    */
   function drawBakedMonster(c, typeKey, x, y, facingSign, animPhase, scaleW, scaleH, isHitFlash, isCrouchWindup) {
     if (!spriteSlots) {
-      loadAllSpriteSheets();
+      initSpriteRegistry();
     }
     var slot = spriteSlots[typeKey];
     if (!slot || !slot.loaded) {
@@ -192,7 +248,6 @@
     var frameIdx;
 
     if (typeKey === 'charger' && isCrouchWindup) {
-      // 狂暴红角魔蓄力时切至第 2 帧低伏蓄势姿态
       frameIdx = 1;
     } else {
       var phaseScale = spec.phaseScale || 1.0;
@@ -201,7 +256,7 @@
 
     var drawW = spec.drawSize * scaleW;
     var drawH = spec.drawSize * scaleH;
-    var src = isHitFlash ? (slot.flashCanvas || slot.normalCanvas || slot.img) : (slot.normalCanvas || slot.img);
+    var src = isHitFlash ? (slot.flashCanvas || slot.img) : slot.img;
     if (!src) {
       return;
     }
@@ -234,9 +289,9 @@
    */
   function drawBoss(c, e, sx, sy, state) {
     if (!spriteSlots) {
-      loadAllSpriteSheets();
+      initSpriteRegistry();
     }
-    var slot = spriteSlots.boss;
+    var slot = ensureSlotLoading('boss');
     var bossCfg = Game.CONFIG.BOSS;
     var chargeCfg = bossCfg.CHARGE;
     var vis = bossCfg.VISUAL;
@@ -268,7 +323,7 @@
 
     var footY = drawY + r * 0.68;
 
-    // 1. 脚底常驻高对比脉冲危险红环（确保满屏满级技能下 Boss 位置清晰锁定）
+    // 1. 脚底常驻高对比脉冲危险红环
     var ringPulse = 1 + Math.sin(t * vis.DANGER_RING_PULSE_FREQ) * 0.07;
     var ringR = r * vis.DANGER_RING_RADIUS_MULT * ringPulse;
     c.save();
@@ -310,7 +365,6 @@
       c.fill();
     }
 
-    // 冲刺残影
     if (isDash) {
       c.fillStyle = vis.DASH_TRAIL;
       c.beginPath();
@@ -319,7 +373,7 @@
     }
     c.restore();
 
-    // 3. 绘制 boss_cat.png 4 帧序列帧（向左移动水平镜像，受击叠加白光滤镜，动作不中断）
+    // 3. 绘制 boss_cat.png 4 帧序列帧（向左移动水平镜像，受击切换预烘焙纯白剪影）
     if (!slot || !slot.loaded) {
       return;
     }
@@ -339,7 +393,19 @@
 
   Game.CharacterRig = {
     init: function () {
-      loadAllSpriteSheets();
+      initSpriteRegistry();
+    },
+
+    scheduleLazyLoads: scheduleLazyLoads,
+
+    preloadAllNow: function () {
+      if (!spriteSlots) {
+        initSpriteRegistry();
+      }
+      var keys = Object.keys(spriteSlots);
+      for (var i = 0; i < keys.length; i++) {
+        startLoadSlot(spriteSlots[keys[i]]);
+      }
     },
 
     drawHero: drawHero,
@@ -348,29 +414,39 @@
 
     getSpriteStats: function () {
       if (!spriteSlots) {
-        loadAllSpriteSheets();
+        initSpriteRegistry();
       }
       var keys = Object.keys(spriteSlots);
       var loadedCount = 0;
-      var totalBytes = 0;
+      var eagerLoaded = 0;
+      var lazyLoaded = 0;
+      var totalFlashBytes = 0;
       var details = {};
       for (var i = 0; i < keys.length; i++) {
         var k = keys[i];
         var s = spriteSlots[k];
-        if (s.loaded) loadedCount += 1;
-        totalBytes += s.bytes || 0;
+        if (s.loaded) {
+          loadedCount += 1;
+          if (s.lazy) lazyLoaded += 1;
+          else eagerLoaded += 1;
+        }
+        totalFlashBytes += s.flashBytes || 0;
         details[k] = {
+          lazy: s.lazy,
+          loading: s.loading,
           loaded: s.loaded,
           failed: s.failed,
           framePixels: s.frameW + 'x' + s.frameH,
           drawSize: s.spec.drawSize,
-          memoryKB: Math.round(((s.bytes || 0) / 1024) * 10) / 10
+          flashMemoryKB: Math.round(((s.flashBytes || 0) / 1024) * 10) / 10
         };
       }
       return {
         totalSheets: keys.length,
         loadedSheets: loadedCount,
-        totalMB: Math.round((totalBytes / (1024 * 1024)) * 100) / 100,
+        eagerLoaded: eagerLoaded,
+        lazyLoaded: lazyLoaded,
+        totalFlashMB: Math.round((totalFlashBytes / (1024 * 1024)) * 100) / 100,
         details: details
       };
     }

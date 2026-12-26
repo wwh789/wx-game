@@ -279,6 +279,7 @@
       boss: {
         name: stageSpec ? stageSpec.bossName : cfg.BOSS.NAME,
         active: false,
+        warned: false,
         spawned: false,
         defeated: false,
         duelMode: false,
@@ -957,6 +958,11 @@
     running = true;
     lastTimestamp = 0;
     rafId = window.requestAnimationFrame(frameLoop);
+
+    // 进入游戏后再后台错峰异步加载 cat_lv5 / cat_lv10 / cat_lv15 / boss_cat，缩短首屏等待
+    if (Game.CharacterRig && Game.CharacterRig.scheduleLazyLoads) {
+      Game.CharacterRig.scheduleLazyLoads();
+    }
   }
 
   function stop() {

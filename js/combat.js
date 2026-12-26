@@ -1028,6 +1028,51 @@
     }
   }
 
+  var gemAutoVacuumCooldown = 0;
+
+  function triggerDistantGemVacuum(playerX, playerY, expCfg) {
+    var items = expGemPool.items;
+    var count = expGemPool.activeCount;
+    var targetIdle = expCfg.AUTO_VACUUM_TARGET_IDLE !== undefined ? expCfg.AUTO_VACUUM_TARGET_IDLE : 28;
+
+    // 统计当前静置豆数量，仅在静置豆较多时抽吸最远的一批直接向主角飞吸
+    var idleCount = 0;
+    for (var i = 0; i < count; i++) {
+      if (items[i].magnetState === GEM_STATE.IDLE) {
+        idleCount += 1;
+      }
+    }
+    var toPull = idleCount - targetIdle;
+    if (toPull <= 0) {
+      return;
+    }
+
+    var pullInit = Math.max(expCfg.PULL_INITIAL_SPEED, 360);
+    for (var round = 0; round < toPull; round++) {
+      var farthest = null;
+      var bestDistSq = -1;
+      for (var j = 0; j < count; j++) {
+        var g = items[j];
+        if (g.magnetState !== GEM_STATE.IDLE) {
+          continue;
+        }
+        var dx = g.x - playerX;
+        var dy = g.y - playerY;
+        var dSq = dx * dx + dy * dy;
+        if (dSq > bestDistSq) {
+          bestDistSq = dSq;
+          farthest = g;
+        }
+      }
+      if (!farthest) {
+        break;
+      }
+      farthest.magnetState = GEM_STATE.PULL;
+      farthest.magnetTimer = 0;
+      farthest.pullSpeed = pullInit;
+    }
+  }
+
   function updateExpGems(dt, state) {
     var expCfg = Game.CONFIG.EXP;
     var player = state.player;
@@ -1038,6 +1083,10 @@
     var recoilDur = expCfg.RECOIL_DURATION;
     var pullAcc = expCfg.PULL_ACCELERATION;
     var pullMax = expCfg.PULL_MAX_SPEED;
+
+    if (gemAutoVacuumCooldown > 0) {
+      gemAutoVacuumCooldown -= dt;
+    }
 
     var items = expGemPool.items;
     for (var i = expGemPool.activeCount - 1; i >= 0; i--) {
@@ -1104,7 +1153,14 @@
       }
     }
 
-    // 每帧若场上经验豆超过 90 颗，主动合并 1 组远处普通豆为高价值大晶石
+    // 地面经验豆超过 55 颗时，自动触发一轮远端豆子向主角飞吸回收，防滞留卡顿并确保升级跟上波次
+    var vacuumTrigger = expCfg.AUTO_VACUUM_TRIGGER_COUNT || 55;
+    if (expGemPool.activeCount > vacuumTrigger && gemAutoVacuumCooldown <= 0) {
+      triggerDistantGemVacuum(player.x, player.y, expCfg);
+      gemAutoVacuumCooldown = expCfg.AUTO_VACUUM_COOLDOWN || 0.65;
+    }
+
+    // 兜底保护：若场上经验豆超过 90 颗，主动合并 1 组远处普通豆为高价值大晶石
     if (expGemPool.activeCount > expCfg.MERGE_TRIGGER_COUNT) {
       mergeDistantExpGems(0, player.x, player.y);
     }
@@ -1311,7 +1367,7 @@
     return String(template || '').replace(/\{bossName\}/g, bossName || Game.CONFIG.BOSS.NAME);
   }
 
-  function setBossBanner(state, title, subtitle, tone) {
+  function setBossBanner(state, title, subtitle, tone, customDuration) {
     var boss = state.boss;
     if (!boss) {
       return;
@@ -1319,7 +1375,20 @@
     boss.bannerTitle = title;
     boss.bannerSubtitle = subtitle;
     boss.bannerTone = tone || 'spawn';
-    boss.bannerTimer = Game.CONFIG.BOSS.BANNER.DURATION;
+    boss.bannerTimer = customDuration !== undefined ? customDuration : Game.CONFIG.BOSS.BANNER.DURATION;
+  }
+
+  function countNormalEnemies() {
+    var items = enemyPool.items;
+    var count = enemyPool.activeCount;
+    var normal = 0;
+    for (var i = 0; i < count; i++) {
+      var e = items[i];
+      if (e.active && e.type !== 'boss') {
+        normal += 1;
+      }
+    }
+    return normal;
   }
 
   function releaseFarthestNormalEnemy(playerX, playerY) {
@@ -1347,19 +1416,72 @@
     return false;
   }
 
+  function applyBossEntranceCrowdControl(state) {
+    var bossCfg = Game.CONFIG.BOSS;
+    var px = state.player.x;
+    var py = state.player.y;
+    var clearR = bossCfg.SPAWN_CLEAR_RADIUS || 250;
+    var clearRSq = clearR * clearR;
+    var kbR = bossCfg.SPAWN_KNOCKBACK_RADIUS || 420;
+    var kbRSq = kbR * kbR;
+    var kbDist = bossCfg.SPAWN_KNOCKBACK_DIST || 135;
+    var maxNormal = bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25;
+
+    var items = enemyPool.items;
+    var clearedSparks = 0;
+    // 1. 清空主角周围贴脸小怪并强力震退中圈杂兵，避免 Boss 登场瞬间玩家被怪堆围死
+    for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
+      var e = items[i];
+      if (!e.active || e.type === 'boss') {
+        continue;
+      }
+      var dx = e.x - px;
+      var dy = e.y - py;
+      var dSq = dx * dx + dy * dy;
+      if (dSq <= clearRSq) {
+        if (clearedSparks < 8) {
+          spawnSparkBurst(e.x, e.y, 2, bossCfg.DEATH_SPARK_COLOR, 75, 190);
+          clearedSparks += 1;
+        }
+        enemyPool.release(e);
+      } else if (dSq <= kbRSq) {
+        var d = Math.sqrt(dSq) || 1;
+        e.x += (dx / d) * kbDist;
+        e.y += (dy / d) * kbDist;
+        e.kbVx = (dx / d) * 260;
+        e.kbVy = (dy / d) * 260;
+      }
+    }
+
+    // 2. 将场上剩余普通小怪裁减至硬上限 25 只以内（优先移除距离最远的杂兵）
+    var normalCount = countNormalEnemies();
+    while (normalCount > maxNormal) {
+      if (!releaseFarthestNormalEnemy(px, py)) {
+        break;
+      }
+      normalCount -= 1;
+    }
+  }
+
   function summonBossPhase2Minions(bossEntity, state) {
     var bossCfg = Game.CONFIG.BOSS;
     var p2 = bossCfg.PHASE2;
     var spawnCfg = Game.CONFIG.SPAWN;
+    var maxNormal = bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25;
     var count = p2.SUMMON_COUNT;
     var rMin = p2.SUMMON_RADIUS_MIN;
     var rMax = p2.SUMMON_RADIUS_MAX;
 
+    var normalCount = countNormalEnemies();
     for (var i = 0; i < count; i++) {
-      if (enemyPool.activeCount >= spawnCfg.HARD_CAP) {
+      while (normalCount >= maxNormal || enemyPool.activeCount >= spawnCfg.HARD_CAP) {
         if (!releaseFarthestNormalEnemy(state.player.x, state.player.y)) {
           break;
         }
+        normalCount -= 1;
+      }
+      if (normalCount >= maxNormal || enemyPool.activeCount >= spawnCfg.HARD_CAP) {
+        break;
       }
       var typeKey = Math.random() < p2.CHARGER_RATIO ? 'charger' : 'swarm';
       var minion = enemyPool.acquire();
@@ -1368,6 +1490,7 @@
       var dist = rMin + Math.random() * (rMax - rMin);
       minion.x = bossEntity.x + Math.cos(ang) * dist;
       minion.y = bossEntity.y + Math.sin(ang) * dist;
+      normalCount += 1;
     }
   }
 
@@ -1400,6 +1523,9 @@
     var stageCfg = getStageConfig(state);
     var bossName = stageCfg.bossName || bossCfg.NAME;
 
+    // 登场瞬间先清场周边贴脸小怪并将场上普通怪压至 25 只以内
+    applyBossEntranceCrowdControl(state);
+
     if (enemyPool.activeCount >= spawnCfg.HARD_CAP) {
       releaseFarthestNormalEnemy(state.player.x, state.player.y);
     }
@@ -1411,6 +1537,7 @@
 
     state.boss.name = bossName;
     state.boss.active = true;
+    state.boss.warned = true;
     state.boss.spawned = true;
     state.boss.defeated = false;
     state.boss.entity = bossEntity;
@@ -1418,6 +1545,7 @@
     state.boss.hp = bossEntity.hp;
     state.boss.maxHp = bossEntity.maxHp;
 
+    spawnGroundEffect('bossAuraBurst', state.player.x, state.player.y, bossCfg.SPAWN_CLEAR_RADIUS || 250, 0.52);
     spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, bossCfg.PHASE2.BURST_WAVE_RADIUS, bossCfg.PHASE2.BURST_WAVE_DURATION);
     spawnSparkBurst(bossEntity.x, bossEntity.y, bossCfg.PHASE2.BURST_SPARK_COUNT, bossCfg.DEATH_SPARK_COLOR, 120, 280);
     setBossBanner(
@@ -1735,6 +1863,7 @@
     var spawnCfg = Game.CONFIG.SPAWN;
     var bossCfg = Game.CONFIG.BOSS;
     var stageCfg = getStageConfig(state);
+    var stageBossName = (state.boss && state.boss.name) || (stageCfg && stageCfg.bossName) || bossCfg.NAME;
 
     // Boss 已击杀进入 0.6s 庆祝演出时停止继续刷怪
     if (state.boss && state.boss.defeated) {
@@ -1742,8 +1871,28 @@
       return;
     }
 
-    // 倒计时剩余 30 秒时触发关底 Boss 登场
     var remainingTime = spawnCfg.MATCH_DURATION - state.elapsedTime;
+
+    // 02:20（倒计时剩 00:40，即 Boss 登场前 10 秒）顶部弹出 2.5 秒醒目暗红预警横幅
+    var warnRemaining = bossCfg.WARNING_REMAINING_SECONDS !== undefined ? bossCfg.WARNING_REMAINING_SECONDS : 40;
+    if (
+      state.boss &&
+      !state.boss.warned &&
+      !state.boss.spawned &&
+      remainingTime <= warnRemaining &&
+      remainingTime > bossCfg.TRIGGER_REMAINING_SECONDS
+    ) {
+      state.boss.warned = true;
+      setBossBanner(
+        state,
+        formatBossText(bossCfg.BANNER.WARNING_TITLE, stageBossName),
+        formatBossText(bossCfg.BANNER.WARNING_SUBTITLE, stageBossName),
+        'warning',
+        bossCfg.BANNER.WARNING_DURATION !== undefined ? bossCfg.BANNER.WARNING_DURATION : 2.5
+      );
+    }
+
+    // 倒计时剩余 30 秒时触发关底 Boss 登场（含周边清场与 25 只小怪上限压制）
     if (state.boss && !state.boss.spawned && remainingTime <= bossCfg.TRIGGER_REMAINING_SECONDS) {
       spawnBoss(state);
     }
@@ -1751,11 +1900,10 @@
     // 倒计时归零且 Boss 仍存活：禁止强制判胜，转入「BOSS 决战」并大幅降低小怪刷新频率
     if (state.boss && remainingTime <= 0 && state.boss.active && !state.boss.duelMode) {
       state.boss.duelMode = true;
-      var bossName = state.boss.name || stageCfg.bossName || bossCfg.NAME;
       setBossBanner(
         state,
         bossCfg.BANNER.DUEL_TITLE,
-        formatBossText(bossCfg.BANNER.DUEL_SUBTITLE, bossName),
+        formatBossText(bossCfg.BANNER.DUEL_SUBTITLE, stageBossName),
         'phase2'
       );
     }
@@ -1765,13 +1913,17 @@
     var densityMult = stageCfg ? stageCfg.spawnDensityMult : 1;
     var target = Math.round(waveSample.targetCount * densityMult);
     var baseRate = waveSample.spawnRate * densityMult;
+    var bossActive = !!(state.boss && state.boss.active && !state.boss.defeated);
     var inDuel = !!(state.boss && state.boss.duelMode);
+    var maxNormalDuringBoss = bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25;
 
-    if (inDuel) {
-      if (target > bossCfg.DUEL_TARGET_COUNT_CAP) {
-        target = bossCfg.DUEL_TARGET_COUNT_CAP;
+    if (bossActive) {
+      // Boss 战期间（自 02:30 登场起直至击败）存量普通小怪硬上限压低至 25 只
+      var bossCap = inDuel ? Math.min(maxNormalDuringBoss, bossCfg.DUEL_TARGET_COUNT_CAP || 25) : maxNormalDuringBoss;
+      if (target > bossCap) {
+        target = bossCap;
       }
-      baseRate *= bossCfg.DUEL_SPAWN_RATE_MULT;
+      baseRate *= inDuel ? bossCfg.DUEL_SPAWN_RATE_MULT : (bossCfg.BOSS_FIGHT_SPAWN_RATE_MULT || 0.28);
     }
 
     if (target > spawnCfg.HARD_CAP) {
@@ -1779,21 +1931,21 @@
     }
     state.combat.targetEnemyCount = target;
 
-    var active = enemyPool.activeCount;
-    if (active >= target || active >= spawnCfg.HARD_CAP) {
+    var activeCompare = bossActive ? countNormalEnemies() : enemyPool.activeCount;
+    if (activeCompare >= target || enemyPool.activeCount >= spawnCfg.HARD_CAP) {
       spawnAccumulator = 0;
       return;
     }
 
-    // 缺怪温和补刷：开局 5s 喘息期后，仅当场上活怪 < 目标数 55% 时提速 1.8 倍（杜绝开局堆怪）
+    // 缺怪温和补刷：开局 5s 喘息期后，仅当非 Boss 战且场上活怪 < 目标数 55% 时提速 1.8 倍
     var breatherSec = spawnCfg.OPENING_BREATHER_SECONDS || 5;
     var catchupThreshold = spawnCfg.CATCHUP_RATIO_THRESHOLD || 0.55;
     var catchupMult = spawnCfg.CATCHUP_RATE_MULT || 1.8;
     var isCatchup =
-      !inDuel &&
+      !bossActive &&
       state.elapsedTime >= breatherSec &&
       target > 0 &&
-      active < target * catchupThreshold;
+      activeCompare < target * catchupThreshold;
     var rate = isCatchup ? baseRate * catchupMult : baseRate;
     spawnAccumulator += rate * dt;
 
@@ -1805,12 +1957,13 @@
     while (
       spawnAccumulator >= 1 &&
       spawnedThisFrame < maxPerFrame &&
-      enemyPool.activeCount < target &&
+      activeCompare < target &&
       enemyPool.activeCount < spawnCfg.HARD_CAP
     ) {
       spawnAccumulator -= 1;
       var typeKey = pickEnemyType(waveSample);
       spawnEnemy(typeKey, camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+      activeCompare += 1;
       spawnedThisFrame += 1;
     }
   }
@@ -3964,6 +4117,7 @@
           var scaledBossHp = Math.round(Game.CONFIG.BOSS.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1));
           state.boss.name = stageCfg ? stageCfg.bossName : Game.CONFIG.BOSS.NAME;
           state.boss.active = false;
+          state.boss.warned = false;
           state.boss.spawned = false;
           state.boss.defeated = false;
           state.boss.duelMode = false;
@@ -3977,6 +4131,7 @@
           state.boss.bannerTimer = 0;
           state.boss.bannerTone = 'spawn';
         }
+        gemAutoVacuumCooldown = 0;
         if (state.revive) {
           state.revive.usedCount = 0;
         }

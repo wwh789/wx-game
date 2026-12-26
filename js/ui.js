@@ -418,6 +418,7 @@
         lastBannerKey = bannerKey;
         if (bossBannerEl) {
           bossBannerEl.classList.toggle('is-phase2', boss.bannerTone === 'phase2');
+          bossBannerEl.classList.toggle('is-warning', boss.bannerTone === 'warning');
         }
         if (bossBannerTitleEl) {
           bossBannerTitleEl.textContent = boss.bannerTitle;
