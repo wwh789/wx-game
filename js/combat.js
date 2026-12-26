@@ -25,22 +25,28 @@
   };
 
   var MAX_LIGHTNING_NODES = 12;
+  var MAX_LIGHTNING_FORKS = 36;
   var MAX_ORBIT_SWORDS = 8;
 
   // 对象池与空间哈希网格
   var enemyPool = null;
   var projectilePool = null;
   var groundEffectPool = null;
+  var groundZonePool = null;
+  var meteorPool = null;
+  var thunderStrikePool = null;
   var lightningPool = null;
   var particlePool = null;
   var expGemPool = null;
   var potionPool = null;
+  var chestPool = null;
   var floatingTextPool = null;
   var enemyGrid = null;
 
   var nextEnemyId = 1;
   var nextGemOrder = 1;
   var nextPotionOrder = 1;
+  var nextChestOrder = 1;
   var lightningVisitStamp = 1;
   var spawnAccumulator = 0;
 
@@ -58,15 +64,42 @@
   var weaponQueryBuf = [];
   var aoeQueryBuf = [];
   var mergePickBuf = [];
+  var clusterTargetX = new Float32Array(8);
+  var clusterTargetY = new Float32Array(8);
 
-  // 预分配环绕飞剑实时世界坐标（供第 6 层渲染直接读取）
+  // 预分配环绕飞剑实时世界坐标（供第 6 层 / 第 4.5 层竖状剑阵渲染直接读取）
   var orbitSwords = [];
   for (var sw = 0; sw < MAX_ORBIT_SWORDS; sw++) {
-    orbitSwords.push({ active: false, x: 0, y: 0, angle: 0, length: 28, orbitRadius: 84, scale: 1.7 });
+    orbitSwords.push({
+      active: false,
+      x: 0,
+      y: 0,
+      angle: 0,
+      length: 28,
+      orbitRadius: 52,
+      scale: 1.7,
+      isMax: false
+    });
   }
   var activeOrbitSwordCount = 0;
 
-  // ---- 经验曲线与等级辅助 ----
+  // ---- 关卡配置、永久攻击倍率与经验曲线辅助 ----
+
+  function getStageConfig(state) {
+    var stages = Game.CONFIG.STAGES;
+    var stageNum = state && state.meta ? state.meta.currentStage : 1;
+    var idx = stageNum - 1;
+    if (idx < 0) idx = 0;
+    if (idx >= stages.length) idx = stages.length - 1;
+    return stages[idx];
+  }
+
+  function getPlayerAtkMult(state) {
+    var bonusPerClear = Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0;
+    var clears = state && state.meta ? state.meta.clearedStageCount : 0;
+    if (clears < 0) clears = 0;
+    return 1 + clears * bonusPerClear;
+  }
 
   function getExpForLevel(level) {
     var expCfg = Game.CONFIG.EXP;
@@ -87,10 +120,13 @@
 
   function resolveGemTier(value) {
     var expCfg = Game.CONFIG.EXP;
-    if (value >= expCfg.LARGE_VALUE_THRESHOLD) {
+    if (value >= expCfg.SUPER_VALUE_THRESHOLD) {
+      return 3;
+    }
+    if (value >= expCfg.TANK_VALUE_THRESHOLD) {
       return 2;
     }
-    if (value >= expCfg.MEDIUM_VALUE_THRESHOLD) {
+    if (value >= expCfg.CHARGER_VALUE_THRESHOLD) {
       return 1;
     }
     return 0;
@@ -125,6 +161,20 @@
       swordHitTimer: 0,
       slowTimer: 0,
       slowFactor: 1,
+      slowIsMax: false,
+      // v1.4 持续异常状态（冻伤 / 灼伤 / 感电）
+      frostbiteTimer: 0,
+      frostbiteTickTimer: 0,
+      frostbiteDamage: 0,
+      frostTrailTimer: 0,
+      burnTimer: 0,
+      burnTickTimer: 0,
+      burnDamage: 0,
+      burnFlameTimer: 0,
+      shockTimer: 0,
+      shockTickTimer: 0,
+      shockDamage: 0,
+      shockArcPhase: 0,
       aiState: AI_STATE.CHASE,
       aiTimer: 0,
       chargeCooldown: 0,
@@ -151,6 +201,19 @@
     e.swordHitTimer = 0;
     e.slowTimer = 0;
     e.slowFactor = 1;
+    e.slowIsMax = false;
+    e.frostbiteTimer = 0;
+    e.frostbiteTickTimer = 0;
+    e.frostbiteDamage = 0;
+    e.frostTrailTimer = 0;
+    e.burnTimer = 0;
+    e.burnTickTimer = 0;
+    e.burnDamage = 0;
+    e.burnFlameTimer = 0;
+    e.shockTimer = 0;
+    e.shockTickTimer = 0;
+    e.shockDamage = 0;
+    e.shockArcPhase = Math.random() * TWO_PI;
     e.aiState = AI_STATE.CHASE;
     e.aiTimer = 0;
     e.chargeCooldown = 0;
@@ -177,7 +240,9 @@
       explosionRadius: 72,
       life: 0,
       maxLife: 1.4,
-      trailTimer: 0
+      trailTimer: 0,
+      level: 1,
+      isMax: false
     };
   }
 
@@ -189,6 +254,8 @@
     p.vy = 0;
     p.life = 0;
     p.trailTimer = 0;
+    p.level = 1;
+    p.isMax = false;
   }
 
   function createGroundEffect() {
@@ -201,13 +268,78 @@
       maxRadius: 100,
       timer: 0,
       duration: 0.5,
-      shardsSpawned: false
+      shardsSpawned: false,
+      isMax: false
     };
   }
 
   function resetGroundEffect(g) {
     g.timer = 0;
     g.shardsSpawned = false;
+    g.isMax = false;
+  }
+
+  function createMeteor() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      delay: 0,
+      timer: 0,
+      duration: 0.34,
+      startX: 0,
+      startY: 0,
+      targetX: 0,
+      targetY: 0,
+      x: 0,
+      y: 0,
+      size: 86,
+      damage: 64,
+      explosionRadius: 96,
+      zoneDuration: 3.0,
+      burnDuration: 3.0,
+      burnDamage: 11,
+      level: 3,
+      trailTimer: 0
+    };
+  }
+
+  function resetMeteor(m) {
+    m.delay = 0;
+    m.timer = 0;
+    m.duration = 0.34;
+    m.trailTimer = 0;
+    m.level = 3;
+  }
+
+  function createThunderStrike() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      delay: 0,
+      timer: 0,
+      duration: 0.34,
+      impacted: false,
+      x: 0,
+      y: 0,
+      damage: 46,
+      chainCount: 5,
+      jumpRange: 160,
+      zoneRadius: 88,
+      zoneDuration: 3.0,
+      shockDuration: 3.0,
+      shockDamage: 12,
+      level: 3,
+      seed: 0
+    };
+  }
+
+  function resetThunderStrike(ts) {
+    ts.delay = 0;
+    ts.timer = 0;
+    ts.duration = 0.34;
+    ts.impacted = false;
+    ts.level = 3;
+    ts.seed = Math.random() * 1000;
   }
 
   function createLightningBolt() {
@@ -217,15 +349,23 @@
       nodesX: new Float32Array(MAX_LIGHTNING_NODES),
       nodesY: new Float32Array(MAX_LIGHTNING_NODES),
       nodeCount: 0,
+      forkStartX: new Float32Array(MAX_LIGHTNING_FORKS),
+      forkStartY: new Float32Array(MAX_LIGHTNING_FORKS),
+      forkEndX: new Float32Array(MAX_LIGHTNING_FORKS),
+      forkEndY: new Float32Array(MAX_LIGHTNING_FORKS),
+      forkCount: 0,
       timer: 0,
       duration: 0.24,
-      seed: 0
+      seed: 0,
+      isMax: false
     };
   }
 
   function resetLightningBolt(b) {
     b.nodeCount = 0;
+    b.forkCount = 0;
     b.timer = 0;
+    b.isMax = false;
   }
 
   function createParticle() {
@@ -240,7 +380,7 @@
       life: 0,
       maxLife: 0.25,
       color: '#FFFFFF',
-      shape: 'circle', // 'circle' | 'diamond'
+      shape: 'circle', // 'circle' | 'diamond' | 'star'
       rot: 0,
       spin: 0
     };
@@ -309,6 +449,32 @@
     ptn.magnetState = GEM_STATE.IDLE;
     ptn.magnetTimer = 0;
     ptn.pullSpeed = 0;
+  }
+
+  function createChest() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      spawnOrder: 0,
+      bobPhase: 0,
+      magnetState: GEM_STATE.IDLE,
+      magnetTimer: 0,
+      pullSpeed: 0
+    };
+  }
+
+  function resetChest(ch) {
+    ch.vx = 0;
+    ch.vy = 0;
+    ch.spawnOrder = nextChestOrder++;
+    ch.bobPhase = Math.random() * TWO_PI;
+    ch.magnetState = GEM_STATE.IDLE;
+    ch.magnetTimer = 0;
+    ch.pullSpeed = 0;
   }
 
   function createFloatingText() {
@@ -454,7 +620,101 @@
     }
   }
 
-  function spawnGroundEffect(kind, x, y, maxRadius, duration) {
+  function spawnFootstepDust(footX, footY, dirX, dirY) {
+    if (!particlePool) {
+      return;
+    }
+    var sa = Game.CONFIG.PLAYER.SPRITE_ANIM;
+    var maxCap = Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var minC = sa.DUST_COUNT_MIN;
+    var maxC = sa.DUST_COUNT_MAX;
+    var count = minC + Math.floor(Math.random() * (maxC - minC + 1));
+    var backX = -(dirX || 0);
+    var backY = -(dirY || 0);
+
+    for (var i = 0; i < count; i++) {
+      if (particlePool.activeCount >= maxCap) {
+        return;
+      }
+      var pt = particlePool.acquire();
+      var spread = (Math.random() - 0.5) * 1.1;
+      var cosS = Math.cos(spread);
+      var sinS = Math.sin(spread);
+      var vxDir = backX * cosS - backY * sinS;
+      var vyDir = backX * sinS + backY * cosS;
+      var spd = sa.DUST_SPEED_MIN + Math.random() * (sa.DUST_SPEED_MAX - sa.DUST_SPEED_MIN);
+      pt.x = footX + backX * 8 + (Math.random() - 0.5) * 8;
+      pt.y = footY - 1 + (Math.random() - 0.5) * 4;
+      pt.vx = vxDir * spd;
+      pt.vy = vyDir * spd - 14;
+      pt.radius = sa.DUST_RADIUS_MIN + Math.random() * (sa.DUST_RADIUS_MAX - sa.DUST_RADIUS_MIN);
+      pt.life = 0;
+      pt.maxLife = sa.DUST_LIFE_MIN + Math.random() * (sa.DUST_LIFE_MAX - sa.DUST_LIFE_MIN);
+      pt.color = sa.DUST_COLOR;
+      pt.shape = 'dust';
+      pt.rot = 0;
+      pt.spin = 0;
+    }
+  }
+
+  function spawnEmberBurst(x, y, count, color, speedMin, speedMax, radiusMin, radiusMax) {
+    if (!particlePool) {
+      return;
+    }
+    var maxCap = Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var sMin = speedMin !== undefined ? speedMin : 120;
+    var sMax = speedMax !== undefined ? speedMax : 340;
+    var rMin = radiusMin !== undefined ? radiusMin : 2.6;
+    var rMax = radiusMax !== undefined ? radiusMax : 4.8;
+
+    for (var i = 0; i < count; i++) {
+      if (particlePool.activeCount >= maxCap) {
+        return;
+      }
+      var pt = particlePool.acquire();
+      var ang = Math.random() * TWO_PI;
+      var spd = sMin + Math.random() * (sMax - sMin);
+      pt.x = x + (Math.random() - 0.5) * 8;
+      pt.y = y + (Math.random() - 0.5) * 8;
+      pt.vx = Math.cos(ang) * spd;
+      pt.vy = Math.sin(ang) * spd;
+      pt.radius = rMin + Math.random() * (rMax - rMin);
+      pt.life = 0;
+      pt.maxLife = 0.28 + Math.random() * 0.24;
+      pt.color = color || '#FFD65C';
+      pt.shape = 'ember';
+      pt.rot = ang;
+      pt.spin = 0;
+    }
+  }
+
+  function spawnStarSparkBurst(x, y, count, color) {
+    if (!particlePool) {
+      return;
+    }
+    var maxCap = Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    for (var i = 0; i < count; i++) {
+      if (particlePool.activeCount >= maxCap) {
+        return;
+      }
+      var pt = particlePool.acquire();
+      var ang = Math.random() * TWO_PI;
+      var spd = 30 + Math.random() * 75;
+      pt.x = x + (Math.random() - 0.5) * 8;
+      pt.y = y + (Math.random() - 0.5) * 8;
+      pt.vx = Math.cos(ang) * spd;
+      pt.vy = Math.sin(ang) * spd;
+      pt.radius = 12 + Math.random() * 7;
+      pt.life = 0;
+      pt.maxLife = 0.19 + Math.random() * 0.08;
+      pt.color = color || '#FFE066';
+      pt.shape = 'slashStar';
+      pt.rot = (Math.random() - 0.5) * 0.85;
+      pt.spin = (Math.random() < 0.5 ? -1 : 1) * 1.6;
+    }
+  }
+
+  function spawnGroundEffect(kind, x, y, maxRadius, duration, isMax) {
     if (groundEffectPool.activeCount >= Game.CONFIG.POOL.GROUND_EFFECT_INITIAL_CAPACITY) {
       return null;
     }
@@ -465,6 +725,7 @@
     g.maxRadius = maxRadius;
     g.duration = duration;
     g.timer = 0;
+    g.isMax = !!isMax;
     return g;
   }
 
@@ -558,14 +819,14 @@
     return gem;
   }
 
-  function spawnFrostShards(x, y, ringRadius) {
+  function spawnFrostShards(x, y, ringRadius, isMax) {
     if (!particlePool) {
       return;
     }
     var frostCfg = Game.CONFIG.WEAPONS.frostNova;
     var maxCap = Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
-    var minC = frostCfg.shardCountMin;
-    var maxC = frostCfg.shardCountMax;
+    var minC = isMax ? frostCfg.maxShardCountMin : frostCfg.shardCountMin;
+    var maxC = isMax ? frostCfg.maxShardCountMax : frostCfg.shardCountMax;
     var count = minC + Math.floor(Math.random() * (maxC - minC + 1));
 
     for (var i = 0; i < count; i++) {
@@ -573,23 +834,23 @@
         return;
       }
       var pt = particlePool.acquire();
-      var ang = (TWO_PI * i) / count + (Math.random() - 0.5) * 0.22;
+      var ang = (TWO_PI * i) / count + (Math.random() - 0.5) * 0.16;
       var cosA = Math.cos(ang);
       var sinA = Math.sin(ang);
-      var spawnR = ringRadius * (0.82 + Math.random() * 0.20);
-      var spd = 75 + Math.random() * 115;
+      var spawnR = ringRadius * (0.86 + Math.random() * 0.16);
+      var spd = (isMax ? 145 : 85) + Math.random() * (isMax ? 165 : 115);
 
       pt.x = x + cosA * spawnR;
       pt.y = y + sinA * spawnR;
       pt.vx = cosA * spd;
       pt.vy = sinA * spd;
-      pt.radius = 4.2 + Math.random() * 2.8;
+      pt.radius = (isMax ? 6.8 : 4.4) + Math.random() * (isMax ? 3.8 : 2.6);
       pt.life = 0;
-      pt.maxLife = 0.28 + Math.random() * 0.16;
+      pt.maxLife = (isMax ? 0.36 : 0.28) + Math.random() * 0.16;
       pt.color = (i & 1) === 0 ? frostCfg.shardColor : frostCfg.shardHighlightColor;
-      pt.shape = 'diamond';
+      pt.shape = isMax ? 'icicle' : 'diamond';
       pt.rot = ang;
-      pt.spin = (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 5);
+      pt.spin = isMax ? 0 : (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 4);
     }
   }
 
@@ -615,6 +876,7 @@
 
     var cfg = Game.CONFIG;
     var evoCfg = cfg.EVOLUTION;
+    var sa = cfg.PLAYER.SPRITE_ANIM;
     var stageSpec = cfg.EVOLUTION_STAGES[targetIdx];
     var player = state.player;
 
@@ -626,6 +888,9 @@
 
     // 锁死受击盒：绝不随贴图变大而修改 player.radius
     player.radius = cfg.PLAYER.RADIUS;
+    // 进化瞬间触发 0.25s 弹性缩放回弹
+    player.actionPopDuration = sa.ACTION_POP_DURATION;
+    player.actionPopTimer = sa.ACTION_POP_DURATION;
 
     // 进化演出：金色爆发冲击波 + 轻微震屏 + 金色光粒 + 轻微击退周边贴脸小怪
     spawnGroundEffect('evolutionWave', player.x, player.y, evoCfg.WAVE_RADIUS, evoCfg.WAVE_DURATION);
@@ -845,7 +1110,109 @@
     }
   }
 
-  // ---- 关底 Boss 登场、二阶段召唤与死亡结算辅助 ----
+  // ---- 奇遇宝箱生成与自动吸取拾取（不消耗经验条，触发免费三选一） ----
+
+  function spawnChest(x, y) {
+    if (!chestPool) {
+      return null;
+    }
+    var cCfg = Game.CONFIG.CHEST;
+    if (chestPool.activeCount >= cCfg.MAX_ACTIVE_CHESTS) {
+      return null;
+    }
+    var ch = chestPool.acquire();
+    ch.x = x;
+    ch.y = y;
+    spawnSparkBurst(x, y, 12, cCfg.SPARK_COLOR, 75, 185);
+    return ch;
+  }
+
+  function applyChestPickup(state) {
+    var cCfg = Game.CONFIG.CHEST;
+    var player = state.player;
+    spawnGroundEffect('chestWave', player.x, player.y, cCfg.WAVE_RADIUS, cCfg.WAVE_DURATION, true);
+    spawnSparkBurst(player.x, player.y, cCfg.SPARK_COUNT, cCfg.SPARK_COLOR, 110, 290);
+    if (Game.Audio && Game.Audio.playChestPickup) {
+      Game.Audio.playChestPickup();
+    }
+    if (state.chest) {
+      state.chest.pendingOpens += 1;
+    }
+  }
+
+  function updateChests(dt, state) {
+    if (!chestPool || chestPool.activeCount === 0) {
+      return;
+    }
+    var cCfg = Game.CONFIG.CHEST;
+    var player = state.player;
+    var pickupR = Math.max(player.pickupRadius, cCfg.MAGNET_RADIUS);
+    var pickupRSq = pickupR * pickupR;
+    var collectRSq = cCfg.COLLECT_RADIUS * cCfg.COLLECT_RADIUS;
+    var bobFreq = cCfg.BOB_FREQ;
+    var recoilDur = cCfg.RECOIL_DURATION;
+    var pullAcc = cCfg.PULL_ACCELERATION;
+    var pullMax = cCfg.PULL_MAX_SPEED;
+
+    var items = chestPool.items;
+    for (var i = chestPool.activeCount - 1; i >= 0; i--) {
+      var ch = items[i];
+      ch.bobPhase += dt * bobFreq;
+
+      var dx = player.x - ch.x;
+      var dy = player.y - ch.y;
+      var distSq = dx * dx + dy * dy;
+
+      if (ch.magnetState === GEM_STATE.IDLE) {
+        if (distSq <= pickupRSq) {
+          ch.magnetState = GEM_STATE.RECOIL;
+          ch.magnetTimer = recoilDur;
+          var dist = distSq > 0.0001 ? Math.sqrt(distSq) : 1;
+          ch.vx = (-dx / dist) * cCfg.RECOIL_SPEED;
+          ch.vy = (-dy / dist) * cCfg.RECOIL_SPEED;
+          ch.pullSpeed = cCfg.PULL_INITIAL_SPEED;
+        }
+      } else if (ch.magnetState === GEM_STATE.RECOIL) {
+        ch.magnetTimer -= dt;
+        var damp = recoilDur > 0 ? Math.max(0, ch.magnetTimer / recoilDur) : 0;
+        ch.x += ch.vx * damp * dt;
+        ch.y += ch.vy * damp * dt;
+
+        if (ch.magnetTimer <= 0) {
+          ch.magnetState = GEM_STATE.PULL;
+          ch.pullSpeed = cCfg.PULL_INITIAL_SPEED;
+        }
+      } else {
+        if (distSq <= collectRSq) {
+          chestPool.release(ch);
+          applyChestPickup(state);
+          continue;
+        }
+
+        ch.pullSpeed += pullAcc * dt;
+        if (ch.pullSpeed > pullMax) {
+          ch.pullSpeed = pullMax;
+        }
+
+        var d = Math.sqrt(distSq);
+        var stepDist = ch.pullSpeed * dt;
+        if (stepDist >= d) {
+          chestPool.release(ch);
+          applyChestPickup(state);
+          continue;
+        }
+
+        ch.x += (dx / d) * stepDist;
+        ch.y += (dy / d) * stepDist;
+      }
+    }
+  }
+
+  // ---- 关底 Boss 登场、二阶段召唤、Boss 决战与死亡结算辅助 ----
+
+  function formatBossText(template, bossName) {
+    return String(template || '').replace(/\{bossName\}/g, bossName || Game.CONFIG.BOSS.NAME);
+  }
 
   function setBossBanner(state, title, subtitle, tone) {
     var boss = state.boss;
@@ -899,7 +1266,7 @@
       }
       var typeKey = Math.random() < p2.CHARGER_RATIO ? 'charger' : 'swarm';
       var minion = enemyPool.acquire();
-      configureEnemyByType(minion, typeKey);
+      configureEnemyByType(minion, typeKey, state);
       var ang = (TWO_PI * i) / count + (Math.random() - 0.5) * 0.25;
       var dist = rMin + Math.random() * (rMax - rMin);
       minion.x = bossEntity.x + Math.cos(ang) * dist;
@@ -911,6 +1278,7 @@
     var bossCfg = Game.CONFIG.BOSS;
     var p2 = bossCfg.PHASE2;
     var shakeCfg = Game.CONFIG.CAMERA.SHAKE;
+    var bossName = state.boss.name || getStageConfig(state).bossName || bossCfg.NAME;
     state.boss.phase = 2;
     bossEntity.speed = bossCfg.SPEED_P2;
     if (bossEntity.chargeCooldown > bossCfg.CHARGE.COOLDOWN_P2 * 0.5) {
@@ -921,22 +1289,30 @@
     spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, p2.BURST_WAVE_RADIUS, p2.BURST_WAVE_DURATION);
     spawnSparkBurst(bossEntity.x, bossEntity.y, p2.BURST_SPARK_COUNT, p2.BURST_SPARK_COLOR, 140, 320);
     summonBossPhase2Minions(bossEntity, state);
-    setBossBanner(state, bossCfg.BANNER.PHASE2_TITLE, bossCfg.BANNER.PHASE2_SUBTITLE, 'phase2');
+    setBossBanner(
+      state,
+      formatBossText(bossCfg.BANNER.PHASE2_TITLE, bossName),
+      formatBossText(bossCfg.BANNER.PHASE2_SUBTITLE, bossName),
+      'phase2'
+    );
   }
 
   function spawnBoss(state) {
     var bossCfg = Game.CONFIG.BOSS;
     var spawnCfg = Game.CONFIG.SPAWN;
+    var stageCfg = getStageConfig(state);
+    var bossName = stageCfg.bossName || bossCfg.NAME;
 
     if (enemyPool.activeCount >= spawnCfg.HARD_CAP) {
       releaseFarthestNormalEnemy(state.player.x, state.player.y);
     }
 
     var bossEntity = enemyPool.acquire();
-    configureEnemyByType(bossEntity, 'boss');
+    configureEnemyByType(bossEntity, 'boss', state);
     bossEntity.x = state.player.x;
     bossEntity.y = state.player.y + bossCfg.SPAWN_OFFSET_Y;
 
+    state.boss.name = bossName;
     state.boss.active = true;
     state.boss.spawned = true;
     state.boss.defeated = false;
@@ -947,7 +1323,12 @@
 
     spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, bossCfg.PHASE2.BURST_WAVE_RADIUS, bossCfg.PHASE2.BURST_WAVE_DURATION);
     spawnSparkBurst(bossEntity.x, bossEntity.y, bossCfg.PHASE2.BURST_SPARK_COUNT, bossCfg.DEATH_SPARK_COLOR, 120, 280);
-    setBossBanner(state, bossCfg.BANNER.SPAWN_TITLE, bossCfg.BANNER.SPAWN_SUBTITLE, 'spawn');
+    setBossBanner(
+      state,
+      bossCfg.BANNER.SPAWN_TITLE,
+      formatBossText(bossCfg.BANNER.SPAWN_SUBTITLE, bossName),
+      'spawn'
+    );
     return bossEntity;
   }
 
@@ -968,6 +1349,7 @@
     var showText = hitStyle !== 'silent_text';
 
     if (hitStyle === 'ultimate') {
+      finalDamage = Math.round(damage);
       textKind = 'ultimate';
     } else if (hitStyle !== 'silent_text' && Math.random() < dtCfg.CRIT_CHANCE) {
       finalDamage = Math.round(damage * dtCfg.CRIT_MULTIPLIER);
@@ -1017,8 +1399,12 @@
         var bossCfg = cfg.BOSS;
         var shakeCfg = cfg.CAMERA.SHAKE;
         triggerScreenShake(state, shakeCfg.BOSS_DEATH_INTENSITY, shakeCfg.BOSS_DEATH_DURATION);
-        spawnGroundEffect('bossAuraBurst', deathX, deathY, bossCfg.PHASE2.BURST_WAVE_RADIUS * 1.25, bossCfg.PHASE2.BURST_WAVE_DURATION);
-        spawnSparkBurst(deathX, deathY, bossCfg.DEATH_SPARK_COUNT, bossCfg.DEATH_SPARK_COLOR, 140, 360);
+        spawnGroundEffect('bossAuraBurst', deathX, deathY, bossCfg.PHASE2.BURST_WAVE_RADIUS * 1.45, bossCfg.VICTORY_DELAY);
+        spawnGroundEffect('evolutionWave', deathX, deathY, bossCfg.PHASE2.BURST_WAVE_RADIUS * 1.15, bossCfg.VICTORY_DELAY * 0.92);
+        var halfSparks = Math.floor(bossCfg.DEATH_SPARK_COUNT * 0.5);
+        spawnSparkBurst(deathX, deathY, halfSparks, bossCfg.DEATH_SPARK_COLOR, 150, 420);
+        spawnSparkBurst(deathX, deathY, bossCfg.DEATH_SPARK_COUNT - halfSparks, bossCfg.DEATH_GOLD_SPARK_COLOR, 120, 380);
+        spawnStarSparkBurst(deathX, deathY, 8, bossCfg.DEATH_GOLD_SPARK_COLOR);
         if (Game.Audio) {
           Game.Audio.playUltimate();
         }
@@ -1027,6 +1413,11 @@
           state.boss.defeated = true;
           state.boss.entity = null;
           state.boss.hp = 0;
+          state.boss.victoryDelayTimer = bossCfg.VICTORY_DELAY;
+        }
+        // 击杀演出期间主角无敌，避免演出中意外暴毙
+        if (state.player) {
+          state.player.invulnTimer = Math.max(state.player.invulnTimer, bossCfg.VICTORY_DELAY + 0.5);
         }
       } else {
         // 普通怪死亡爆散 4~6 颗简洁粒子
@@ -1042,6 +1433,19 @@
       enemyPool.release(enemy);
       spawnExpGem(deathX, deathY, dropExp);
 
+      // 奇遇宝箱就绪后，击杀下一只怪物必在原地掉落发光金宝箱
+      if (
+        !isBoss &&
+        state.chest &&
+        state.chest.ready &&
+        chestPool &&
+        chestPool.activeCount < cfg.CHEST.MAX_ACTIVE_CHESTS
+      ) {
+        spawnChest(deathX, deathY);
+        state.chest.ready = false;
+        state.chest.timer = 0;
+      }
+
       // 低概率掉落回血药
       if (!isBoss && Math.random() < cfg.POTION.DROP_CHANCE) {
         spawnPotion(deathX, deathY);
@@ -1053,7 +1457,7 @@
     return false;
   }
 
-  // ---- 3 分钟时间轴视野外刷怪器 ----
+  // ---- 3 分钟时间轴视野外刷怪器（含关卡密度缩放与 BOSS 决战降频） ----
 
   function sampleSpawnWave(elapsedTime, out) {
     var spawnCfg = Game.CONFIG.SPAWN;
@@ -1123,17 +1527,19 @@
     return out;
   }
 
-  function configureEnemyByType(enemy, typeKey) {
+  function configureEnemyByType(enemy, typeKey, state) {
     var types = Game.CONFIG.ENEMIES.TYPES;
     var spec = types[typeKey] || types.swarm;
     var chargerCfg = Game.CONFIG.ENEMIES.CHARGER;
     var bossCfg = Game.CONFIG.BOSS;
+    var stageCfg = getStageConfig(state);
 
     enemy.type = spec.key;
     enemy.radius = spec.radius;
     enemy.speed = spec.speed;
-    enemy.hp = spec.maxHp;
-    enemy.maxHp = spec.maxHp;
+    var scaledHp = Math.round(spec.maxHp * (stageCfg ? stageCfg.enemyHpMult : 1));
+    enemy.hp = scaledHp;
+    enemy.maxHp = scaledHp;
     enemy.contactDamage = spec.contactDamage;
     enemy.expValue = spec.expValue;
     enemy.knockbackResist = spec.knockbackResist;
@@ -1144,10 +1550,11 @@
         chargerCfg.INITIAL_COOLDOWN_MIN +
         Math.random() * (chargerCfg.INITIAL_COOLDOWN_MAX - chargerCfg.INITIAL_COOLDOWN_MIN);
     } else if (spec.key === 'boss') {
+      var scaledBossHp = Math.round(bossCfg.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1));
       enemy.radius = bossCfg.RADIUS;
       enemy.speed = bossCfg.SPEED_P1;
-      enemy.hp = bossCfg.MAX_HP;
-      enemy.maxHp = bossCfg.MAX_HP;
+      enemy.hp = scaledBossHp;
+      enemy.maxHp = scaledBossHp;
       enemy.contactDamage = bossCfg.CONTACT_DAMAGE;
       enemy.expValue = bossCfg.EXP_VALUE;
       enemy.knockbackResist = bossCfg.KNOCKBACK_RESIST;
@@ -1157,13 +1564,13 @@
     }
   }
 
-  function spawnEnemy(typeKey, camX, camY, marginMin, marginMax) {
+  function spawnEnemy(typeKey, camX, camY, marginMin, marginMax, state) {
     if (enemyPool.activeCount >= Game.CONFIG.SPAWN.HARD_CAP) {
       return null;
     }
 
     var enemy = enemyPool.acquire();
-    configureEnemyByType(enemy, typeKey);
+    configureEnemyByType(enemy, typeKey, state);
     pickOffscreenPoint(camX, camY, marginMin, marginMax, spawnPos);
     enemy.x = spawnPos.x;
     enemy.y = spawnPos.y;
@@ -1173,16 +1580,45 @@
   function updateSpawner(dt, state) {
     var spawnCfg = Game.CONFIG.SPAWN;
     var bossCfg = Game.CONFIG.BOSS;
+    var stageCfg = getStageConfig(state);
 
-    // 倒计时剩余 30 秒时触发关底 Boss「暗影猫王」登场
+    // Boss 已击杀进入 0.6s 庆祝演出时停止继续刷怪
+    if (state.boss && state.boss.defeated) {
+      spawnAccumulator = 0;
+      return;
+    }
+
+    // 倒计时剩余 30 秒时触发关底 Boss 登场
     var remainingTime = spawnCfg.MATCH_DURATION - state.elapsedTime;
     if (state.boss && !state.boss.spawned && remainingTime <= bossCfg.TRIGGER_REMAINING_SECONDS) {
       spawnBoss(state);
     }
 
+    // 倒计时归零且 Boss 仍存活：禁止强制判胜，转入「BOSS 决战」并大幅降低小怪刷新频率
+    if (state.boss && remainingTime <= 0 && state.boss.active && !state.boss.duelMode) {
+      state.boss.duelMode = true;
+      var bossName = state.boss.name || stageCfg.bossName || bossCfg.NAME;
+      setBossBanner(
+        state,
+        bossCfg.BANNER.DUEL_TITLE,
+        formatBossText(bossCfg.BANNER.DUEL_SUBTITLE, bossName),
+        'phase2'
+      );
+    }
+
     sampleSpawnWave(state.elapsedTime, waveSample);
 
-    var target = waveSample.targetCount;
+    var densityMult = stageCfg ? stageCfg.spawnDensityMult : 1;
+    var target = Math.round(waveSample.targetCount * densityMult);
+    var baseRate = waveSample.spawnRate * densityMult;
+
+    if (state.boss && state.boss.duelMode) {
+      if (target > bossCfg.DUEL_TARGET_COUNT_CAP) {
+        target = bossCfg.DUEL_TARGET_COUNT_CAP;
+      }
+      baseRate *= bossCfg.DUEL_SPAWN_RATE_MULT;
+    }
+
     if (target > spawnCfg.HARD_CAP) {
       target = spawnCfg.HARD_CAP;
     }
@@ -1195,7 +1631,7 @@
     }
 
     var deficitRatio = (target - active) / (target > 0 ? target : 1);
-    var rate = waveSample.spawnRate * (1 + deficitRatio * (spawnCfg.CATCHUP_MULTIPLIER - 1));
+    var rate = baseRate * (1 + deficitRatio * (spawnCfg.CATCHUP_MULTIPLIER - 1));
     spawnAccumulator += rate * dt;
 
     var spawnedThisFrame = 0;
@@ -1210,7 +1646,7 @@
       enemyPool.activeCount < spawnCfg.HARD_CAP
     ) {
       var typeKey = pickEnemyType(waveSample);
-      spawnEnemy(typeKey, camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX);
+      spawnEnemy(typeKey, camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
       spawnAccumulator -= 1;
       spawnedThisFrame += 1;
     }
@@ -1256,25 +1692,34 @@
     var lvSpec = swordCfg.levels[lv - 1];
     var player = state.player;
     var atkSpd = player.attackSpeedMult;
+    var atkMult = player.atkMult || 1;
     var ws = state.weaponState;
+    var isMax = lv >= wCfg.MAX_LEVEL;
 
     ws.orbitAngle = (ws.orbitAngle + lvSpec.angularSpeed * atkSpd * dt) % TWO_PI;
 
     var count = lvSpec.count > MAX_ORBIT_SWORDS ? MAX_ORBIT_SWORDS : lvSpec.count;
     activeOrbitSwordCount = count;
 
+    // 紧身竖状轨道半径：基础 52px + 等级微调 + 主角进化阶段小幅自适应外扩（0 / +6 / +14 / +22）
+    var stageIdx = state.evolution ? state.evolution.stageIndex : 0;
+    var stageOffsets = swordCfg.stageRadiusOffsets;
+    var stageOffset = stageOffsets && stageIdx < stageOffsets.length ? stageOffsets[stageIdx] : 0;
+    var orbitRadius = swordCfg.orbitRadiusBase + (lvSpec.radiusOffset || 0) + stageOffset;
+
     // 剑身整体放大至 1.7 倍，且每升 1 级再递增 8%
     var swordScale = swordCfg.visualScaleBase * (1 + (lv - 1) * swordCfg.levelScaleStep);
     var visualHitR = swordCfg.bladeVisualRadius * swordScale;
     var hitR = visualHitR * hitboxScale;
     var kb = swordCfg.knockbackSpeed;
-    var sparkColor = swordCfg.sparkColor;
+    var sparkColor = isMax ? swordCfg.maxStarSparkColor : swordCfg.sparkColor;
     var hitInterval = lvSpec.hitInterval / atkSpd;
+    var scaledDamage = lvSpec.damage * atkMult;
 
     for (var s = 0; s < count; s++) {
       var angle = ws.orbitAngle + (TWO_PI * s) / count;
-      var sx = player.x + Math.cos(angle) * lvSpec.radius;
-      var sy = player.y + Math.sin(angle) * lvSpec.radius;
+      var sx = player.x + Math.cos(angle) * orbitRadius;
+      var sy = player.y + Math.sin(angle) * orbitRadius;
 
       var slot = orbitSwords[s];
       slot.active = true;
@@ -1282,8 +1727,9 @@
       slot.y = sy;
       slot.angle = angle;
       slot.length = lvSpec.bladeLength * swordScale;
-      slot.orbitRadius = lvSpec.radius;
+      slot.orbitRadius = orbitRadius;
       slot.scale = swordScale;
+      slot.isMax = isMax;
 
       var hits = enemyGrid.queryRadius(sx, sy, hitR, weaponQueryBuf);
       var hLen = hits.length;
@@ -1300,8 +1746,227 @@
         var outX = dist > 0.001 ? dx / dist : Math.cos(angle);
         var outY = dist > 0.001 ? dy / dist : Math.sin(angle);
 
-        damageEnemy(e, lvSpec.damage, outX, outY, kb, sparkColor, state);
+        if (isMax) {
+          spawnStarSparkBurst(e.x, e.y, swordCfg.maxStarSparkCount, swordCfg.maxStarSparkColor);
+        }
+        damageEnemy(e, scaledDamage, outX, outY, kb, sparkColor, state);
       }
+    }
+  }
+
+  // ---- v1.4 持续异常状态应用（冻伤 / 灼伤 / 感电）与目标簇零 GC 采样 ----
+
+  function applyFrostbite(enemy, duration, dotDamage, slowFactor, isMax) {
+    if (!enemy || !enemy.active) {
+      return;
+    }
+    var frostCfg = Game.CONFIG.WEAPONS.frostNova;
+    var sf = slowFactor !== undefined ? slowFactor : frostCfg.frostSlowFactor;
+    if (duration > enemy.slowTimer) {
+      enemy.slowTimer = duration;
+    }
+    if (sf < enemy.slowFactor) {
+      enemy.slowFactor = sf;
+    }
+    if (isMax) {
+      enemy.slowIsMax = true;
+    }
+    if (dotDamage > 0 && duration > 0) {
+      if (enemy.frostbiteTimer <= 0) {
+        enemy.frostbiteTickTimer = frostCfg.frostDotInterval;
+        enemy.frostTrailTimer = Math.random() * frostCfg.frostTrailInterval;
+      }
+      if (duration > enemy.frostbiteTimer) {
+        enemy.frostbiteTimer = duration;
+      }
+      if (dotDamage > enemy.frostbiteDamage) {
+        enemy.frostbiteDamage = dotDamage;
+      }
+    }
+  }
+
+  function applyBurn(enemy, duration, dotDamage) {
+    if (!enemy || !enemy.active || duration <= 0 || dotDamage <= 0) {
+      return;
+    }
+    var fireCfg = Game.CONFIG.WEAPONS.fireball;
+    if (enemy.burnTimer <= 0) {
+      enemy.burnTickTimer = fireCfg.burnDotInterval * 0.5;
+      enemy.burnFlameTimer = Math.random() * fireCfg.burnFlameInterval;
+    }
+    if (duration > enemy.burnTimer) {
+      enemy.burnTimer = duration;
+    }
+    if (dotDamage > enemy.burnDamage) {
+      enemy.burnDamage = dotDamage;
+    }
+  }
+
+  function applyShock(enemy, duration, dotDamage) {
+    if (!enemy || !enemy.active || duration <= 0 || dotDamage <= 0) {
+      return;
+    }
+    var lightCfg = Game.CONFIG.WEAPONS.chainLightning;
+    if (enemy.shockTimer <= 0) {
+      enemy.shockTickTimer = lightCfg.shockDotInterval * 0.5;
+    }
+    if (duration > enemy.shockTimer) {
+      enemy.shockTimer = duration;
+    }
+    if (dotDamage > enemy.shockDamage) {
+      enemy.shockDamage = dotDamage;
+    }
+  }
+
+  function pickClusterTargets(originX, originY, searchRange, count) {
+    var candidates = enemyGrid.queryRadius(originX, originY, searchRange, weaponQueryBuf);
+    var len = candidates.length;
+    if (len === 0) {
+      return 0;
+    }
+    var maxOut = count > clusterTargetX.length ? clusterTargetX.length : count;
+    var picked = 0;
+
+    // 优先锁定屏幕内靠中心/血厚目标，多发陨石/天雷分散落点覆盖敌群
+    var minDistBetweenSq = 68 * 68;
+    for (var pass = 0; pass < 2 && picked < maxOut; pass++) {
+      var step = len > maxOut ? Math.max(1, Math.floor(len / maxOut)) : 1;
+      var startOff = Math.floor(Math.random() * len);
+      for (var idx = 0; idx < len && picked < maxOut; idx++) {
+        var e = candidates[(startOff + idx * step) % len];
+        if (!e || !e.active) {
+          continue;
+        }
+        var tooClose = false;
+        if (pass === 0) {
+          for (var p = 0; p < picked; p++) {
+            var ddx = e.x - clusterTargetX[p];
+            var ddy = e.y - clusterTargetY[p];
+            if (ddx * ddx + ddy * ddy < minDistBetweenSq) {
+              tooClose = true;
+              break;
+            }
+          }
+        }
+        if (tooClose) {
+          continue;
+        }
+        clusterTargetX[picked] = e.x + (pass > 0 ? (Math.random() - 0.5) * 44 : 0);
+        clusterTargetY[picked] = e.y + (pass > 0 ? (Math.random() - 0.5) * 44 : 0);
+        picked += 1;
+      }
+    }
+
+    // 敌人数量少于陨石/天雷道数时，在首目标周围微随机偏移补满轰炸感
+    while (picked < maxOut && picked > 0) {
+      var ang = Math.random() * TWO_PI;
+      var rad = 36 + Math.random() * 68;
+      clusterTargetX[picked] = clusterTargetX[0] + Math.cos(ang) * rad;
+      clusterTargetY[picked] = clusterTargetY[0] + Math.sin(ang) * rad;
+      picked += 1;
+    }
+    return picked;
+  }
+
+  function fireChainArcsFromTarget(first, startX, startY, lvSpec, lv, state, applyShockStatus) {
+    var wCfg = Game.CONFIG.WEAPONS;
+    var lightCfg = wCfg.chainLightning;
+    var hitboxScale = wCfg.HITBOX_SCALE;
+    var player = state.player;
+    var atkMult = player.atkMult || 1;
+    var isHighTier = lv >= 3;
+    var isMax = lv >= wCfg.MAX_LEVEL;
+
+    lightningVisitStamp += 1;
+    if (lightningVisitStamp >= 0x3fffffff) {
+      lightningVisitStamp = 1;
+    }
+    var visitStamp = lightningVisitStamp;
+
+    var bolt = null;
+    if (lightningPool.activeCount < Game.CONFIG.POOL.LIGHTNING_INITIAL_CAPACITY) {
+      bolt = lightningPool.acquire();
+      bolt.isMax = isHighTier;
+      bolt.duration = isHighTier ? lightCfg.maxBoltDuration : lightCfg.boltDuration;
+      bolt.timer = 0;
+      bolt.seed = Math.random() * 1000;
+      bolt.nodesX[0] = startX;
+      bolt.nodesY[0] = startY;
+      bolt.nodeCount = 1;
+      bolt.forkCount = 0;
+    }
+
+    var cur = first;
+    var maxChains = lvSpec.chainCount;
+    var jumpRange = lvSpec.jumpRange * hitboxScale;
+    var kb = lightCfg.knockbackSpeed;
+    var sparkColor = isHighTier ? lightCfg.maxSparkColor : lightCfg.sparkColor;
+    var scaledDamage = lvSpec.damage * atkMult * (applyShockStatus ? 0.68 : 1);
+    var shockDot = (lvSpec.shockDamage || 0) * atkMult;
+
+    for (var hop = 0; hop < maxChains && cur; hop++) {
+      cur._lightningStamp = visitStamp;
+      var curX = cur.x;
+      var curY = cur.y;
+
+      if (bolt && bolt.nodeCount < MAX_LIGHTNING_NODES) {
+        var prevX = bolt.nodesX[bolt.nodeCount - 1];
+        var prevY = bolt.nodesY[bolt.nodeCount - 1];
+        bolt.nodesX[bolt.nodeCount] = curX;
+        bolt.nodesY[bolt.nodeCount] = curY;
+        bolt.nodeCount += 1;
+
+        if (isHighTier) {
+          var fCount = isMax ? (lightCfg.maxForkCountPerHop || 2) : 1;
+          var fMin = lightCfg.maxForkLengthMin;
+          var fMax = lightCfg.maxForkLengthMax;
+          var segDx = curX - prevX;
+          var segDy = curY - prevY;
+          var segAng = Math.atan2(segDy, segDx);
+          for (var fk = 0; fk < fCount && bolt.forkCount < MAX_LIGHTNING_FORKS; fk++) {
+            var frac = 0.28 + 0.44 * ((fk + Math.random() * 0.6) / fCount);
+            var side = (fk & 1) === 0 ? 1 : -1;
+            var branchAng = segAng + side * (0.55 + Math.random() * 0.72);
+            var fLen = fMin + Math.random() * (fMax - fMin);
+            var fi = bolt.forkCount;
+            var sxF = prevX + segDx * frac;
+            var syF = prevY + segDy * frac;
+            bolt.forkStartX[fi] = sxF;
+            bolt.forkStartY[fi] = syF;
+            bolt.forkEndX[fi] = sxF + Math.cos(branchAng) * fLen;
+            bolt.forkEndY[fi] = syF + Math.sin(branchAng) * fLen;
+            bolt.forkCount += 1;
+          }
+
+          if (isMax && Math.random() < lightCfg.maxSigilChance) {
+            spawnGroundEffect(
+              'lightningSigil',
+              curX,
+              curY,
+              lightCfg.maxSigilRadius,
+              lightCfg.maxSigilDuration,
+              true
+            );
+          }
+        }
+      }
+
+      var nextTarget = null;
+      if (hop + 1 < maxChains) {
+        nextTarget = findNearestEnemy(curX, curY, jumpRange, visitStamp, aoeQueryBuf);
+      }
+
+      var dx = curX - player.x;
+      var dy = curY - player.y;
+      var dist = Math.hypot(dx, dy);
+      var outX = dist > 0.001 ? dx / dist : 1;
+      var outY = dist > 0.001 ? dy / dist : 0;
+
+      if (applyShockStatus && lvSpec.shockDuration > 0) {
+        applyShock(cur, lvSpec.shockDuration, shockDot);
+      }
+      damageEnemy(cur, scaledDamage, outX, outY, kb, sparkColor, state);
+      cur = nextTarget;
     }
   }
 
@@ -1322,61 +1987,138 @@
     var hitboxScale = wCfg.HITBOX_SCALE;
     var lvSpec = lightCfg.levels[lv - 1];
     var player = state.player;
+    var atkMult = player.atkMult || 1;
 
-    var first = findNearestEnemy(player.x, player.y, lvSpec.searchRange * hitboxScale, 0, weaponQueryBuf);
-    if (!first) {
+    // Lv.1 ~ Lv.2：完全保留现有连锁电弧跳跃效果
+    if (lv < 3) {
+      var first = findNearestEnemy(player.x, player.y, lvSpec.searchRange * hitboxScale, 0, weaponQueryBuf);
+      if (!first) {
+        ws.lightningTimer = 0.12;
+        return;
+      }
+      ws.lightningTimer = lvSpec.cooldown / player.attackSpeedMult;
+      fireChainArcsFromTarget(
+        first,
+        first.x + (Math.random() - 0.5) * 26,
+        first.y - lightCfg.skyDropOffsetY,
+        lvSpec,
+        lv,
+        state,
+        false
+      );
+      return;
+    }
+
+    // Lv.3 ~ Lv.5（质变）：粗壮天雷从屏幕顶端垂直劈落（Lv.3: 1道 -> Lv.4: 3道 -> Lv.5: 5道），落坑 + 感电雷纹电网 + 连锁弹射
+    var strikeCount = lvSpec.strikeCount || 1;
+    var picked = pickClusterTargets(player.x, player.y, lvSpec.searchRange * hitboxScale, strikeCount);
+    if (picked <= 0) {
       ws.lightningTimer = 0.12;
       return;
     }
 
     ws.lightningTimer = lvSpec.cooldown / player.attackSpeedMult;
-    lightningVisitStamp += 1;
-    if (lightningVisitStamp >= 0x3fffffff) {
-      lightningVisitStamp = 1;
-    }
-    var visitStamp = lightningVisitStamp;
+    var maxCap = Game.CONFIG.POOL.THUNDER_STRIKE_INITIAL_CAPACITY;
+    var stagger = lightCfg.skyStrikeStagger || 0.11;
 
-    var bolt = null;
-    if (lightningPool.activeCount < Game.CONFIG.POOL.LIGHTNING_INITIAL_CAPACITY) {
-      bolt = lightningPool.acquire();
-      bolt.duration = lightCfg.boltDuration;
-      bolt.timer = 0;
-      bolt.seed = Math.random() * 1000;
-      bolt.nodesX[0] = first.x + (Math.random() - 0.5) * 26;
-      bolt.nodesY[0] = first.y - lightCfg.skyDropOffsetY;
-      bolt.nodeCount = 1;
-    }
-
-    var cur = first;
-    var maxChains = lvSpec.chainCount;
-    var jumpRange = lvSpec.jumpRange * hitboxScale;
-    var kb = lightCfg.knockbackSpeed;
-    var sparkColor = lightCfg.sparkColor;
-
-    for (var hop = 0; hop < maxChains && cur; hop++) {
-      cur._lightningStamp = visitStamp;
-      var curX = cur.x;
-      var curY = cur.y;
-
-      if (bolt && bolt.nodeCount < MAX_LIGHTNING_NODES) {
-        bolt.nodesX[bolt.nodeCount] = curX;
-        bolt.nodesY[bolt.nodeCount] = curY;
-        bolt.nodeCount += 1;
+    for (var s = 0; s < picked; s++) {
+      if (thunderStrikePool.activeCount >= maxCap) {
+        break;
       }
+      var ts = thunderStrikePool.acquire();
+      ts.delay = s * stagger;
+      ts.timer = 0;
+      ts.duration = lightCfg.skyStrikeDuration;
+      ts.impacted = false;
+      ts.x = clusterTargetX[s];
+      ts.y = clusterTargetY[s];
+      ts.damage = lvSpec.damage * atkMult;
+      ts.chainCount = lvSpec.chainCount;
+      ts.jumpRange = lvSpec.jumpRange;
+      ts.zoneRadius = lvSpec.zoneRadius;
+      ts.zoneDuration = lvSpec.zoneDuration;
+      ts.shockDuration = lvSpec.shockDuration;
+      ts.shockDamage = lvSpec.shockDamage * atkMult;
+      ts.level = lv;
+    }
+  }
 
-      var nextTarget = null;
-      if (hop + 1 < maxChains) {
-        nextTarget = findNearestEnemy(curX, curY, jumpRange, visitStamp, aoeQueryBuf);
+  function triggerThunderStrikeImpact(ts, state) {
+    var cfg = Game.CONFIG;
+    var wCfg = cfg.WEAPONS;
+    var lightCfg = wCfg.chainLightning;
+    var lvSpec = lightCfg.levels[(ts.level || 3) - 1];
+    var shakeCfg = cfg.CAMERA.SHAKE;
+
+    // 1. 轻震屏 + 爆散青紫雷花
+    triggerScreenShake(state, shakeCfg.THUNDER_STRIKE_INTENSITY, shakeCfg.THUNDER_STRIKE_DURATION);
+    spawnSparkBurst(ts.x, ts.y, 12, lightCfg.shockSparkColor, 110, 310);
+
+    // 2. 落雷处地面砸出雷击焦黑凹坑 + 铺开持久感电雷纹电网（走 GroundZonePool，上限 28）
+    if (groundZonePool) {
+      var zone = groundZonePool.acquire('electric', ts.x, ts.y, ts.zoneRadius, ts.zoneDuration);
+      zone.fadeOutDuration = lightCfg.zoneFadeOutDuration;
+      zone.level = ts.level;
+      zone.isMax = ts.level >= wCfg.MAX_LEVEL;
+      zone.dotDamage = ts.shockDamage;
+      zone.dotInterval = lightCfg.shockDotInterval;
+      zone.statusDuration = ts.shockDuration;
+      zone.rot = Math.random() * TWO_PI;
+      zone.seed = ts.seed;
+    }
+
+    // 3. 落雷范围伤害 + 施加感电状态
+    var hitR = ts.zoneRadius * wCfg.HITBOX_SCALE;
+    var hits = enemyGrid.queryRadius(ts.x, ts.y, hitR, aoeQueryBuf);
+    var firstChainTarget = null;
+    var bestDistSq = Infinity;
+    for (var i = 0; i < hits.length; i++) {
+      var e = hits[i];
+      if (!e.active) {
+        continue;
       }
+      var dx = e.x - ts.x;
+      var dy = e.y - ts.y;
+      var dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        firstChainTarget = e;
+      }
+      var dist = dSq > 0.0001 ? Math.sqrt(dSq) : 1;
+      applyShock(e, ts.shockDuration, ts.shockDamage);
+      damageEnemy(e, ts.damage, dx / dist, dy / dist, lightCfg.knockbackSpeed * 1.2, lightCfg.maxSparkColor, state);
+    }
 
-      var dx = curX - player.x;
-      var dy = curY - player.y;
-      var dist = Math.hypot(dx, dy);
-      var outX = dist > 0.001 ? dx / dist : 1;
-      var outY = dist > 0.001 ? dy / dist : 0;
+    // 4. 同时从落雷点向周围产生连锁弹射电弧
+    var chainOrigin = firstChainTarget && firstChainTarget.active
+      ? firstChainTarget
+      : findNearestEnemy(ts.x, ts.y, ts.jumpRange * wCfg.HITBOX_SCALE, 0, aoeQueryBuf);
+    if (chainOrigin) {
+      fireChainArcsFromTarget(chainOrigin, ts.x, ts.y, lvSpec, ts.level, state, true);
+    }
+  }
 
-      damageEnemy(cur, lvSpec.damage, outX, outY, kb, sparkColor, state);
-      cur = nextTarget;
+  function updateThunderStrikes(dt, state) {
+    if (!thunderStrikePool || thunderStrikePool.activeCount === 0) {
+      return;
+    }
+    var items = thunderStrikePool.items;
+    for (var i = thunderStrikePool.activeCount - 1; i >= 0; i--) {
+      var ts = items[i];
+      if (ts.delay > 0) {
+        ts.delay -= dt;
+        if (ts.delay > 0) {
+          continue;
+        }
+      }
+      if (!ts.impacted) {
+        ts.impacted = true;
+        triggerThunderStrikeImpact(ts, state);
+      }
+      ts.timer += dt;
+      if (ts.timer >= ts.duration) {
+        thunderStrikePool.release(ts);
+      }
     }
   }
 
@@ -1396,10 +2138,82 @@
     var frostCfg = wCfg.frostNova;
     var lvSpec = frostCfg.levels[lv - 1];
     var player = state.player;
+    var atkMult = player.atkMult || 1;
+    var isMax = lv >= wCfg.MAX_LEVEL;
     var hitRadius = lvSpec.radius * wCfg.HITBOX_SCALE;
+    var scaledDamage = lvSpec.damage * atkMult;
 
     ws.frostTimer = lvSpec.cooldown / player.attackSpeedMult;
-    spawnGroundEffect('frostNova', player.x, player.y, lvSpec.radius, frostCfg.ringDuration);
+    spawnGroundEffect(
+      'frostNova',
+      player.x,
+      player.y,
+      lvSpec.radius,
+      isMax ? frostCfg.maxRingDuration : frostCfg.ringDuration,
+      isMax
+    );
+
+    // Lv.2：冰环外缘微加闪烁碎冰颗粒，平滑过渡
+    if (lv === 2) {
+      var rimCount = frostCfg.lv2RimSparkCount || 10;
+      var maxCap = Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+      for (var rs = 0; rs < rimCount && particlePool.activeCount < maxCap; rs++) {
+        var angR = (TWO_PI * rs) / rimCount + Math.random() * 0.25;
+        var ptR = particlePool.acquire();
+        ptR.x = player.x + Math.cos(angR) * (lvSpec.radius * 0.92);
+        ptR.y = player.y + Math.sin(angR) * (lvSpec.radius * 0.92);
+        ptR.vx = Math.cos(angR) * (45 + Math.random() * 55);
+        ptR.vy = Math.sin(angR) * (45 + Math.random() * 55);
+        ptR.radius = 3.2 + Math.random() * 2.2;
+        ptR.life = 0;
+        ptR.maxLife = 0.28 + Math.random() * 0.16;
+        ptR.color = (rs & 1) === 0 ? '#FFFFFF' : frostCfg.shardColor;
+        ptR.shape = 'diamond';
+        ptR.rot = angR;
+        ptR.spin = (Math.random() < 0.5 ? -1 : 1) * 5.0;
+      }
+    }
+
+    // Lv.3 ~ Lv.5（质变）：铺开持久极寒法阵地表（vfx_frost_array）+ 密集立体冰锥簇破土（vfx_ice_cluster_1/2 scaleY 生长）
+    var hasFrostZone = lv >= 3 && lvSpec.zoneDuration > 0 && groundZonePool;
+    var frostDotDmg = (lvSpec.frostbiteDamage || 0) * atkMult;
+    if (hasFrostZone) {
+      var zone = groundZonePool.acquire('frost', player.x, player.y, lvSpec.radius, lvSpec.zoneDuration);
+      zone.fadeOutDuration = frostCfg.zoneFadeOutDuration;
+      zone.level = lv;
+      zone.isMax = isMax;
+      zone.dotDamage = frostDotDmg;
+      zone.dotInterval = frostCfg.frostDotInterval;
+      zone.statusDuration = lvSpec.frostbiteDuration;
+      zone.slowFactor = lvSpec.slowFactor;
+      zone.rot = Math.random() * TWO_PI;
+      zone.seed = Math.random() * 1000;
+
+      // 在 AOE 范围内呈内外双环错落布设密集立体冰锥簇（避开主角正中心 44px，绝不遮挡橘猫）
+      var spikeCount = Math.min(zone.iceSpikes.length, lvSpec.iceSpikeCount || 7);
+      zone.iceSpikeCount = spikeCount;
+      var innerCount = Math.max(3, Math.floor(spikeCount * 0.42));
+      var outerCount = spikeCount - innerCount;
+      var baseScale = lvSpec.spikeScale || 0.86;
+      var baseAngleOff = Math.random() * TWO_PI;
+
+      for (var sp = 0; sp < spikeCount; sp++) {
+        var sk = zone.iceSpikes[sp];
+        var isInner = sp < innerCount;
+        var ringIdx = isInner ? sp : sp - innerCount;
+        var ringTotal = isInner ? innerCount : outerCount;
+        var ang = baseAngleOff + (TWO_PI * ringIdx) / Math.max(1, ringTotal) + (isInner ? 0 : 0.35) + (Math.random() - 0.5) * 0.24;
+        var distFrac = isInner ? (0.38 + Math.random() * 0.16) : (0.68 + Math.random() * 0.22);
+        var distR = Math.max(46, lvSpec.radius * distFrac);
+        sk.dx = Math.cos(ang) * distR;
+        sk.dy = Math.sin(ang) * distR;
+        sk.variant = (sp & 1);
+        sk.scale = baseScale * (isInner ? (0.86 + Math.random() * 0.18) : (0.94 + Math.random() * 0.24));
+        sk.delay = isInner ? (ringIdx * 0.018) : (0.045 + ringIdx * 0.016);
+        sk.flipX = Math.cos(ang) < 0 ? -1 : 1;
+        sk.rot = (Math.random() - 0.5) * 0.18;
+      }
+    }
 
     var hits = enemyGrid.queryRadius(player.x, player.y, hitRadius, weaponQueryBuf);
     var hLen = hits.length;
@@ -1412,11 +2226,15 @@
         continue;
       }
 
-      if (lvSpec.slowDuration > e.slowTimer) {
-        e.slowTimer = lvSpec.slowDuration;
-      }
-      if (lvSpec.slowFactor < e.slowFactor) {
-        e.slowFactor = lvSpec.slowFactor;
+      if (lv >= 3) {
+        applyFrostbite(e, lvSpec.frostbiteDuration, frostDotDmg, lvSpec.slowFactor, isMax);
+      } else {
+        if (lvSpec.slowDuration > e.slowTimer) {
+          e.slowTimer = lvSpec.slowDuration;
+        }
+        if (lvSpec.slowFactor < e.slowFactor) {
+          e.slowFactor = lvSpec.slowFactor;
+        }
       }
 
       var dx = e.x - player.x;
@@ -1425,7 +2243,7 @@
       var outX = dist > 0.001 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
       var outY = dist > 0.001 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
 
-      damageEnemy(e, lvSpec.damage, outX, outY, kb, sparkColor, state);
+      damageEnemy(e, scaledDamage, outX, outY, kb, sparkColor, state);
     }
   }
 
@@ -1445,57 +2263,211 @@
     var fireCfg = wCfg.fireball;
     var lvSpec = fireCfg.levels[lv - 1];
     var player = state.player;
+    var atkMult = player.atkMult || 1;
+    var scaledDamage = lvSpec.damage * atkMult;
 
-    var target = findNearestEnemy(player.x, player.y, lvSpec.searchRange, 0, weaponQueryBuf);
-    if (!target) {
+    // Lv.1 ~ Lv.2：完全保留现有火球水平发射爆炸效果
+    if (lv < 3) {
+      var target = findNearestEnemy(player.x, player.y, lvSpec.searchRange, 0, weaponQueryBuf);
+      if (!target) {
+        ws.fireballTimer = 0.12;
+        return;
+      }
+
+      ws.fireballTimer = lvSpec.cooldown / player.attackSpeedMult;
+
+      var baseAngle = Math.atan2(target.y - player.y, target.x - player.x);
+      var projCount = lvSpec.projectileCount;
+      var spread = fireCfg.spreadRad;
+      var maxCap = Game.CONFIG.POOL.PROJECTILE_INITIAL_CAPACITY;
+      var visualRadius = fireCfg.baseProjectileRadius * fireCfg.visualScale;
+
+      for (var i = 0; i < projCount; i++) {
+        if (projectilePool.activeCount >= maxCap) {
+          break;
+        }
+        var offsetIdx = i - (projCount - 1) * 0.5;
+        var ang = baseAngle + offsetIdx * spread;
+        var cosA = Math.cos(ang);
+        var sinA = Math.sin(ang);
+
+        var proj = projectilePool.acquire();
+        proj.kind = 'fireball';
+        proj.x = player.x + cosA * fireCfg.spawnOffset;
+        proj.y = player.y + sinA * fireCfg.spawnOffset;
+        proj.vx = cosA * lvSpec.speed;
+        proj.vy = sinA * lvSpec.speed;
+        proj.radius = visualRadius;
+        proj.damage = scaledDamage;
+        proj.explosionRadius = lvSpec.explosionRadius;
+        proj.maxLife = fireCfg.maxTravelTime;
+        proj.life = 0;
+        proj.trailTimer = 0;
+        proj.level = lv;
+        proj.isMax = false;
+      }
+      return;
+    }
+
+    // Lv.3 ~ Lv.5（质变）：高空天降熔岩陨石（Lv.3: 1颗 -> Lv.4: 3颗连砸 -> Lv.5: 5颗流星雨）砸向敌群中心
+    var meteorCount = lvSpec.meteorCount || 1;
+    var picked = pickClusterTargets(player.x, player.y, lvSpec.searchRange, meteorCount);
+    if (picked <= 0) {
       ws.fireballTimer = 0.12;
       return;
     }
 
     ws.fireballTimer = lvSpec.cooldown / player.attackSpeedMult;
+    var maxMeteorCap = Game.CONFIG.POOL.METEOR_INITIAL_CAPACITY;
+    var stagger = fireCfg.meteorStagger || 0.14;
+    var fallDur = fireCfg.meteorFallDuration || 0.34;
+    var burnDot = lvSpec.burnDamage * atkMult;
 
-    var baseAngle = Math.atan2(target.y - player.y, target.x - player.x);
-    var projCount = lvSpec.projectileCount;
-    var spread = fireCfg.spreadRad;
-    var maxCap = Game.CONFIG.POOL.PROJECTILE_INITIAL_CAPACITY;
-    var visualRadius = fireCfg.baseProjectileRadius * fireCfg.visualScale;
-
-    for (var i = 0; i < projCount; i++) {
-      if (projectilePool.activeCount >= maxCap) {
+    for (var mIdx = 0; mIdx < picked; mIdx++) {
+      if (meteorPool.activeCount >= maxMeteorCap) {
         break;
       }
-      var offsetIdx = i - (projCount - 1) * 0.5;
-      var ang = baseAngle + offsetIdx * spread;
-      var cosA = Math.cos(ang);
-      var sinA = Math.sin(ang);
+      var m = meteorPool.acquire();
+      var tx = clusterTargetX[mIdx];
+      var ty = clusterTargetY[mIdx];
+      m.delay = mIdx * stagger;
+      m.timer = 0;
+      m.duration = fallDur;
+      m.targetX = tx;
+      m.targetY = ty;
+      m.startX = tx + fireCfg.meteorSpawnOffsetX + (Math.random() - 0.5) * 36;
+      m.startY = ty + fireCfg.meteorSpawnOffsetY - Math.random() * 48;
+      m.x = m.startX;
+      m.y = m.startY;
+      m.size = lvSpec.meteorSize || 86;
+      m.damage = scaledDamage;
+      m.explosionRadius = lvSpec.explosionRadius;
+      m.zoneDuration = lvSpec.zoneDuration;
+      m.burnDuration = lvSpec.burnDuration;
+      m.burnDamage = burnDot;
+      m.level = lv;
+      m.trailTimer = 0;
+    }
+  }
 
-      var proj = projectilePool.acquire();
-      proj.kind = 'fireball';
-      proj.x = player.x + cosA * fireCfg.spawnOffset;
-      proj.y = player.y + sinA * fireCfg.spawnOffset;
-      proj.vx = cosA * lvSpec.speed;
-      proj.vy = sinA * lvSpec.speed;
-      proj.radius = visualRadius;
-      proj.damage = lvSpec.damage;
-      proj.explosionRadius = lvSpec.explosionRadius;
-      proj.maxLife = fireCfg.maxTravelTime;
-      proj.life = 0;
-      proj.trailTimer = 0;
+  function impactMeteor(m, state) {
+    var cfg = Game.CONFIG;
+    var wCfg = cfg.WEAPONS;
+    var fireCfg = wCfg.fireball;
+    var shakeCfg = cfg.CAMERA.SHAKE;
+    var isMax = m.level >= wCfg.MAX_LEVEL;
+    var aoeHitRadius = m.explosionRadius * wCfg.HITBOX_SCALE;
+
+    // 1. 落地瞬间引爆震屏 + 能量爆环 + 20 颗发光火星溅射
+    triggerScreenShake(
+      state,
+      isMax ? shakeCfg.METEOR_IMPACT_INTENSITY * 1.15 : shakeCfg.METEOR_IMPACT_INTENSITY,
+      shakeCfg.METEOR_IMPACT_DURATION
+    );
+    spawnGroundEffect('fireBlast', m.targetX, m.targetY, m.explosionRadius, fireCfg.maxBlastDuration, true);
+    spawnEmberBurst(m.targetX, m.targetY, fireCfg.maxExplosionSparkMax, fireCfg.maxSparkColor, 140, 395, 2.8, 5.2);
+
+    // 2. 地面生成熔岩焦黑凹坑（vfx_lava_crater）+ 翻滚烈焰火海（vfx_fire_blaze），走 GroundZonePool 上限 28
+    if (groundZonePool) {
+      var zone = groundZonePool.acquire('fire', m.targetX, m.targetY, m.explosionRadius * 0.96, m.zoneDuration);
+      zone.fadeOutDuration = fireCfg.zoneFadeOutDuration;
+      zone.level = m.level;
+      zone.isMax = isMax;
+      zone.dotDamage = m.burnDamage;
+      zone.dotInterval = fireCfg.burnDotInterval;
+      zone.statusDuration = m.burnDuration;
+      zone.rot = (Math.random() - 0.5) * 0.32;
+      zone.seed = Math.random() * 1000;
+    }
+
+    // 3. 范围爆发伤害 + 强力击退 + 施加 3~5 秒灼伤状态
+    var hits = enemyGrid.queryRadius(m.targetX, m.targetY, aoeHitRadius, aoeQueryBuf);
+    var kb = fireCfg.knockbackSpeed * 1.18;
+    for (var i = 0; i < hits.length; i++) {
+      var e = hits[i];
+      if (!e.active) {
+        continue;
+      }
+      var dx = e.x - m.targetX;
+      var dy = e.y - m.targetY;
+      var dist = Math.hypot(dx, dy);
+      var outX = dist > 0.001 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
+      var outY = dist > 0.001 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
+
+      applyBurn(e, m.burnDuration, m.burnDamage);
+      damageEnemy(e, m.damage, outX, outY, kb, fireCfg.maxSparkColor, state);
+    }
+  }
+
+  function updateMeteors(dt, state) {
+    if (!meteorPool || meteorPool.activeCount === 0) {
+      return;
+    }
+    var fireCfg = Game.CONFIG.WEAPONS.fireball;
+    var trailGap = fireCfg.meteorTrailSpawnInterval || 0.018;
+    var items = meteorPool.items;
+
+    for (var i = meteorPool.activeCount - 1; i >= 0; i--) {
+      var m = items[i];
+      if (m.delay > 0) {
+        m.delay -= dt;
+        if (m.delay > 0) {
+          continue;
+        }
+      }
+
+      m.timer += dt;
+      var t = m.duration > 0 ? m.timer / m.duration : 1;
+      if (t >= 1) {
+        m.x = m.targetX;
+        m.y = m.targetY;
+        impactMeteor(m, state);
+        meteorPool.release(m);
+        continue;
+      }
+
+      // 加速俯冲（二次加速曲线，呈现沉重极速砸落感）
+      var ease = t * t * 0.65 + t * 0.35;
+      m.x = m.startX + (m.targetX - m.startX) * ease;
+      m.y = m.startY + (m.targetY - m.startY) * ease;
+
+      // 沿途喷洒高亮火星粒子与斜向火尾
+      m.trailTimer += dt;
+      if (m.trailTimer >= trailGap) {
+        m.trailTimer = 0;
+        spawnEmberBurst(m.x + 12, m.y - 14, 2, fireCfg.maxSparkColor, 35, 130, 2.2, 4.0);
+      }
     }
   }
 
   function explodeFireball(proj, state) {
-    var wCfg = Game.CONFIG.WEAPONS;
+    var cfg = Game.CONFIG;
+    var wCfg = cfg.WEAPONS;
     var fireCfg = wCfg.fireball;
-    var fxCfg = Game.CONFIG.EFFECTS;
+    var fxCfg = cfg.EFFECTS;
+    var isMax = !!proj.isMax;
     var aoeHitRadius = proj.explosionRadius * wCfg.HITBOX_SCALE;
 
-    spawnGroundEffect('fireBlast', proj.x, proj.y, proj.explosionRadius, fireCfg.blastDuration);
-    spawnSparkBurst(proj.x, proj.y, fxCfg.EXPLOSION_SPARK_COUNT, fireCfg.sparkColor);
+    spawnGroundEffect(
+      'fireBlast',
+      proj.x,
+      proj.y,
+      proj.explosionRadius,
+      isMax ? fireCfg.maxBlastDuration : fireCfg.blastDuration,
+      isMax
+    );
+
+    // Lv.2：爆炸在地面留小幅微弱焦印，自然衔接 Lv.3 熔岩焦坑
+    if (proj.level === 2) {
+      spawnGroundEffect('lv2Scorch', proj.x, proj.y, proj.explosionRadius * 0.56, fireCfg.lv2ScorchDuration, false);
+    }
+
+    spawnEmberBurst(proj.x, proj.y, fxCfg.EXPLOSION_SPARK_COUNT, fireCfg.sparkColor, 100, 250, 2.2, 3.8);
 
     var aoeHits = enemyGrid.queryRadius(proj.x, proj.y, aoeHitRadius, aoeQueryBuf);
     var len = aoeHits.length;
     var kb = fireCfg.knockbackSpeed;
+    var sparkCol = fireCfg.sparkColor;
 
     for (var i = 0; i < len; i++) {
       var e = aoeHits[i];
@@ -1508,7 +2480,7 @@
       var outX = dist > 0.001 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
       var outY = dist > 0.001 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
 
-      damageEnemy(e, proj.damage, outX, outY, kb, fireCfg.sparkColor, state);
+      damageEnemy(e, proj.damage, outX, outY, kb, sparkCol, state);
     }
   }
 
@@ -1530,9 +2502,10 @@
       p.y += p.vy * dt;
 
       p.trailTimer += dt;
-      if (p.trailTimer >= fireCfg.trailSpawnInterval) {
+      var trailGap = p.isMax ? fireCfg.maxTrailSpawnInterval : fireCfg.trailSpawnInterval;
+      if (p.trailTimer >= trailGap) {
         p.trailTimer = 0;
-        spawnSparkBurst(p.x, p.y, 1, fireCfg.sparkColor, 22, 68);
+        spawnEmberBurst(p.x, p.y, 1, fireCfg.sparkColor, 22, 68, 1.6, 2.6);
       }
 
       var hits = enemyGrid.queryRadius(p.x, p.y, p.radius * hitboxScale, weaponQueryBuf);
@@ -1551,79 +2524,371 @@
     }
   }
 
+  // ---- 持久地面区域池更新（冰霜冻伤阵地 / 熔岩火海 / 感电雷纹电网） ----
+
+  function updateGroundZones(dt, state) {
+    if (!groundZonePool || groundZonePool.activeCount === 0) {
+      return;
+    }
+    var wCfg = Game.CONFIG.WEAPONS;
+    var frostCfg = wCfg.frostNova;
+    var lightCfg = wCfg.chainLightning;
+    var items = groundZonePool.items;
+
+    for (var i = groundZonePool.activeCount - 1; i >= 0; i--) {
+      var z = items[i];
+      z.timer += dt;
+      if (z.timer >= z.duration) {
+        groundZonePool.release(z);
+        continue;
+      }
+
+      if (z.kind === 'frost') {
+        z.rot += dt * frostCfg.zoneRotSpeed;
+      } else if (z.kind === 'electric') {
+        z.rot += dt * lightCfg.zoneRotSpeed;
+      }
+
+      // 空间哈希网格查询踏入区域的敌人并刷新对应异常状态（零 GC）
+      var hits = enemyGrid.queryRadius(z.x, z.y, z.radius, aoeQueryBuf);
+      var len = hits.length;
+      if (z.kind === 'frost') {
+        for (var f = 0; f < len; f++) {
+          applyFrostbite(hits[f], z.statusDuration, z.dotDamage, z.slowFactor, z.isMax);
+        }
+      } else if (z.kind === 'fire') {
+        for (var fi = 0; fi < len; fi++) {
+          applyBurn(hits[fi], z.statusDuration, z.dotDamage);
+        }
+      } else if (z.kind === 'electric') {
+        for (var ei = 0; ei < len; ei++) {
+          applyShock(hits[ei], z.statusDuration, z.dotDamage);
+        }
+      }
+    }
+  }
+
+  // ---- 敌人持续异常状态结算（倒序安全遍历，支持 DoT 击杀回收） ----
+
+  function updateEnemyStatusEffects(dt, state) {
+    if (!enemyPool || enemyPool.activeCount === 0) {
+      return;
+    }
+    var cfg = Game.CONFIG;
+    var frostCfg = cfg.WEAPONS.frostNova;
+    var fireCfg = cfg.WEAPONS.fireball;
+    var lightCfg = cfg.WEAPONS.chainLightning;
+    var maxPtCap = cfg.POOL.PARTICLE_INITIAL_CAPACITY;
+    var items = enemyPool.items;
+
+    for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
+      var e = items[i];
+      if (!e.active) {
+        continue;
+      }
+
+      // 1. 冻伤状态：-50% 减速 + 每 0.5s 持续冻伤扣血 + 移动时脚底碎冰拖尾
+      if (e.frostbiteTimer > 0) {
+        e.frostbiteTimer -= dt;
+        e.frostTrailTimer -= dt;
+        if (e.frostTrailTimer <= 0 && particlePool.activeCount < maxPtCap) {
+          e.frostTrailTimer = frostCfg.frostTrailInterval;
+          if (Math.hypot(e.vx, e.vy) > 12) {
+            var fp = particlePool.acquire();
+            fp.x = e.x + (Math.random() - 0.5) * e.radius;
+            fp.y = e.y + e.radius * 0.55;
+            fp.vx = (Math.random() - 0.5) * 28;
+            fp.vy = (Math.random() - 0.5) * 24;
+            fp.radius = 2.2 + Math.random() * 1.4;
+            fp.life = 0;
+            fp.maxLife = 0.24;
+            fp.color = frostCfg.shardColor;
+            fp.shape = 'diamond';
+            fp.rot = Math.random() * TWO_PI;
+            fp.spin = 4.0;
+          }
+        }
+        e.frostbiteTickTimer -= dt;
+        if (e.frostbiteTickTimer <= 0) {
+          e.frostbiteTickTimer += frostCfg.frostDotInterval;
+          var diedFrost = damageEnemy(e, e.frostbiteDamage, 0, 0, 0, frostCfg.sparkColor, state);
+          if (diedFrost || !e.active) {
+            continue;
+          }
+        }
+        if (e.frostbiteTimer <= 0) {
+          e.frostbiteTimer = 0;
+          e.frostbiteDamage = 0;
+        }
+      }
+
+      // 2. 灼伤状态：高频灼烧扣血 + 身上持续冒小火苗
+      if (e.burnTimer > 0) {
+        e.burnTimer -= dt;
+        e.burnFlameTimer -= dt;
+        if (e.burnFlameTimer <= 0 && particlePool.activeCount < maxPtCap) {
+          e.burnFlameTimer = fireCfg.burnFlameInterval;
+          var bp = particlePool.acquire();
+          bp.x = e.x + (Math.random() - 0.5) * (e.radius * 1.1);
+          bp.y = e.y - e.radius * 0.2 + (Math.random() - 0.5) * 6;
+          bp.vx = (Math.random() - 0.5) * 26;
+          bp.vy = -52 - Math.random() * 44;
+          bp.radius = 2.4 + Math.random() * 1.6;
+          bp.life = 0;
+          bp.maxLife = 0.22 + Math.random() * 0.12;
+          bp.color = Math.random() < 0.4 ? '#FFE472' : fireCfg.burnFlameColor;
+          bp.shape = 'ember';
+          bp.rot = -Math.PI * 0.5;
+          bp.spin = 0;
+        }
+        e.burnTickTimer -= dt;
+        if (e.burnTickTimer <= 0) {
+          e.burnTickTimer += fireCfg.burnDotInterval;
+          var diedBurn = damageEnemy(e, e.burnDamage, 0, 0, 0, fireCfg.maxSparkColor, state);
+          if (diedBurn || !e.active) {
+            continue;
+          }
+        }
+        if (e.burnTimer <= 0) {
+          e.burnTimer = 0;
+          e.burnDamage = 0;
+        }
+      }
+
+      // 3. 感电状态：持续雷击扣血 + 身上跳动青紫电弧
+      if (e.shockTimer > 0) {
+        e.shockTimer -= dt;
+        e.shockArcPhase += dt * 26;
+        e.shockTickTimer -= dt;
+        if (e.shockTickTimer <= 0) {
+          e.shockTickTimer += lightCfg.shockDotInterval;
+          if (particlePool.activeCount < maxPtCap) {
+            var spPt = particlePool.acquire();
+            var sa = Math.random() * TWO_PI;
+            spPt.x = e.x + Math.cos(sa) * e.radius * 0.7;
+            spPt.y = e.y + Math.sin(sa) * e.radius * 0.7;
+            spPt.vx = Math.cos(sa) * 95;
+            spPt.vy = Math.sin(sa) * 95;
+            spPt.radius = 2.4;
+            spPt.life = 0;
+            spPt.maxLife = 0.15;
+            spPt.color = lightCfg.shockArcColor;
+            spPt.shape = 'circle';
+          }
+          var diedShock = damageEnemy(e, e.shockDamage, 0, 0, 0, lightCfg.shockArcColor, state);
+          if (diedShock || !e.active) {
+            continue;
+          }
+        }
+        if (e.shockTimer <= 0) {
+          e.shockTimer = 0;
+          e.shockDamage = 0;
+        }
+      }
+    }
+  }
+
   function updateWeapons(dt, state) {
     updateOrbitSword(dt, state);
     updateChainLightning(dt, state);
+    updateThunderStrikes(dt, state);
     updateFrostNova(dt, state);
     updateFireballLauncher(dt, state);
     updateProjectiles(dt, state);
+    updateMeteors(dt, state);
   }
 
-  // ---- 手动大招「哈气清波」 ----
+  // ---- 手动大招「哈气清波」（v1.4 龟派气功式可控扫射激光：0.12s 星芒聚光蓄力 + 2.0s 高速扫射激光 + 扇形残影幕） ----
+
+  function normalizeAngleDelta(delta) {
+    while (delta > Math.PI) delta -= TWO_PI;
+    while (delta < -Math.PI) delta += TWO_PI;
+    return delta;
+  }
 
   function triggerUltimate(state) {
     if (state.paused) {
       return false;
     }
     var ult = state.ultimate;
-    if (ult.cooldownTimer > 0) {
+    if (ult.cooldownTimer > 0 || ult.phase === 'charge' || ult.phase === 'beam') {
       return false;
     }
 
     var cfg = Game.CONFIG;
     var ultCfg = cfg.ULTIMATE;
-    var shakeCfg = cfg.CAMERA.SHAKE;
-    var maxUltTexts = cfg.DAMAGE_TEXT.MAX_ULT_TEXTS_PER_CAST;
+    var sa = cfg.PLAYER.SPRITE_ANIM;
     var player = state.player;
-    var cam = state.camera;
 
     ult.cooldownTimer = ultCfg.COOLDOWN;
+    ult.phase = 'charge';
+    ult.timer = 0;
+    ult.duration = ultCfg.CHARGE_DURATION;
 
-    triggerScreenShake(state, shakeCfg.ULTIMATE_INTENSITY, shakeCfg.ULTIMATE_DURATION);
-    if (Game.Audio) {
+    // 确定初始喷射方向（优先取当前操作/朝向角度）
+    var initAngle = player.aimAngle !== undefined
+      ? player.aimAngle
+      : (player.facingSign < 0 ? Math.PI : 0);
+    if (Game.Input && Game.Input.isMoving()) {
+      var inDir = Game.Input.getDirection();
+      initAngle = Math.atan2(inDir.y, inDir.x);
+    }
+    ult.angle = initAngle;
+    ult.targetAngle = initAngle;
+    ult.angularVel = 0;
+    ult.tickTimer = 0;
+    ult.sparkAccum = 0;
+    ult.historyCount = 0;
+
+    // 蓄力与扫射全程霸体保护 + 0.25s 弹性回弹
+    player.invulnTimer = Math.max(player.invulnTimer, ultCfg.CHARGE_DURATION + ultCfg.BEAM_DURATION + 0.25);
+    if (sa) {
+      player.actionPopDuration = sa.ACTION_POP_DURATION;
+      player.actionPopTimer = sa.ACTION_POP_DURATION;
+    }
+
+    if (Game.Audio && Game.Audio.playUltimateLaser) {
+      Game.Audio.playUltimateLaser();
+    } else if (Game.Audio) {
       Game.Audio.playUltimate();
     }
+    return true;
+  }
 
-    spawnGroundEffect('ultimateWave', player.x, player.y, ultCfg.WAVE_MAX_RADIUS, ultCfg.WAVE_DURATION);
-
-    var pCount = ultCfg.BURST_PARTICLE_COUNT;
-    var maxCap = cfg.POOL.PARTICLE_INITIAL_CAPACITY;
-    var fxCfg = cfg.EFFECTS;
-    for (var p = 0; p < pCount; p++) {
-      if (particlePool.activeCount >= maxCap) {
-        break;
-      }
-      var pt = particlePool.acquire();
-      var ang = (TWO_PI * p) / pCount + (Math.random() - 0.5) * 0.14;
-      var cosA = Math.cos(ang);
-      var sinA = Math.sin(ang);
-      var spd = ultCfg.PARTICLE_SPEED_MIN + Math.random() * (ultCfg.PARTICLE_SPEED_MAX - ultCfg.PARTICLE_SPEED_MIN);
-      pt.x = player.x + cosA * (player.radius + 10);
-      pt.y = player.y + sinA * (player.radius + 10);
-      pt.vx = cosA * spd;
-      pt.vy = sinA * spd;
-      pt.radius = fxCfg.PARTICLE_RADIUS_MAX;
-      pt.maxLife = 0.42;
-      pt.life = 0;
-      pt.color = ultCfg.PARTICLE_COLOR;
+  function updateUltimateLaser(dt, state) {
+    var ult = state.ultimate;
+    if (!ult || ult.phase === 'idle') {
+      return;
     }
 
-    var halfW = cfg.CANVAS.DESIGN_WIDTH * 0.5 + ultCfg.SCREEN_HIT_PADDING;
-    var halfH = cfg.CANVAS.DESIGN_HEIGHT * 0.5 + ultCfg.SCREEN_HIT_PADDING;
+    var cfg = Game.CONFIG;
+    var ultCfg = cfg.ULTIMATE;
+    var shakeCfg = cfg.CAMERA.SHAKE;
+    var player = state.player;
+    ult.timer += dt;
+
+    if (ult.phase === 'charge') {
+      // 0.12s 嘴前/胸前聚光星芒高速旋转收缩蓄力
+      var diffC = normalizeAngleDelta(ult.targetAngle - ult.angle);
+      var maxTurnC = ultCfg.TURN_SPEED * 1.3 * dt;
+      if (Math.abs(diffC) <= maxTurnC) {
+        ult.angle = ult.targetAngle;
+      } else {
+        ult.angle += (diffC > 0 ? 1 : -1) * maxTurnC;
+      }
+
+      if (ult.timer >= ult.duration) {
+        ult.phase = 'beam';
+        ult.timer = 0;
+        ult.duration = ultCfg.BEAM_DURATION;
+        ult.tickTimer = 0; // 发射首帧立即造成一次爆裂伤害
+        ult.historyCount = 1;
+        ult.historyAngles[0] = ult.angle;
+
+        triggerScreenShake(state, shakeCfg.ULTIMATE_INTENSITY * 0.85, 0.26);
+        spawnGroundEffect('ultimateWave', player.x, player.y, ultCfg.WAVE_MAX_RADIUS, ultCfg.WAVE_DURATION, true);
+      }
+      return;
+    }
+
+    // ---- 'beam' 阶段：2.0s 贯穿全屏高能光束可控高速扫射 ----
+    if (ult.timer >= ult.duration) {
+      ult.phase = 'idle';
+      ult.timer = 0;
+      ult.angularVel = 0;
+      ult.historyCount = 0;
+      return;
+    }
+
+    // 1. 平滑角速度追踪摇杆/WASD 目标方向；不碰操控则稳稳锁定原方向输出
+    var prevAngle = ult.angle;
+    var diff = normalizeAngleDelta(ult.targetAngle - ult.angle);
+    var maxStep = ultCfg.TURN_SPEED * dt;
+    if (Math.abs(diff) <= maxStep) {
+      ult.angle = ult.targetAngle;
+    } else {
+      ult.angle += (diff > 0 ? 1 : -1) * maxStep;
+    }
+    var instantVel = dt > 0.0001 ? normalizeAngleDelta(ult.angle - prevAngle) / dt : 0;
+    ult.angularVel += (instantVel - ult.angularVel) * Math.min(1, dt * 16);
+
+    // 2. 记录最近 10 帧角度轨迹（零 GC 移位写入 Float32Array），用于绘制高速扫射扇形发光残影幕
+    var maxHist = ultCfg.TRAIL_HISTORY_SIZE || 10;
+    if (ult.historyCount < maxHist) {
+      ult.historyCount += 1;
+    }
+    for (var h = ult.historyCount - 1; h > 0; h--) {
+      ult.historyAngles[h] = ult.historyAngles[h - 1];
+    }
+    ult.historyAngles[0] = ult.angle;
+
+    // 3. 持续微幅高频震屏 + 激光啸叫音调随甩动角速度实时调制
+    triggerScreenShake(state, shakeCfg.LASER_HUM_INTENSITY, 0.08);
+    if (Game.Audio && Game.Audio.modulateUltimateLaser) {
+      Game.Audio.modulateUltimateLaser(Math.abs(ult.angularVel));
+    }
+
+    var cosA = Math.cos(ult.angle);
+    var sinA = Math.sin(ult.angle);
+    var originX = player.x + cosA * ultCfg.BEAM_ORIGIN_FORWARD;
+    var originY = player.y + ultCfg.BEAM_ORIGIN_OFFSET_Y + sinA * ultCfg.BEAM_ORIGIN_FORWARD;
+    var beamLen = ultCfg.BEAM_LENGTH;
+
+    // 4. 沿光束扫过处向切线反方向疯狂甩出高亮火星粒子（甩得越快越狂暴）
+    var sweepSign = ult.angularVel >= 0 ? -1 : 1;
+    var tangX = -sinA * sweepSign;
+    var tangY = cosA * sweepSign;
+    var sparkRate = ultCfg.SWEEP_SPARK_RATE * (0.65 + Math.min(1.6, Math.abs(ult.angularVel) * 0.25));
+    ult.sparkAccum += sparkRate * dt;
+    var maxPtCap = cfg.POOL.PARTICLE_INITIAL_CAPACITY;
+    while (ult.sparkAccum >= 1 && particlePool.activeCount < maxPtCap) {
+      ult.sparkAccum -= 1;
+      var pt = particlePool.acquire();
+      var along = 28 + Math.random() * (beamLen * 0.72);
+      var perpOff = (Math.random() - 0.5) * ultCfg.BEAM_MID_WIDTH * 0.9;
+      pt.x = originX + cosA * along - sinA * perpOff;
+      pt.y = originY + sinA * along + cosA * perpOff;
+      var spd = 160 + Math.random() * 280;
+      pt.vx = tangX * spd + cosA * (90 + Math.random() * 140) + (Math.random() - 0.5) * 80;
+      pt.vy = tangY * spd + sinA * (90 + Math.random() * 140) + (Math.random() - 0.5) * 80;
+      pt.radius = 2.6 + Math.random() * 2.8;
+      pt.life = 0;
+      pt.maxLife = 0.18 + Math.random() * 0.16;
+      pt.color = Math.random() < 0.35 ? '#FFFFFF' : (Math.random() < 0.65 ? '#FFE066' : '#7BF5FF');
+      pt.shape = 'ember';
+      pt.rot = Math.atan2(pt.vy, pt.vx);
+      pt.spin = 0;
+    }
+
+    // 5. 每 0.10s 对光束沿线所有怪物造成高额持续伤害与强力沿线/切线击退
+    ult.tickTimer -= dt;
+    if (ult.tickTimer > 0) {
+      return;
+    }
+    ult.tickTimer = ultCfg.TICK_INTERVAL;
+
+    var tickDamage = ultCfg.DAMAGE_PER_TICK * (player.atkMult || 1);
+    var halfWidth = ultCfg.BEAM_HIT_HALF_WIDTH;
+    var kbSpeed = ultCfg.KNOCKBACK_SPEED;
+    var maxTexts = 10;
+    var textShown = 0;
     var items = enemyPool.items;
-    var ultTextCount = 0;
 
     for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
       var e = items[i];
-      if (Math.abs(e.x - cam.x) > halfW || Math.abs(e.y - cam.y) > halfH) {
+      if (!e.active) {
         continue;
       }
-
-      var dx = e.x - player.x;
-      var dy = e.y - player.y;
-      var dist = Math.hypot(dx, dy);
-      var outX = dist > 0.001 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
-      var outY = dist > 0.001 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
+      var rx = e.x - originX;
+      var ry = e.y - originY;
+      var proj = rx * cosA + ry * sinA;
+      if (proj < -e.radius || proj > beamLen + e.radius) {
+        continue;
+      }
+      var perp = Math.abs(-rx * sinA + ry * cosA);
+      if (perp > halfWidth + e.radius) {
+        continue;
+      }
 
       if (e.type === 'charger') {
         e.aiState = AI_STATE.CHASE;
@@ -1631,16 +2896,16 @@
         e.telegraphProgress = 0;
       }
 
-      var hitStyle = (e.type === 'boss' || ultTextCount < maxUltTexts) ? 'ultimate' : 'silent_text';
+      // 击退方向融合光束正前方推力与高速扫射切向甩飞
+      var pushX = cosA * 0.82 - tangX * 0.32;
+      var pushY = sinA * 0.82 - tangY * 0.32;
+      var pushLen = Math.hypot(pushX, pushY) || 1;
+      var hitStyle = (e.type === 'boss' || textShown < maxTexts) ? 'ultimate' : 'silent_text';
       if (hitStyle === 'ultimate') {
-        ultTextCount += 1;
+        textShown += 1;
       }
-      damageEnemy(e, ultCfg.DAMAGE, outX, outY, ultCfg.KNOCKBACK_SPEED, ultCfg.PARTICLE_COLOR, state, hitStyle);
+      damageEnemy(e, tickDamage, pushX / pushLen, pushY / pushLen, kbSpeed, ultCfg.PARTICLE_COLOR, state, hitStyle);
     }
-
-    state.combat.activeEnemyCount = enemyPool.activeCount;
-    state.combat.activeGemCount = expGemPool.activeCount;
-    return true;
   }
 
   // ---- 怪群 AI（含冲锋怪并发蓄力上限）、减速、击退、防重叠与主角受击结算 ----
@@ -1784,6 +3049,7 @@
         if (e.slowTimer <= 0) {
           e.slowTimer = 0;
           e.slowFactor = 1;
+          e.slowIsMax = false;
         } else {
           // Boss 受减速影响略微衰减，保留压迫感
           speedMult = isBoss ? 1 - (1 - e.slowFactor) * 0.55 : e.slowFactor;
@@ -2055,7 +3321,7 @@
       ge.timer += dt;
       if (ge.kind === 'frostNova' && !ge.shardsSpawned && ge.duration > 0 && ge.timer / ge.duration >= shardTrigger) {
         ge.shardsSpawned = true;
-        spawnFrostShards(ge.x, ge.y, ge.maxRadius);
+        spawnFrostShards(ge.x, ge.y, ge.maxRadius, ge.isMax);
       }
       if (ge.timer >= ge.duration) {
         groundEffectPool.release(ge);
@@ -2123,9 +3389,28 @@
       if (ult.cooldownTimer < 0) ult.cooldownTimer = 0;
     }
 
-    if (state.boss && state.boss.bannerTimer > 0) {
-      state.boss.bannerTimer -= dt;
-      if (state.boss.bannerTimer < 0) state.boss.bannerTimer = 0;
+    // 周期性奇遇宝箱计时（同屏上限 2 个未拾取，就绪后击杀下一只怪掉落）
+    if (state.chest && !(state.boss && state.boss.defeated)) {
+      var chestCfg = Game.CONFIG.CHEST;
+      var activeChests = chestPool ? chestPool.activeCount : 0;
+      if (!state.chest.ready && activeChests < chestCfg.MAX_ACTIVE_CHESTS) {
+        state.chest.timer += dt;
+        if (state.chest.timer >= chestCfg.DROP_INTERVAL) {
+          state.chest.timer = 0;
+          state.chest.ready = true;
+        }
+      }
+    }
+
+    if (state.boss) {
+      if (state.boss.bannerTimer > 0) {
+        state.boss.bannerTimer -= dt;
+        if (state.boss.bannerTimer < 0) state.boss.bannerTimer = 0;
+      }
+      if (state.boss.defeated && state.boss.victoryDelayTimer > 0) {
+        state.boss.victoryDelayTimer -= dt;
+        if (state.boss.victoryDelayTimer < 0) state.boss.victoryDelayTimer = 0;
+      }
     }
 
     if (state.evolution && state.evolution.bannerTimer > 0) {
@@ -2167,6 +3452,7 @@
     player.speed = pCfg.MOVE_SPEED * (1 + (speedLv * pasCfg.moveSpeed.perLevelPct) / 100);
     player.pickupRadius = pCfg.PICKUP_RADIUS * (1 + (pickupLv * pasCfg.pickupRange.perLevelPct) / 100);
     player.attackSpeedMult = 1 + (atkLv * pasCfg.attackSpeed.perLevelPct) / 100;
+    player.atkMult = getPlayerAtkMult(state);
 
     var newMaxHp = pCfg.MAX_HP + hpLv * pasCfg.maxHp.perLevelFlat;
     player.maxHp = newMaxHp;
@@ -2201,6 +3487,7 @@
       var wSpec = wCfg[wKey];
       var nextLv = curLv + 1;
       var isUnlock = curLv === 0;
+      var isMaxNext = nextLv >= wCfg.MAX_LEVEL;
       var lvInfo = wSpec.levels[nextLv - 1];
 
       candidates.push({
@@ -2208,11 +3495,11 @@
         category: isUnlock ? 'weapon_unlock' : 'weapon_upgrade',
         key: wKey,
         name: wSpec.name,
-        badgeText: isUnlock ? '新武器' : '武器升级',
-        levelText: isUnlock ? 'Lv.1' : 'Lv.' + curLv + ' → Lv.' + nextLv,
+        badgeText: isUnlock ? '新武器' : (isMaxNext ? '满级觉醒' : '武器升级'),
+        levelText: isUnlock ? 'Lv.1' : (isMaxNext ? 'Lv.' + curLv + ' → MAX' : 'Lv.' + curLv + ' → Lv.' + nextLv),
         desc: isUnlock ? wSpec.unlockDesc : lvInfo.upgradeDesc,
-        accentColor: wSpec.accentColor,
-        badgeBg: wSpec.badgeBg
+        accentColor: isMaxNext ? '#FFD859' : wSpec.accentColor,
+        badgeBg: isMaxNext ? 'rgba(255, 212, 82, 0.22)' : wSpec.badgeBg
       });
     }
 
@@ -2300,10 +3587,14 @@
       enemyPool = new Game.ObjectPool(createEnemy, resetEnemy, poolCfg.ENEMY_INITIAL_CAPACITY);
       projectilePool = new Game.ObjectPool(createProjectile, resetProjectile, poolCfg.PROJECTILE_INITIAL_CAPACITY);
       groundEffectPool = new Game.ObjectPool(createGroundEffect, resetGroundEffect, poolCfg.GROUND_EFFECT_INITIAL_CAPACITY);
+      groundZonePool = new Game.GroundZonePool(poolCfg.GROUND_ZONE_MAX_CAPACITY);
+      meteorPool = new Game.ObjectPool(createMeteor, resetMeteor, poolCfg.METEOR_INITIAL_CAPACITY);
+      thunderStrikePool = new Game.ObjectPool(createThunderStrike, resetThunderStrike, poolCfg.THUNDER_STRIKE_INITIAL_CAPACITY);
       lightningPool = new Game.ObjectPool(createLightningBolt, resetLightningBolt, poolCfg.LIGHTNING_INITIAL_CAPACITY);
       particlePool = new Game.ObjectPool(createParticle, resetParticle, poolCfg.PARTICLE_INITIAL_CAPACITY);
       expGemPool = new Game.ObjectPool(createExpGem, resetExpGem, poolCfg.EXP_GEM_INITIAL_CAPACITY);
       potionPool = new Game.ObjectPool(createPotion, resetPotion, poolCfg.POTION_INITIAL_CAPACITY);
+      chestPool = new Game.ObjectPool(createChest, resetChest, poolCfg.CHEST_INITIAL_CAPACITY);
       floatingTextPool = new Game.ObjectPool(createFloatingText, resetFloatingText, poolCfg.FLOATING_TEXT_INITIAL_CAPACITY);
 
       enemyGrid = new Game.SpatialHashGrid(
@@ -2324,6 +3615,7 @@
       nextEnemyId = 1;
       nextGemOrder = 1;
       nextPotionOrder = 1;
+      nextChestOrder = 1;
       lightningVisitStamp = 1;
       spawnAccumulator = 0;
       activeOrbitSwordCount = 0;
@@ -2333,15 +3625,20 @@
       if (enemyPool) enemyPool.releaseAll();
       if (projectilePool) projectilePool.releaseAll();
       if (groundEffectPool) groundEffectPool.releaseAll();
+      if (groundZonePool) groundZonePool.releaseAll();
+      if (meteorPool) meteorPool.releaseAll();
+      if (thunderStrikePool) thunderStrikePool.releaseAll();
       if (lightningPool) lightningPool.releaseAll();
       if (particlePool) particlePool.releaseAll();
       if (expGemPool) expGemPool.releaseAll();
       if (potionPool) potionPool.releaseAll();
+      if (chestPool) chestPool.releaseAll();
       if (floatingTextPool) floatingTextPool.releaseAll();
       if (enemyGrid) enemyGrid.clear();
       nextEnemyId = 1;
       nextGemOrder = 1;
       nextPotionOrder = 1;
+      nextChestOrder = 1;
       spawnAccumulator = 0;
       activeOrbitSwordCount = 0;
 
@@ -2350,6 +3647,7 @@
       }
 
       if (state) {
+        var stageCfg = getStageConfig(state);
         if (state.camera) {
           state.camera.shakeTimer = 0;
           state.camera.shakeDuration = 0;
@@ -2363,6 +3661,18 @@
         }
         if (state.ultimate) {
           state.ultimate.cooldownTimer = 0;
+          state.ultimate.phase = 'idle';
+          state.ultimate.timer = 0;
+          state.ultimate.duration = 0;
+          state.ultimate.angularVel = 0;
+          state.ultimate.tickTimer = 0;
+          state.ultimate.sparkAccum = 0;
+          state.ultimate.historyCount = 0;
+        }
+        if (state.chest) {
+          state.chest.timer = 0;
+          state.chest.ready = false;
+          state.chest.pendingOpens = 0;
         }
         if (state.progression) {
           state.progression.level = Game.CONFIG.EXP.START_LEVEL;
@@ -2371,13 +3681,17 @@
           state.progression.pendingLevelUps = 0;
         }
         if (state.boss) {
+          var scaledBossHp = Math.round(Game.CONFIG.BOSS.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1));
+          state.boss.name = stageCfg ? stageCfg.bossName : Game.CONFIG.BOSS.NAME;
           state.boss.active = false;
           state.boss.spawned = false;
           state.boss.defeated = false;
+          state.boss.duelMode = false;
+          state.boss.victoryDelayTimer = 0;
           state.boss.entity = null;
           state.boss.phase = 1;
-          state.boss.hp = Game.CONFIG.BOSS.MAX_HP;
-          state.boss.maxHp = Game.CONFIG.BOSS.MAX_HP;
+          state.boss.hp = scaledBossHp;
+          state.boss.maxHp = scaledBossHp;
           state.boss.bannerTitle = '';
           state.boss.bannerSubtitle = '';
           state.boss.bannerTimer = 0;
@@ -2403,9 +3717,13 @@
       updateSpawner(dt, state);
       rebuildEnemyGrid();
       updateWeapons(dt, state);
+      updateUltimateLaser(dt, state);
+      updateGroundZones(dt, state);
+      updateEnemyStatusEffects(dt, state);
       updateEnemies(dt, state);
       updateExpGems(dt, state);
       updatePotions(dt, state);
+      updateChests(dt, state);
       updateEffects(dt);
       state.combat.activeEnemyCount = enemyPool.activeCount;
       state.combat.activeGemCount = expGemPool.activeCount;
@@ -2416,12 +3734,16 @@
     revivePlayer: revivePlayer,
     spawnBoss: spawnBoss,
     damageEnemy: damageEnemy,
+    getStageConfig: getStageConfig,
+    getPlayerAtkMult: getPlayerAtkMult,
     getExpForLevel: getExpForLevel,
     grantPlayerExp: grantPlayerExp,
     resolveEvolutionStageIndex: resolveEvolutionStageIndex,
     checkAndTriggerEvolution: checkAndTriggerEvolution,
     spawnExpGem: spawnExpGem,
     spawnPotion: spawnPotion,
+    spawnChest: spawnChest,
+    spawnFootstepDust: spawnFootstepDust,
     spawnFloatingText: spawnFloatingText,
     recalcPlayerStats: recalcPlayerStats,
     rollUpgradeChoices: rollUpgradeChoices,
@@ -2444,10 +3766,14 @@
     getEnemyPool: function () { return enemyPool; },
     getProjectilePool: function () { return projectilePool; },
     getGroundEffectPool: function () { return groundEffectPool; },
+    getGroundZonePool: function () { return groundZonePool; },
+    getMeteorPool: function () { return meteorPool; },
+    getThunderStrikePool: function () { return thunderStrikePool; },
     getLightningPool: function () { return lightningPool; },
     getParticlePool: function () { return particlePool; },
     getExpGemPool: function () { return expGemPool; },
     getPotionPool: function () { return potionPool; },
+    getChestPool: function () { return chestPool; },
     getFloatingTextPool: function () { return floatingTextPool; },
     getEnemyGrid: function () { return enemyGrid; },
     getOrbitSwords: function () { return orbitSwords; },

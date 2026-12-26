@@ -59,6 +59,12 @@
         </div>
       </div>
 
+      <!-- 关卡徽章与永久基础攻击加成条（位于左上角 HUD 下方，紧凑不遮挡） -->
+      <div id="sub-hud">
+        <span id="hud-stage" class="hud-stage-badge">第1关 · 暗影竞技场</span>
+        <span id="hud-atk-bonus" class="hud-atk-badge">永久攻击 +0%</span>
+      </div>
+
       <!-- 关底 Boss 大血条（倒计时剩余 30 秒时于顶部经验条下方居中展开） -->
       <div id="boss-hud" class="is-hidden" aria-label="关底 Boss 血条">
         <div class="boss-hud-header">
@@ -71,7 +77,7 @@
             <span id="boss-name">暗影猫王</span>
             <span id="boss-phase-badge" class="boss-phase-badge is-hidden">二阶段</span>
           </div>
-          <span id="boss-hp-text" class="boss-hp-text">2200 / 2200</span>
+          <span id="boss-hp-text" class="boss-hp-text">4200 / 4200</span>
         </div>
         <div class="boss-hp-track">
           <div id="boss-hp-fill"></div>
@@ -82,7 +88,7 @@
       <!-- Boss 出场 / 二阶段醒目提示横幅（不阻挡操控） -->
       <div id="boss-banner" class="is-hidden" aria-live="polite">
         <div id="boss-banner-title" class="boss-banner-title">关底 Boss 降临</div>
-        <div id="boss-banner-sub" class="boss-banner-sub">「暗影猫王」现身！击败它或撑过倒计时即可通关</div>
+        <div id="boss-banner-sub" class="boss-banner-sub">「暗影猫王」现身！亲手击败它方可通关！</div>
       </div>
 
       <!-- 4 阶形态进化金色横幅（不阻挡操控） -->
@@ -116,11 +122,11 @@
         <span id="ult-cd-text" class="ult-cd-text"></span>
       </button>
 
-      <!-- 三选一升级弹窗（升级时自动暂停战斗） -->
+      <!-- 三选一升级 / 奇遇宝箱抽卡弹窗（弹出时自动暂停战斗） -->
       <div id="upgrade-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
         <div class="modal-panel upgrade-panel">
           <div class="upgrade-header">
-            <span class="upgrade-kicker">LEVEL UP!</span>
+            <span id="upgrade-kicker" class="upgrade-kicker">LEVEL UP!</span>
             <h2 id="upgrade-title">升级至 Lv.2 · 选择一项强化</h2>
           </div>
           <div id="upgrade-cards" class="upgrade-cards"></div>
@@ -132,7 +138,8 @@
       <div id="pause-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="modal-panel pause-panel">
           <h2 id="pause-title">战斗已暂停</h2>
-          <p id="pause-summary" class="pause-summary">剩余 03:00 · 已击杀 0</p>
+          <p id="pause-summary" class="pause-summary">第 1 关 · 剩余 03:00 · 已击杀 0</p>
+          <p id="pause-atk-bonus" class="pause-atk">永久攻击加成：+0%</p>
           <button id="btn-resume" class="primary-btn" type="button">继续战斗</button>
         </div>
       </div>
@@ -150,12 +157,14 @@
         </div>
       </div>
 
-      <!-- 局终结算弹窗（通关 / 失败 + 完整重置重新开始） -->
+      <!-- 局终结算弹窗（通关进入下一关 / 重玩本关 / 永久攻击加成展示） -->
       <div id="result-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="result-title">
         <div class="modal-panel result-panel">
           <span id="result-badge" class="result-badge">VICTORY</span>
-          <h2 id="result-title">挑战通关！</h2>
+          <h2 id="result-title">通关成功！</h2>
           <p id="result-subtitle" class="result-subtitle">成功击败关底 Boss「暗影猫王」</p>
+          <div id="result-reward-banner" class="result-reward-banner is-hidden">首通奖励：永久基础攻击 +8%！</div>
+          <div id="result-atk-line" class="result-atk-line">当前永久攻击加成：+0%</div>
           <div class="result-stats">
             <div class="result-stat-card">
               <span class="result-stat-label">存活时间</span>
@@ -170,7 +179,10 @@
               <span id="result-level" class="result-stat-val">Lv.1</span>
             </div>
           </div>
-          <button id="btn-restart" class="primary-btn" type="button">重新开始</button>
+          <div class="modal-actions result-actions">
+            <button id="btn-next-stage" class="primary-btn is-hidden" type="button">进入下一关（第 2 关）</button>
+            <button id="btn-restart" class="primary-btn" type="button">重新开始</button>
+          </div>
         </div>
       </div>
     </div>

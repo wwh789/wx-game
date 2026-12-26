@@ -19,6 +19,7 @@
     kill: 0,
     exp: 0,
     potion: 0,
+    chest: 0,
     levelup: 0,
     ultimate: 0
   };
@@ -242,6 +243,38 @@
     return true;
   }
 
+  function playChestPickup() {
+    var cCfg = Game.CONFIG.AUDIO.CHEST;
+    if (!cCfg || !canTrigger('chest', cCfg.throttleMs)) {
+      return false;
+    }
+
+    var ctx = audioCtx;
+    var t0 = ctx.currentTime;
+    var notes = cCfg.notes;
+    var step = cCfg.stepDelay;
+    var nDur = cCfg.noteDuration;
+
+    for (var i = 0; i < notes.length; i++) {
+      var start = t0 + i * step;
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = i >= notes.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(notes[i], start);
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(cCfg.gain, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + nDur);
+
+      osc.connect(gain);
+      gain.connect(masterGain);
+      trackVoice(osc);
+      osc.start(start);
+      osc.stop(start + nDur + 0.02);
+    }
+    return true;
+  }
+
   function playLevelUp() {
     var lCfg = Game.CONFIG.AUDIO.LEVEL_UP;
     if (!canTrigger('levelup', lCfg.throttleMs)) {
@@ -333,6 +366,140 @@
     return true;
   }
 
+  // 2 秒扫射激光动态音调节点引用（随摇杆甩动角速度实时调制激光啸叫）
+  var activeLaserShriekOsc = null;
+  var activeLaserEndTime = 0;
+
+  function playUltimateLaser() {
+    var uCfg = Game.CONFIG.AUDIO.ULTIMATE;
+    if (!canTrigger('ultimate', uCfg.throttleMs)) {
+      return false;
+    }
+
+    var ctx = audioCtx;
+    var t0 = ctx.currentTime;
+    var chargeDur = uCfg.chargeDuration || 0.12;
+    var beamDur = uCfg.beamDuration || 2.0;
+    var totalDur = chargeDur + beamDur;
+    activeLaserEndTime = t0 + totalDur;
+
+    // 1. 0.12s 聚光星芒蓄力高频拉升音
+    var chOsc = ctx.createOscillator();
+    var chGain = ctx.createGain();
+    chOsc.type = 'triangle';
+    chOsc.frequency.setValueAtTime(uCfg.chargeStartFreq || 320, t0);
+    chOsc.frequency.exponentialRampToValueAtTime(uCfg.chargeEndFreq || 1180, t0 + chargeDur);
+
+    chGain.gain.setValueAtTime(0.001, t0);
+    chGain.gain.linearRampToValueAtTime(uCfg.chargeGain || 0.24, t0 + chargeDur * 0.85);
+    chGain.gain.exponentialRampToValueAtTime(0.001, t0 + chargeDur + 0.04);
+
+    chOsc.connect(chGain);
+    chGain.connect(masterGain);
+    trackVoice(chOsc);
+    chOsc.start(t0);
+    chOsc.stop(t0 + chargeDur + 0.05);
+
+    // 2. 2.0s 低频能量轰鸣（锯齿波低通震鸣）
+    var tBeam = t0 + chargeDur;
+    var roarOsc = ctx.createOscillator();
+    var roarFilter = ctx.createBiquadFilter();
+    var roarGain = ctx.createGain();
+    roarOsc.type = 'sawtooth';
+    roarOsc.frequency.setValueAtTime((uCfg.roarFreq || 78) * 1.35, tBeam);
+    roarOsc.frequency.exponentialRampToValueAtTime(uCfg.roarFreq || 78, tBeam + 0.18);
+    roarOsc.frequency.setValueAtTime(uCfg.roarFreq || 78, tBeam + beamDur - 0.22);
+    roarOsc.frequency.exponentialRampToValueAtTime(42, tBeam + beamDur);
+
+    roarFilter.type = 'lowpass';
+    roarFilter.frequency.setValueAtTime(420, tBeam);
+    roarFilter.frequency.linearRampToValueAtTime(260, tBeam + beamDur);
+    roarFilter.Q.value = 3.6;
+
+    roarGain.gain.setValueAtTime(0.001, tBeam);
+    roarGain.gain.linearRampToValueAtTime(uCfg.roarGain || 0.34, tBeam + 0.06);
+    roarGain.gain.setValueAtTime((uCfg.roarGain || 0.34) * 0.88, tBeam + beamDur - 0.18);
+    roarGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
+
+    roarOsc.connect(roarFilter);
+    roarFilter.connect(roarGain);
+    roarGain.connect(masterGain);
+    trackVoice(roarOsc);
+    roarOsc.start(tBeam);
+    roarOsc.stop(tBeam + beamDur + 0.02);
+
+    // 3. 2.0s 高能激光扫射啸叫（随摇杆旋转速度实时抬高音调）
+    var shriekOsc = ctx.createOscillator();
+    var shriekFilter = ctx.createBiquadFilter();
+    var shriekGain = ctx.createGain();
+    shriekOsc.type = 'sawtooth';
+    shriekOsc.frequency.setValueAtTime(uCfg.shriekBaseFreq || 540, tBeam);
+
+    shriekFilter.type = 'bandpass';
+    shriekFilter.frequency.setValueAtTime(1150, tBeam);
+    shriekFilter.Q.value = 2.4;
+
+    shriekGain.gain.setValueAtTime(0.001, tBeam);
+    shriekGain.gain.linearRampToValueAtTime(uCfg.shriekGain || 0.15, tBeam + 0.07);
+    shriekGain.gain.setValueAtTime((uCfg.shriekGain || 0.15) * 0.85, tBeam + beamDur - 0.20);
+    shriekGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
+
+    shriekOsc.connect(shriekFilter);
+    shriekFilter.connect(shriekGain);
+    shriekGain.connect(masterGain);
+    activeLaserShriekOsc = shriekOsc;
+    trackVoice(shriekOsc);
+    shriekOsc.onended = function () {
+      if (activeLaserShriekOsc === shriekOsc) {
+        activeLaserShriekOsc = null;
+      }
+      activeVoices -= 1;
+      if (activeVoices < 0) activeVoices = 0;
+    };
+    shriekOsc.start(tBeam);
+    shriekOsc.stop(tBeam + beamDur + 0.02);
+
+    // 4. 持续气浪白噪喷流（循环复用 noiseBuffer）
+    if (noiseBuffer) {
+      var noise = ctx.createBufferSource();
+      var nFilter = ctx.createBiquadFilter();
+      var nGain = ctx.createGain();
+      noise.buffer = noiseBuffer;
+      noise.loop = true;
+
+      nFilter.type = 'bandpass';
+      nFilter.frequency.setValueAtTime(uCfg.noiseFilterFreq || 1050, tBeam);
+      nFilter.Q.value = 1.2;
+
+      nGain.gain.setValueAtTime(0.001, tBeam);
+      nGain.gain.linearRampToValueAtTime(uCfg.noiseGain || 0.22, tBeam + 0.06);
+      nGain.gain.setValueAtTime((uCfg.noiseGain || 0.22) * 0.80, tBeam + beamDur - 0.20);
+      nGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
+
+      noise.connect(nFilter);
+      nFilter.connect(nGain);
+      nGain.connect(masterGain);
+      trackVoice(noise);
+      noise.start(tBeam);
+      noise.stop(tBeam + beamDur + 0.02);
+    }
+
+    return true;
+  }
+
+  function modulateUltimateLaser(absAngularVel) {
+    if (!audioCtx || !activeLaserShriekOsc || audioCtx.currentTime >= activeLaserEndTime) {
+      return;
+    }
+    var baseF = Game.CONFIG.AUDIO.ULTIMATE.shriekBaseFreq || 540;
+    var boost = Math.min(340, absAngularVel * 46);
+    try {
+      activeLaserShriekOsc.frequency.setTargetAtTime(baseF + boost, audioCtx.currentTime, 0.03);
+    } catch (err) {
+      // 忽略已结束节点的调度异常
+    }
+  }
+
   function applyMasterMute() {
     if (!audioCtx || !masterGain) {
       return;
@@ -398,7 +565,10 @@
     playKill: playKill,
     playExpPickup: playExpPickup,
     playHealPickup: playHealPickup,
+    playChestPickup: playChestPickup,
     playLevelUp: playLevelUp,
-    playUltimate: playUltimate
+    playUltimate: playUltimate,
+    playUltimateLaser: playUltimateLaser,
+    modulateUltimateLaser: modulateUltimateLaser
   };
 })(window.Game = window.Game || {});

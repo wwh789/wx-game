@@ -5,6 +5,15 @@
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
   Game.CONFIG = {
+    // 局外轻继承：每首通 1 关永久增加基础攻击力比例（0.08 = +8%，乘算到所有武器和大招伤害）
+    PERMA_ATK_BONUS_PER_CLEAR: 0.08,
+
+    // 局外持久化存档配置（localStorage）
+    META: {
+      STORAGE_KEY: 'orange_cat_survivor_meta_v12',
+      DEFAULT_STAGE: 1
+    },
+
     // 9:16 逻辑画布与高 DPI 缩放配置
     CANVAS: {
       DESIGN_WIDTH: 540,
@@ -26,23 +35,47 @@
       SHAKE: {
         ULTIMATE_INTENSITY: 11,
         ULTIMATE_DURATION: 0.34,
-        BOSS_DEATH_INTENSITY: 16,
-        BOSS_DEATH_DURATION: 0.56,
+        LASER_HUM_INTENSITY: 2.8, // 激光扫射期间持续微幅高频震动
+        METEOR_IMPACT_INTENSITY: 7.8,
+        METEOR_IMPACT_DURATION: 0.24,
+        THUNDER_STRIKE_INTENSITY: 5.4,
+        THUNDER_STRIKE_DURATION: 0.18,
+        BOSS_DEATH_INTENSITY: 18,
+        BOSS_DEATH_DURATION: 0.60,
         BOSS_PHASE2_INTENSITY: 7,
         BOSS_PHASE2_DURATION: 0.28,
-        FREQUENCY: 44
+        FIREBALL_MAX_INTENSITY: 4.4,
+        FIREBALL_MAX_DURATION: 0.16,
+        FREQUENCY: 48
       }
     },
 
-    // 全部高频战斗实体对象池预分配配置
+    // v1.4 独立切图透明 PNG 资产路径表（全部由 assets/vfx_skills_sheet.png 预处理切出，file:// 直接加载）
+    VFX_ASSETS: {
+      iceCluster1: 'assets/vfx_ice_cluster_1.png',
+      iceCluster2: 'assets/vfx_ice_cluster_2.png',
+      meteor: 'assets/vfx_meteor.png',
+      lavaCrater: 'assets/vfx_lava_crater.png',
+      lightningCrater: 'assets/vfx_lightning_crater.png',
+      frostArray: 'assets/vfx_frost_array.png',
+      fireBlaze: 'assets/vfx_fire_blaze.png',
+      electricRing: 'assets/vfx_electric_ring.png',
+      starlightCore: 'assets/vfx_starlight_core.png'
+    },
+
+    // 全部高频战斗实体对象池预分配配置（v1.4：新增持久地面区域池上限 28 + 天降陨石/天雷池）
     POOL: {
       ENEMY_INITIAL_CAPACITY: 350,
       PROJECTILE_INITIAL_CAPACITY: 64,
-      GROUND_EFFECT_INITIAL_CAPACITY: 44,
-      LIGHTNING_INITIAL_CAPACITY: 24,
-      PARTICLE_INITIAL_CAPACITY: 280,
+      GROUND_EFFECT_INITIAL_CAPACITY: 96,
+      GROUND_ZONE_MAX_CAPACITY: 28, // 统一管理冰霜地、陨石焦坑火海、感电雷坑电网，超出自动回收最旧
+      METEOR_INITIAL_CAPACITY: 24,
+      THUNDER_STRIKE_INITIAL_CAPACITY: 24,
+      LIGHTNING_INITIAL_CAPACITY: 32,
+      PARTICLE_INITIAL_CAPACITY: 560,
       EXP_GEM_INITIAL_CAPACITY: 280,
       POTION_INITIAL_CAPACITY: 24,
+      CHEST_INITIAL_CAPACITY: 4,
       FLOATING_TEXT_INITIAL_CAPACITY: 120
     },
 
@@ -55,26 +88,28 @@
       HASH_PRIME_Y: 19349663
     },
 
-    // 第 1 层：深色竞技场网格地砖背景配置
+    // 第 1 层：深青黑暗雾仙侠竞技场网格地砖背景配置（压暗网格透明度约 30%，衬托 lighter 霓虹光效）
     ARENA: {
-      BG_COLOR: '#121622',
+      BG_COLOR: '#090E14',
+      MIST_CENTER_COLOR: 'rgba(18, 42, 54, 0.24)',
+      MIST_MID_COLOR: 'rgba(10, 22, 32, 0.08)',
       TILE_SIZE: 72,
       MAJOR_GRID_EVERY: 4,
-      TILE_ALT_COLOR: 'rgba(255, 255, 255, 0.018)',
-      GRID_LINE_COLOR: 'rgba(130, 155, 210, 0.10)',
+      TILE_ALT_COLOR: 'rgba(130, 210, 235, 0.012)',
+      GRID_LINE_COLOR: 'rgba(102, 162, 198, 0.068)',
       GRID_LINE_WIDTH: 1,
-      MAJOR_GRID_LINE_COLOR: 'rgba(155, 185, 245, 0.20)',
-      MAJOR_GRID_LINE_WIDTH: 1.5,
-      INTERSECTION_DOT_RADIUS: 2,
-      INTERSECTION_DOT_COLOR: 'rgba(180, 205, 255, 0.26)',
+      MAJOR_GRID_LINE_COLOR: 'rgba(128, 192, 228, 0.138)',
+      MAJOR_GRID_LINE_WIDTH: 1.4,
+      INTERSECTION_DOT_RADIUS: 1.8,
+      INTERSECTION_DOT_COLOR: 'rgba(148, 212, 242, 0.18)',
       ORIGIN_RING_RADIUS: 108,
       ORIGIN_RING_INNER_RADIUS: 64,
       ORIGIN_CROSS_SIZE: 16,
-      ORIGIN_COLOR: 'rgba(255, 214, 130, 0.14)',
-      ORIGIN_LINE_WIDTH: 2,
-      VIGNETTE_INNER_RATIO: 0.42,
+      ORIGIN_COLOR: 'rgba(255, 214, 130, 0.10)',
+      ORIGIN_LINE_WIDTH: 1.8,
+      VIGNETTE_INNER_RATIO: 0.36,
       VIGNETTE_OUTER_RATIO: 0.88,
-      VIGNETTE_EDGE_COLOR: 'rgba(5, 7, 14, 0.50)'
+      VIGNETTE_EDGE_COLOR: 'rgba(3, 6, 10, 0.62)'
     },
 
     // 第 5 层：主角（Q 版橘猫）基础属性、受击反馈与矢量绘制配置
@@ -212,15 +247,46 @@
       // 真实 PNG 立绘程序化动画与 4 阶脚底光圈/法阵配置（受击半径始终锁死 PLAYER.RADIUS）
       SPRITE_ANIM: {
         FOOT_ANCHOR_OFFSET_Y: 20, // 脚底中心锚点相对碰撞圆心的 Y 偏移
-        MAX_TILT_RAD: 0.105, // ±6° 左右倾角摆动
-        SQUASH_AMP: 0.068, // 移动 Q 弹压扁拉伸幅度
-        BREATHE_FREQ: 3.1, // 待机极轻微呼吸频率
-        BREATHE_AMP: 0.025, // 待机呼吸幅度
-        WALK_HOP_Y: 4.0, // 移动轻弹跳幅度
+        MAX_TILT_RAD: 0.085, // 跑动轻微摇摆倾角
+        LEAN_SKEW_MAX: 0.11, // 水平移动前倾错切（skew）最大幅度
+        LEAN_SMOOTH_SPEED: 14, // 前倾平滑过渡速度
+        SQUASH_AMP: 0.092, // 起跳微拉伸、落地微压扁（Squash & Stretch）幅度
+        BREATHE_FREQ: 3.1, // 待机柔和呼吸频率
+        BREATHE_AMP: 0.032, // 待机呼吸幅度
+        WALK_HOP_Y: 7.5, // 明快的弹跳起伏高度（hop = |sin(walkPhase)|）
         HURT_TINT_ALPHA: 0.45,
         HURT_FLASH_RING_RADIUS: 34,
-        SHADOW_RX_RATIO: 0.34,
-        SHADOW_RY_RATIO: 0.14,
+        // 动态接地阴影（随跳跃高度动态缩放，把角色牢牢“踩”在地面上）
+        SHADOW_RX_RATIO: 0.36,
+        SHADOW_RY_RATIO: 0.145,
+        SHADOW_HOP_SHRINK: 0.28,
+        SHADOW_OUTER_COLOR: 'rgba(2, 5, 10, 0.34)',
+        SHADOW_CORE_COLOR: 'rgba(2, 4, 8, 0.62)',
+        // 脚步扬尘微粒（每半个步频在脚后跟生成 1~2 颗淡色小微尘，复用粒子池）
+        DUST_COUNT_MIN: 1,
+        DUST_COUNT_MAX: 2,
+        DUST_COLOR: 'rgba(205, 224, 238, 0.64)',
+        DUST_RADIUS_MIN: 2.8,
+        DUST_RADIUS_MAX: 4.8,
+        DUST_LIFE_MIN: 0.22,
+        DUST_LIFE_MAX: 0.36,
+        DUST_SPEED_MIN: 22,
+        DUST_SPEED_MAX: 54,
+        // 大招或升级进化时的 0.25s 弹性缩放回弹
+        ACTION_POP_DURATION: 0.25,
+        ACTION_POP_AMP: 0.24,
+        // Lv.10 霸王猫与 Lv.15 圣尊橘神移动金色残影（Motion Trail）
+        TRAIL_MIN_STAGE_INDEX: 2,
+        TRAIL_SLOTS: 3,
+        TRAIL_SAMPLE_INTERVAL: 0.045,
+        TRAIL_FADE_SPEED: 4.2,
+        TRAIL_ALPHAS: [0.22, 0.13, 0.06],
+        TRAIL_TINT_COLOR: 'rgba(255, 206, 84, 0.22)',
+        // 背景底色与橘猫之间的淡暖色环境光圈（消除抠图纸片感）
+        WARM_AURA_RADIUS_RATIO: 0.68,
+        WARM_AURA_INNER: 'rgba(255, 186, 86, 0.24)',
+        WARM_AURA_MID: 'rgba(255, 148, 52, 0.09)',
+        WARM_AURA_OUTER: 'rgba(255, 130, 40, 0)',
         AURA_TILT_Y: 0.48, // 脚底法阵透视压扁比例
         TIERS: [
           // 1阶：白金单圈
@@ -325,13 +391,12 @@
       BANNER_DURATION: 2.4
     },
 
-    // 经验豆掉落、磁吸拾取、自动合并与升级曲线配置
+    // 经验豆掉落、磁吸拾取、自动合并与升级曲线配置（v1.2 重调：25s 首升 → 0:55 Lv.5 → 1:40 Lv.10 → 2:15~2:25 Lv.15）
     EXP: {
       START_LEVEL: 1,
-      // 严格调低前 2 级经验，保证正常游玩前 20~30 秒内必触发首次升级
-      LEVEL_THRESHOLDS: [5, 10, 16, 24, 34, 46, 60, 76, 94, 115, 138, 164],
-      GROWTH_BASE_INCREMENT: 28,
-      GROWTH_EXTRA_PER_LEVEL: 5,
+      LEVEL_THRESHOLDS: [8, 15, 25, 38, 46, 54, 62, 70, 78, 86, 94, 102, 112, 122],
+      GROWTH_BASE_INCREMENT: 20,
+      GROWTH_EXTRA_PER_LEVEL: 4,
 
       // 地面经验豆数量上限与自动合豆参数（保 300 怪流畅帧率）
       MAX_GROUND_GEMS: 250,
@@ -350,10 +415,11 @@
       COLLECT_SPARK_COUNT: 2,
       COLLECT_SPARK_COLOR: '#8CF7FF',
 
-      // 3 档视觉外观（普通小豆 / 中等经验豆 / 合并高经验大豆）
+      // 4 档视觉外观（小怪绿豆 / 冲锋怪蓝紫豆 / 坦克高价值紫金豆 / 合豆超级金晶）
       SPRITE_SCALE: 2,
-      MEDIUM_VALUE_THRESHOLD: 3,
-      LARGE_VALUE_THRESHOLD: 8,
+      CHARGER_VALUE_THRESHOLD: 4,
+      TANK_VALUE_THRESHOLD: 8,
+      SUPER_VALUE_THRESHOLD: 18,
       TIERS: [
         {
           radius: 5.5,
@@ -363,20 +429,72 @@
           rimColor: '#13573B'
         },
         {
-          radius: 7.2,
-          fillColor: '#4DCBFF',
-          coreColor: '#EEFBFF',
-          glowColor: 'rgba(77, 203, 255, 0.40)',
-          rimColor: '#12466B'
+          radius: 7.8,
+          fillColor: '#8B7BFF',
+          coreColor: '#F3EEFF',
+          glowColor: 'rgba(148, 126, 255, 0.44)',
+          rimColor: '#2B1C66'
         },
         {
           radius: 9.8,
+          fillColor: '#D670FF',
+          coreColor: '#FFF3A6',
+          glowColor: 'rgba(232, 152, 255, 0.52)',
+          rimColor: '#5B1A6E'
+        },
+        {
+          radius: 11.4,
           fillColor: '#FFD054',
-          coreColor: '#FFF9E2',
-          glowColor: 'rgba(255, 196, 72, 0.48)',
+          coreColor: '#FFFBE6',
+          glowColor: 'rgba(255, 206, 78, 0.58)',
           rimColor: '#7A3E0A'
         }
       ]
+    },
+
+    // 周期性掉落奇遇宝箱（每 DROP_INTERVAL 秒就绪，击杀下一只怪原地掉落，靠近拾取免费三选一）
+    CHEST: {
+      DROP_INTERVAL: 35, // 宝箱就绪间隔（秒）
+      MAX_ACTIVE_CHESTS: 2, // 同屏最多同时存在 2 个未拾取宝箱
+      MAGNET_RADIUS: 118, // 靠近自动吸取半径（实际取 Math.max(player.pickupRadius, MAGNET_RADIUS)）
+      COLLECT_RADIUS: 28,
+      RECOIL_DURATION: 0.10,
+      RECOIL_SPEED: 110,
+      PULL_INITIAL_SPEED: 260,
+      PULL_ACCELERATION: 1750,
+      PULL_MAX_SPEED: 880,
+      BOB_FREQ: 5.6,
+      BOB_AMP: 4.2,
+      PULSE_FREQ: 4.8,
+      SPARK_COUNT: 22,
+      SPARK_COLOR: '#FFE672',
+      WAVE_RADIUS: 165,
+      WAVE_DURATION: 0.46,
+      WAVE_FILL_COLOR: 'rgba(255, 214, 78, 0.16)',
+      WAVE_STROKE_COLOR: 'rgba(255, 236, 138, 0.88)',
+      VISUAL: {
+        WIDTH: 28,
+        HEIGHT: 23,
+        SPRITE_SCALE: 2,
+        BODY_COLOR: '#D6831E',
+        LID_COLOR: '#F5AD2F',
+        TRIM_COLOR: '#FFE98A',
+        RIM_COLOR: '#4D2207',
+        GEM_COLOR: '#5EF2FF',
+        GLOW_INNER: 'rgba(255, 224, 92, 0.52)',
+        GLOW_OUTER: 'rgba(255, 190, 48, 0)',
+        RING_COLOR: 'rgba(255, 232, 128, 0.78)'
+      },
+      EDGE_ARROW: {
+        MARGIN_X: 28,
+        MARGIN_TOP: 92,
+        MARGIN_BOTTOM: 104,
+        RADIUS: 15,
+        ARROW_SIZE: 10,
+        BG_COLOR: 'rgba(42, 26, 8, 0.88)',
+        BORDER_COLOR: '#FFE066',
+        ARROW_COLOR: '#FFF2A8'
+      }
     },
 
     // 三选一升级弹窗与 4 种通用被动构筑配置
@@ -433,7 +551,7 @@
       }
     },
 
-    // 4 种自动武器配置（v1.1：统一宽容碰撞 = 视觉半径 × HITBOX_SCALE，放大视觉辨识度与极寒表现）
+    // 4 种自动武器配置（v1.3：径向朝外仙侠光剑 + 四大武器满级 Lv.5 lighter 叠光觉醒特效 + 1.18x 宽容碰撞）
     WEAPONS: {
       MAX_LEVEL: 5,
       HITBOX_SCALE: 1.18, // 宽容碰撞铁律：实际碰撞半径 = 视觉半径 × 1.18
@@ -449,28 +567,48 @@
         key: 'orbitSword',
         name: '环绕飞剑',
         shortName: '飞剑',
-        unlockDesc: '召唤 2 把飞剑环绕护体并持续切割近敌',
+        unlockDesc: '召唤 2 把径向仙侠光剑紧身环绕，剑尖朝外横扫近敌',
         accentColor: '#72F5FF',
         badgeBg: 'rgba(56, 212, 240, 0.18)',
-        visualScaleBase: 1.7, // 基础剑身整体放大至 1.7 倍
+        // 紧身轨道半径（52px 贴近 Lv.1 光环外缘；高阶形态小幅外扩）
+        orbitRadiusBase: 52,
+        stageRadiusOffsets: [0, 6, 14, 22], // 主角 1~4 阶体型变大时的轨道小幅自适应外扩
+        visualScaleBase: 1.45, // 修长锐利仙侠光剑基准缩放
         levelScaleStep: 0.08, // 每升 1 级尺寸递增 8%
-        bladeVisualRadius: 15, // 1.0 倍基准视觉判定半径（实际视觉半径 = bladeVisualRadius × 当前倍率）
-        knockbackSpeed: 120,
-        trailArcRad: (35 * Math.PI) / 180, // 随旋转方向拖出 35° 青蓝剑气弧形拖尾
-        trailWidthBase: 9.5,
-        bladeColor: '#D6FDFF',
-        bladeEdgeColor: '#36D9F8',
+        bladeVisualRadius: 18, // 基准视觉判定半径（配合宽幅彗星流光带消除剑间漏怪空隙）
+        knockbackSpeed: 125,
+        trailArcRad: (46 * Math.PI) / 180, // 普通级尖尾彗星弧形流光带（46°）
+        trailSegments: 10,
+        trailWidthBase: 13,
+        bladeGlowColor: 'rgba(42, 218, 255, 0.34)',
+        bladeColor: '#5EEBFF',
+        bladeEdgeColor: '#B8FBFF',
         bladeCoreColor: '#FFFFFF',
         hiltColor: '#FFD670',
-        trailOuterColor: 'rgba(64, 214, 255, 0.24)',
-        trailInnerColor: 'rgba(150, 248, 255, 0.48)',
+        trailGlowColor: 'rgba(34, 198, 255, 0.24)',
+        trailMidColor: 'rgba(92, 236, 255, 0.56)',
+        trailCoreColor: 'rgba(232, 253, 255, 0.85)',
         sparkColor: '#8DF7FF',
+        // 满级（Lv.5）万剑金轮：炽金白芯流光飞剑 + 65° 彗星金色光轮 + 细长十字星芒斩击火花
+        maxBladeGlowColor: 'rgba(255, 168, 36, 0.42)',
+        maxBladeColor: '#FFCE45',
+        maxBladeEdgeColor: '#FFF3AE',
+        maxBladeCoreColor: '#FFFFFF',
+        maxHiltColor: '#66F6FF',
+        maxTrailArcRad: (65 * Math.PI) / 180, // 满级拖尾拉长至 65° 形成锐利高速金色光轮
+        maxTrailSegments: 14,
+        maxTrailWidthMult: 1.32,
+        maxTrailGlowColor: 'rgba(255, 138, 24, 0.30)',
+        maxTrailMidColor: 'rgba(255, 212, 72, 0.68)',
+        maxTrailCoreColor: 'rgba(255, 252, 224, 0.94)',
+        maxStarSparkCount: 2,
+        maxStarSparkColor: '#FFE066',
         levels: [
-          { count: 2, damage: 16, radius: 84, angularSpeed: 3.1, bladeLength: 28, hitInterval: 0.28, upgradeDesc: '召唤 2 把巨剑环绕切割' },
-          { count: 3, damage: 21, radius: 92, angularSpeed: 3.35, bladeLength: 29, hitInterval: 0.26, upgradeDesc: '飞剑 +1（共 3 把），剑身更大、伤害提升' },
-          { count: 4, damage: 27, radius: 102, angularSpeed: 3.6, bladeLength: 30, hitInterval: 0.24, upgradeDesc: '飞剑 +1（共 4 把），剑气范围与转速提升' },
-          { count: 5, damage: 34, radius: 112, angularSpeed: 3.9, bladeLength: 31, hitInterval: 0.22, upgradeDesc: '飞剑 +1（共 5 把），大范围高速绞杀' },
-          { count: 6, damage: 44, radius: 124, angularSpeed: 4.25, bladeLength: 32, hitInterval: 0.20, upgradeDesc: '满级 6 剑御剑阵，剑身与护体半径拉满' }
+          { count: 2, damage: 17, radiusOffset: 0, angularSpeed: 3.15, bladeLength: 32, hitInterval: 0.27, upgradeDesc: '召唤 2 把仙侠光剑剑尖朝外紧身护体' },
+          { count: 3, damage: 22, radiusOffset: 2, angularSpeed: 3.45, bladeLength: 33, hitInterval: 0.25, upgradeDesc: '飞剑 +1（共 3 把），剑身更修长、伤害提升' },
+          { count: 4, damage: 28, radiusOffset: 4, angularSpeed: 3.75, bladeLength: 34, hitInterval: 0.23, upgradeDesc: '飞剑 +1（共 4 把），彗星剑气提速横扫' },
+          { count: 5, damage: 36, radiusOffset: 6, angularSpeed: 4.10, bladeLength: 35, hitInterval: 0.21, upgradeDesc: '飞剑 +1（共 5 把），高速流光护体剑阵' },
+          { count: 6, damage: 48, radiusOffset: 8, angularSpeed: 4.75, bladeLength: 37, hitInterval: 0.19, upgradeDesc: '【万剑金轮】6 把炽金白芯光剑连成 65° 金色光轮，命中爆十字星芒' }
         ]
       },
 
@@ -481,25 +619,62 @@
         unlockDesc: '周期劈向近敌并在 3 名敌人间链式弹射',
         accentColor: '#FFE066',
         badgeBg: 'rgba(255, 224, 102, 0.18)',
-        boltDuration: 0.26,
-        skyDropOffsetY: 122,
-        jaggedSegments: 5,
+        boltDuration: 0.24,
+        skyDropOffsetY: 126,
+        jaggedSegments: 6,
         jaggedAmplitude: 13,
-        glowColor: 'rgba(72, 206, 255, 0.28)', // 外层低透明电光描边
-        outerColor: 'rgba(120, 232, 255, 0.84)',
-        coreColor: '#FFFDF4',
-        glowWidth: 15.5,
-        outerWidth: 8.2,
-        coreWidth: 3.6,
-        nodeRadius: 6.8,
+        glowColor: 'rgba(64, 186, 255, 0.28)',
+        outerColor: 'rgba(110, 238, 255, 0.88)',
+        coreColor: '#FFFFFF',
+        glowWidth: 8.5,
+        outerWidth: 3.4,
+        coreWidth: 1.3,
+        impactStarRadius: 11,
         knockbackSpeed: 75,
         sparkColor: '#B8F3FF',
+        // v1.4 Lv.3~5 质变：垂直天雷落坑（vfx_lightning_crater + vfx_electric_ring）+ 感电状态持续雷击
+        skyStrikeDuration: 0.34,
+        skyStrikeStagger: 0.11,
+        skyStrikeGlowWidth: 26,
+        skyStrikeOuterWidth: 11,
+        skyStrikeCoreWidth: 4.2,
+        skyStrikeGlowColor: 'rgba(142, 72, 255, 0.44)',
+        skyStrikeOuterColor: 'rgba(84, 240, 255, 0.94)',
+        skyStrikeCoreColor: '#FFFFFF',
+        shockDotInterval: 0.40, // 感电持续雷击间隔
+        shockSparkColor: '#B89EFF',
+        shockArcColor: '#76F4FF',
+        zoneFadeOutDuration: 0.45,
+        zoneRotSpeed: 0.85,
+        // 满级/高阶雷弧叠光参数
+        maxBoltDuration: 0.28,
+        maxGlowColor: 'rgba(132, 82, 255, 0.36)',
+        maxOuterColor: 'rgba(92, 240, 255, 0.94)',
+        maxCoreColor: '#FFFFFF',
+        maxGlowWidth: 10,
+        maxOuterWidth: 4,
+        maxCoreWidth: 1.5,
+        maxSubGlowColor: 'rgba(148, 96, 255, 0.34)',
+        maxSubMidColor: 'rgba(116, 244, 255, 0.82)',
+        maxSubCoreColor: '#FFFFFF',
+        maxImpactRingRadius: 22,
+        maxImpactStarRadius: 16,
+        maxForkCountPerHop: 2, // 每段主弧旁分叉出 2 条细碎副电丝
+        maxForkLengthMin: 22,
+        maxForkLengthMax: 42,
+        maxSigilChance: 0.48,
+        maxSigilDuration: 0.25,
+        maxSigilRadius: 24,
+        maxSigilGlowColor: 'rgba(154, 98, 255, 0.42)',
+        maxSigilMidColor: 'rgba(116, 242, 255, 0.88)',
+        maxSigilCoreColor: '#FFFFFF',
+        maxSparkColor: '#A8EEFF',
         levels: [
-          { cooldown: 2.1, damage: 24, chainCount: 3, searchRange: 250, jumpRange: 135, upgradeDesc: '落雷连锁 3 名敌人' },
-          { cooldown: 1.85, damage: 32, chainCount: 4, searchRange: 270, jumpRange: 145, upgradeDesc: '弹射增至 4 目标，伤害与频率提升' },
-          { cooldown: 1.6, damage: 42, chainCount: 5, searchRange: 290, jumpRange: 155, upgradeDesc: '弹射增至 5 目标，伤害大幅提升' },
-          { cooldown: 1.38, damage: 54, chainCount: 7, searchRange: 310, jumpRange: 165, upgradeDesc: '弹射增至 7 目标，冷却显著缩短' },
-          { cooldown: 1.15, damage: 70, chainCount: 9, searchRange: 335, jumpRange: 178, upgradeDesc: '满级 9 连雷链，高频清扫怪潮' }
+          { cooldown: 2.1, damage: 24, chainCount: 3, searchRange: 250, jumpRange: 135, strikeCount: 0, zoneRadius: 0, zoneDuration: 0, shockDuration: 0, shockDamage: 0, upgradeDesc: '落雷连锁 3 名敌人' },
+          { cooldown: 1.85, damage: 32, chainCount: 4, searchRange: 270, jumpRange: 145, strikeCount: 0, zoneRadius: 0, zoneDuration: 0, shockDuration: 0, shockDamage: 0, upgradeDesc: '弹射增至 4 目标，伤害与频率提升' },
+          { cooldown: 2.15, damage: 46, chainCount: 5, searchRange: 300, jumpRange: 160, strikeCount: 1, zoneRadius: 88, zoneDuration: 3.0, shockDuration: 3.0, shockDamage: 12, upgradeDesc: '【质变】粗壮天雷垂落砸出雷坑与感电电网（3s 感电持续雷击 + 5 链弹射）' },
+          { cooldown: 1.95, damage: 58, chainCount: 7, searchRange: 330, jumpRange: 175, strikeCount: 3, zoneRadius: 102, zoneDuration: 4.0, shockDuration: 4.0, shockDamage: 16, upgradeDesc: '3 道天雷齐劈，雷坑电网与感电延长至 4s，连锁 7 目标' },
+          { cooldown: 1.75, damage: 74, chainCount: 10, searchRange: 360, jumpRange: 192, strikeCount: 5, zoneRadius: 118, zoneDuration: 5.0, shockDuration: 5.0, shockDamage: 22, upgradeDesc: '【九霄雷劫】5 道天雷狂轰滥炸，铺满 5s 感电雷网 + 10 链紫青雷弧' }
         ]
       },
 
@@ -511,33 +686,56 @@
         accentColor: '#76C9FF',
         badgeBg: 'rgba(118, 201, 255, 0.18)',
         ringDuration: 0.62,
-        mistFillColor: 'rgba(116, 212, 255, 0.15)', // 淡冰蓝霜雾底面
-        mistCoreColor: 'rgba(186, 240, 255, 0.12)',
-        strokeColor: 'rgba(176, 238, 255, 0.72)', // 外缘尖刺冰晶轮廓
-        snowflakeColor: 'rgba(218, 248, 255, 0.56)', // 旋转六角雪花骨架
-        innerHexColor: 'rgba(154, 228, 255, 0.36)',
-        strokeWidth: 2.8,
+        mistFillColor: 'rgba(84, 196, 255, 0.10)',
+        mistCoreColor: 'rgba(156, 232, 255, 0.08)',
+        ringGlowColor: 'rgba(64, 186, 255, 0.34)',
+        strokeColor: 'rgba(142, 236, 255, 0.84)',
+        coreWhiteColor: 'rgba(242, 253, 255, 0.94)',
+        snowflakeColor: 'rgba(182, 242, 255, 0.68)',
+        innerHexColor: 'rgba(124, 220, 255, 0.44)',
+        strokeWidth: 2.6,
         snowflakeArms: 6,
-        snowflakeRotSpeed: 0.72,
+        snowflakeRotSpeed: 0.85,
         spikeCount: 24,
-        spikeDepthRatio: 0.13,
-        shardTriggerProgress: 0.72, // 扩散末端触发 12~16 颗菱形冰屑粒子
+        spikeDepthRatio: 0.11,
+        shardTriggerProgress: 0.64,
         shardCountMin: 12,
         shardCountMax: 16,
-        shardColor: '#BEEFFF',
-        shardHighlightColor: '#F2FCFF',
-        chillRingColor: 'rgba(130, 220, 255, 0.45)',
-        frozenShellFill: 'rgba(126, 218, 255, 0.34)', // 被减速怪物表面半透明冰蓝多边形霜晶外壳
-        frozenShellStroke: 'rgba(212, 246, 255, 0.86)',
-        frozenShellHighlight: 'rgba(244, 252, 255, 0.62)',
+        lv2RimSparkCount: 10, // Lv.2 冰环外缘微加闪烁碎冰颗粒
+        shardColor: '#9CEBFF',
+        shardHighlightColor: '#FFFFFF',
+        chillRingColor: 'rgba(116, 224, 255, 0.50)',
+        frozenShellFill: 'rgba(98, 212, 255, 0.28)',
+        frozenShellStroke: 'rgba(192, 246, 255, 0.90)',
+        frozenShellHighlight: 'rgba(255, 255, 255, 0.86)',
+        // v1.4 Lv.3~5 质变：立体冰锥簇破土（vfx_ice_cluster_1/2 scaleY 弹性破土）+ 发光极寒阵地（vfx_frost_array）+ 冻伤 DoT
+        spikeGrowDuration: 0.22,
+        spikeBaseHeight: 74,
+        frostDotInterval: 0.50, // 每 0.5s 持续冻伤扣血
+        frostSlowFactor: 0.50, // 冻伤移速降低 50%
+        frostTrailInterval: 0.26, // 冻伤怪物移动时脚底碎冰拖尾间隔
+        zoneFadeOutDuration: 0.45,
+        zoneRotSpeed: 0.35,
+        maxRingDuration: 0.76,
+        maxRotSpeed: 2.25,
+        maxArrayGlowColor: 'rgba(54, 178, 255, 0.34)',
+        maxArrayMidColor: 'rgba(132, 242, 255, 0.86)',
+        maxArrayCoreColor: 'rgba(245, 254, 255, 0.96)',
+        maxVortexGlowColor: 'rgba(72, 198, 255, 0.30)',
+        maxVortexMidColor: 'rgba(164, 246, 255, 0.78)',
+        maxShardCountMin: 24,
+        maxShardCountMax: 24,
+        maxFrozenBlockFill: 'rgba(88, 214, 255, 0.34)',
+        maxFrozenBlockStroke: '#E8FCFF',
+        maxFrozenBevelColor: 'rgba(255, 255, 255, 0.52)',
         knockbackSpeed: 95,
         sparkColor: '#A6E6FF',
         levels: [
-          { cooldown: 3.8, damage: 14, radius: 120, slowFactor: 0.55, slowDuration: 2.2, upgradeDesc: '爆发极寒雪花冰环并减速敌人 45%' },
-          { cooldown: 3.4, damage: 20, radius: 138, slowFactor: 0.50, slowDuration: 2.6, upgradeDesc: '冰环半径扩大，减速效果增至 50%' },
-          { cooldown: 3.0, damage: 28, radius: 158, slowFactor: 0.45, slowDuration: 3.0, upgradeDesc: '冷却缩短，伤害与冰冻范围提升' },
-          { cooldown: 2.6, damage: 38, radius: 180, slowFactor: 0.40, slowDuration: 3.4, upgradeDesc: '大范围寒潮，减速 60% 持续更久' },
-          { cooldown: 2.2, damage: 52, radius: 206, slowFactor: 0.35, slowDuration: 4.0, upgradeDesc: '满级极寒新星，全场强控高伤' }
+          { cooldown: 3.8, damage: 14, radius: 120, slowFactor: 0.55, slowDuration: 2.2, iceSpikeCount: 0, spikeScale: 0, zoneDuration: 0, frostbiteDuration: 0, frostbiteDamage: 0, upgradeDesc: '爆发极寒雪花冰环并减速敌人 45%' },
+          { cooldown: 3.4, damage: 20, radius: 138, slowFactor: 0.50, slowDuration: 2.6, iceSpikeCount: 0, spikeScale: 0, zoneDuration: 0, frostbiteDuration: 0, frostbiteDamage: 0, upgradeDesc: '冰环扩大并绽放外缘碎冰颗粒，减速 50%' },
+          { cooldown: 3.4, damage: 30, radius: 168, slowFactor: 0.50, slowDuration: 3.0, iceSpikeCount: 7, spikeScale: 0.86, zoneDuration: 3.0, frostbiteDuration: 3.0, frostbiteDamage: 9, upgradeDesc: '【质变】破土刺出立体冰锥簇 + 铺开 3s 极寒法阵，触发 3s 冻伤减速与持续扣血' },
+          { cooldown: 3.1, damage: 42, radius: 200, slowFactor: 0.50, slowDuration: 4.0, iceSpikeCount: 10, spikeScale: 1.06, zoneDuration: 4.0, frostbiteDuration: 4.0, frostbiteDamage: 13, upgradeDesc: '冰锥增至 10 簇且体型变粗，冰霜阵地与冻伤延长至 4s' },
+          { cooldown: 2.8, damage: 58, radius: 235, slowFactor: 0.50, slowDuration: 5.0, iceSpikeCount: 13, spikeScale: 1.28, zoneDuration: 5.0, frostbiteDuration: 5.0, frostbiteDamage: 18, upgradeDesc: '【极寒法阵】13 簇巨型冰锥破土丛生 + 5s 超大极寒冻伤阵地 + 24 冰锥爆射' }
         ]
       },
 
@@ -548,74 +746,137 @@
         unlockDesc: '自动索敌发射爆裂火球，命中引发范围爆炸',
         accentColor: '#FF8442',
         badgeBg: 'rgba(255, 132, 66, 0.20)',
-        visualScale: 1.5, // 火球弹体放大 1.5 倍
+        visualScale: 1.5,
+        maxVisualScale: 1.75,
         baseProjectileRadius: 9,
         maxTravelTime: 1.45,
         spreadRad: 0.19,
         spawnOffset: 26,
-        coreColor: '#FFF7D0',
-        midColor: '#FF9234',
-        outerColor: 'rgba(255, 72, 30, 0.62)',
-        tailGlowColor: 'rgba(255, 128, 38, 0.34)',
-        blastDuration: 0.42,
-        blastFillColor: 'rgba(255, 102, 36, 0.22)',
-        blastMidColor: 'rgba(255, 178, 68, 0.30)',
-        blastStrokeColor: 'rgba(255, 206, 112, 0.82)',
-        blastInnerStrokeColor: 'rgba(255, 244, 198, 0.72)',
+        coreColor: '#FFF9DF',
+        midColor: '#FF9838',
+        outerColor: 'rgba(255, 86, 24, 0.46)',
+        tailGlowColor: 'rgba(255, 118, 30, 0.34)',
+        maxCoreColor: '#FFFFFF',
+        maxMidColor: '#FFB63A',
+        maxOuterColor: 'rgba(255, 92, 22, 0.48)',
+        maxTailGlowColor: 'rgba(255, 136, 32, 0.36)',
+        maxTailMidColor: 'rgba(255, 206, 84, 0.72)',
+        maxTailCoreColor: 'rgba(255, 252, 232, 0.92)',
+        blastDuration: 0.38,
+        maxBlastDuration: 0.50,
+        lv2ScorchDuration: 1.25, // Lv.2 爆炸在地面留小幅微弱焦印，自然衔接
+        // v1.4 Lv.3~5 质变：高空天降熔岩陨石（vfx_meteor）-> 焦黑凹坑（vfx_lava_crater）+ 翻滚火海（vfx_fire_blaze）+ 灼伤 DoT
+        meteorFallDuration: 0.34,
+        meteorStagger: 0.14,
+        meteorSpawnOffsetX: 165, // 从右上方高空斜向砸向敌群中心，贴合 vfx_meteor.png 左下俯冲角度
+        meteorSpawnOffsetY: -320,
+        meteorTrailSpawnInterval: 0.018,
+        burnDotInterval: 0.35, // 灼伤高频扣血间隔
+        burnFlameInterval: 0.20, // 灼伤怪物持续冒小火苗间隔
+        burnFlameColor: '#FF9234',
+        zoneFadeOutDuration: 0.48,
+        scorchColor: 'rgba(42, 8, 8, 0.42)',
+        scorchRimColor: 'rgba(138, 28, 16, 0.34)',
+        blastGlowColor: 'rgba(255, 90, 24, 0.38)',
+        blastMidColor: 'rgba(255, 178, 56, 0.86)',
+        blastWhiteEdgeColor: 'rgba(255, 252, 238, 0.96)',
+        maxWhiteFlashDuration: 0.08,
+        maxBlastGlowColor: 'rgba(255, 76, 18, 0.42)',
+        maxBlastMidColor: 'rgba(255, 184, 48, 0.94)',
+        maxBlastWhiteCore: '#FFFFFF',
+        maxExplosionSparkMin: 20,
+        maxExplosionSparkMax: 20,
         knockbackSpeed: 195,
-        sparkColor: '#FFAC4B',
-        trailSpawnInterval: 0.026,
+        sparkColor: '#FFB24A',
+        maxSparkColor: '#FFD65C',
+        trailSpawnInterval: 0.028,
+        maxTrailSpawnInterval: 0.016,
         levels: [
-          { cooldown: 1.9, damage: 30, explosionRadius: 72, speed: 385, projectileCount: 1, searchRange: 340, upgradeDesc: '发射 1 颗巨型爆裂火球造成范围伤害' },
-          { cooldown: 1.7, damage: 40, explosionRadius: 82, speed: 405, projectileCount: 1, searchRange: 360, upgradeDesc: '爆炸半径与火球伤害显著提升' },
-          { cooldown: 1.5, damage: 52, explosionRadius: 92, speed: 425, projectileCount: 2, searchRange: 380, upgradeDesc: '齐射增至 2 颗火球，爆破范围扩大' },
-          { cooldown: 1.3, damage: 66, explosionRadius: 102, speed: 445, projectileCount: 2, searchRange: 400, upgradeDesc: '高速双发烈焰，高额范围清怪' },
-          { cooldown: 1.1, damage: 86, explosionRadius: 116, speed: 470, projectileCount: 3, searchRange: 420, upgradeDesc: '满级三连爆裂火球，超广域轰炸' }
+          { cooldown: 1.9, damage: 30, explosionRadius: 72, speed: 385, projectileCount: 1, searchRange: 340, meteorCount: 0, meteorSize: 0, zoneDuration: 0, burnDuration: 0, burnDamage: 0, upgradeDesc: '发射 1 颗爆裂火球引发能量冲击环' },
+          { cooldown: 1.7, damage: 42, explosionRadius: 84, speed: 405, projectileCount: 1, searchRange: 360, meteorCount: 0, meteorSize: 0, zoneDuration: 0, burnDuration: 0, burnDamage: 0, upgradeDesc: '爆炸半径与伤害提升，并在地面留下焦印' },
+          { cooldown: 2.35, damage: 64, explosionRadius: 96, speed: 0, projectileCount: 0, searchRange: 380, meteorCount: 1, meteorSize: 86, zoneDuration: 3.0, burnDuration: 3.0, burnDamage: 11, upgradeDesc: '【质变】高空天降熔岩陨石砸出焦坑与 3s 灼烧火海，附带 3s 高频灼伤' },
+          { cooldown: 2.20, damage: 78, explosionRadius: 112, speed: 0, projectileCount: 0, searchRange: 400, meteorCount: 3, meteorSize: 96, zoneDuration: 4.0, burnDuration: 4.0, burnDamage: 15, upgradeDesc: '3 颗熔岩陨石连砸，交叠焦坑与火海灼伤延长至 4s' },
+          { cooldown: 2.05, damage: 96, explosionRadius: 128, speed: 0, projectileCount: 0, searchRange: 430, meteorCount: 5, meteorSize: 108, zoneDuration: 5.0, burnDuration: 5.0, burnDamage: 21, upgradeDesc: '【天火陨星】5 颗流星雨连续砸击，引爆大片 5s 烈焰焦坑火海' }
         ]
       }
     },
 
-    // 手动大招「哈气清波」（20 秒冷却，全屏环形冲击波 + 高额伤害 + 强力向外击退）
+    // 手动大招「哈气清波」（v1.4 重做为龟派气功式可控扫射激光：0.12s 星芒聚光蓄力 + 2.0s 高速扫射激光 + 扇形残影幕 + 霸体）
     ULTIMATE: {
       NAME: '哈气清波',
       COOLDOWN: 20, // 秒
-      DAMAGE: 115,
-      KNOCKBACK_SPEED: 780,
+      CHARGE_DURATION: 0.12, // 嘴/胸前聚光星芒收缩蓄力 0.12s
+      BEAM_DURATION: 2.0, // 高能能量光束扫射持续 2.0s
+      BEAM_LENGTH: 780, // 贯穿全屏
+      BEAM_ORIGIN_OFFSET_Y: -12, // 相对主角逻辑中心的发射口偏移（猫嘴/胸前）
+      BEAM_ORIGIN_FORWARD: 20,
+      BEAM_HIT_HALF_WIDTH: 46, // 宽容伤害判定半宽
+      BEAM_OUTER_WIDTH: 82, // 青金外辉光宽度
+      BEAM_MID_WIDTH: 46, // 炽金主光束宽度
+      BEAM_CORE_WIDTH: 18, // 纯白高亮核宽度
+      DAMAGE_PER_TICK: 44, // 每 0.1s 伤害（2s 共 20 次高额输出）
+      TICK_INTERVAL: 0.10,
+      DAMAGE: 115, // 兼容保留字段
+      KNOCKBACK_SPEED: 560, // 沿线强力击退
+      TURN_SPEED: 8.2, // 摇杆/WASD 控制扫射角速度（rad/s）
+      TRAIL_HISTORY_SIZE: 10, // 记录最近 10 帧角度轨迹绘制宽幅扇形残影幕
+      BEND_LAG_FACTOR: 0.085, // 高速旋转时中远端反向弧度弯曲滞后系数
+      BEND_MAX_RAD: 0.30, // 最大弯曲滞后角
+      STARLIGHT_CHARGE_SIZE: 138, // 蓄力瞬间星芒最大尺寸
+      STARLIGHT_BEAM_SIZE: 94, // 发射口持续旋转聚光星芒尺寸
+      SWEEP_SPARK_RATE: 145, // 扫射时向切线反方向狂甩的高亮火星粒子/秒
+      FAN_GLOW_COLOR: 'rgba(84, 232, 255, 0.26)',
+      FAN_MID_COLOR: 'rgba(255, 208, 74, 0.40)',
+      BEAM_OUTER_COLOR: 'rgba(84, 228, 255, 0.38)',
+      BEAM_MID_COLOR: 'rgba(255, 198, 56, 0.90)',
+      BEAM_CORE_COLOR: '#FFFFFF',
+      MUZZLE_RING_COLOR: 'rgba(255, 236, 138, 0.88)',
+      PARTICLE_COLOR: '#FFE684',
+      PARTICLE_SPEED_MIN: 240,
+      PARTICLE_SPEED_MAX: 620,
+      // 保留旧波纹配色供兼容
       SCREEN_HIT_PADDING: 32,
-      WAVE_DURATION: 0.68,
-      WAVE_MAX_RADIUS: 640,
-      WAVE_FILL_COLOR: 'rgba(255, 206, 94, 0.12)',
-      WAVE_OUTER_COLOR: 'rgba(255, 232, 146, 0.72)',
-      WAVE_INNER_COLOR: 'rgba(255, 166, 62, 0.44)',
-      WAVE_OUTER_WIDTH: 10,
-      WAVE_INNER_WIDTH: 4.5,
-      BURST_PARTICLE_COUNT: 28,
-      PARTICLE_COLOR: '#FFE694',
-      PARTICLE_SPEED_MIN: 260,
-      PARTICLE_SPEED_MAX: 540
+      WAVE_DURATION: 0.56,
+      WAVE_MAX_RADIUS: 420,
+      ARRAY_MAX_RADIUS: 150,
+      ARRAY_ROT_SPEED: 2.8,
+      ARRAY_GLOW_COLOR: 'rgba(255, 178, 42, 0.36)',
+      ARRAY_MID_COLOR: 'rgba(255, 224, 112, 0.88)',
+      ARRAY_CORE_COLOR: 'rgba(255, 253, 236, 0.96)',
+      WAVE_GLOW_COLOR: 'rgba(255, 168, 38, 0.36)',
+      WAVE_OUTER_COLOR: 'rgba(255, 226, 122, 0.94)',
+      WAVE_WHITE_EDGE_COLOR: '#FFFFFF',
+      WAVE_INNER_COLOR: 'rgba(255, 206, 94, 0.84)',
+      WAVE_OUTER_WIDTH: 14,
+      WAVE_INNER_WIDTH: 7.5,
+      BURST_PARTICLE_COUNT: 32
     },
 
-    // 关底 Boss「暗影猫王」（倒计时剩余 30 秒触发，含二阶段狂暴与伴生小怪召唤）
+    // 关底 Boss 基础配置（02:30 登场，03:00 未死进入 BOSS 决战，必须亲手击杀才通关）
     BOSS: {
       NAME: '暗影猫王',
       TRIGGER_REMAINING_SECONDS: 30, // 倒计时剩余 30 秒时登场
       SPAWN_OFFSET_Y: -310,
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 340,
-      MAX_HP: 2200,
+      MAX_HP: 4200, // 第 1 关校准血量（Lv.14~15 约 20~30 秒爽快斩杀）
       RADIUS: 42,
-      SPEED_P1: 86,
-      SPEED_P2: 108,
+      SPEED_P1: 88,
+      SPEED_P2: 112,
       CONTACT_DAMAGE: 24,
       EXP_VALUE: 25,
       KNOCKBACK_RESIST: 0.14,
       ANIM_FREQ: 5.2,
       BOB_AMP: 3.4,
       SQUASH_AMP: 0.055,
-      DEATH_SPARK_COUNT: 28,
+      VICTORY_DELAY: 0.60, // 击杀 Boss 后 0.6 秒震屏/粒子大爆发演出再弹出结算
+      DUEL_SPAWN_RATE_MULT: 0.18, // 进入 BOSS 决战后普通刷怪频率大幅降低
+      DUEL_TARGET_COUNT_CAP: 28, // BOSS 决战阶段普通小怪同屏上限，避免无限怪海干扰单挑
+      DEATH_SPARK_COUNT: 48,
       DEATH_SPARK_COLOR: '#FF84B2',
+      DEATH_GOLD_SPARK_COLOR: '#FFE678',
 
-      // Boss 周期性蓄力红线高速冲锋
+      // Boss 周期性蓄力充能红框危险带高速冲锋
       CHARGE: {
         INITIAL_COOLDOWN: 2.0,
         COOLDOWN_P1: 4.2,
@@ -629,13 +890,14 @@
         WINDUP_SHAKE_FREQ: 52,
         DASH_STRETCH_X: 1.24,
         DASH_SQUASH_Y: 0.80,
-        TELEGRAPH_BEAM_WIDTH: 44,
-        TELEGRAPH_CORE_WIDTH: 5.0,
-        TELEGRAPH_ARROW_SIZE: 16,
-        TELEGRAPH_BEAM_COLOR: 'rgba(255, 36, 76, 0.22)',
-        TELEGRAPH_FILL_COLOR: 'rgba(255, 42, 84, 0.42)',
-        TELEGRAPH_CORE_COLOR: 'rgba(255, 108, 134, 0.96)',
-        TELEGRAPH_PULSE_COLOR: 'rgba(255, 240, 206, 0.98)',
+        TELEGRAPH_ZONE_WIDTH: 84, // 精确匹配 Boss 碰撞宽度（2 * radius）
+        TELEGRAPH_BORDER_WIDTH: 2.6,
+        TELEGRAPH_BG_COLOR: 'rgba(255, 28, 66, 0.14)',
+        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 40, 76, 0.38)',
+        TELEGRAPH_FRONT_COLOR: 'rgba(255, 196, 206, 0.96)',
+        TELEGRAPH_BORDER_GLOW: 'rgba(255, 42, 82, 0.42)',
+        TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 120, 0.95)',
+        TELEGRAPH_PULSE_COLOR: 'rgba(255, 232, 238, 0.98)',
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.88)'
       },
 
@@ -648,17 +910,19 @@
         CHARGER_RATIO: 0.22,
         BURST_WAVE_RADIUS: 210,
         BURST_WAVE_DURATION: 0.58,
-        BURST_SPARK_COUNT: 20,
+        BURST_SPARK_COUNT: 22,
         BURST_SPARK_COLOR: '#FF5C8D'
       },
 
-      // 出场与二阶段醒目提示横幅
+      // 出场与二阶段醒目提示横幅（支持 {bossName} 替换当前关卡 Boss 称号）
       BANNER: {
         DURATION: 2.8,
         SPAWN_TITLE: '关底 Boss 降临',
-        SPAWN_SUBTITLE: '「暗影猫王」现身！击败它或撑过倒计时即可通关',
-        PHASE2_TITLE: '暗影猫王 · 狂暴二阶段',
-        PHASE2_SUBTITLE: '影卫倾巢而出，小心高频红线冲锋！'
+        SPAWN_SUBTITLE: '「{bossName}」现身！亲手击败它方可通关！',
+        PHASE2_TITLE: '{bossName} · 狂暴二阶段',
+        PHASE2_SUBTITLE: '影卫倾巢而出，小心高频红线冲锋！',
+        DUEL_TITLE: 'BOSS 最终决战',
+        DUEL_SUBTITLE: '倒计时归零，全力斩杀「{bossName}」赢取通关！'
       },
 
       // 底层暗影波纹与独立造型配色
@@ -785,6 +1049,13 @@
         freq2: 880,
         gain: 0.20
       },
+      CHEST: {
+        throttleMs: 120,
+        notes: [659.25, 880.0, 1174.66, 1567.98],
+        stepDelay: 0.055,
+        noteDuration: 0.24,
+        gain: 0.23
+      },
       LEVEL_UP: {
         throttleMs: 120,
         notes: [523.25, 659.25, 783.99, 1046.5],
@@ -794,14 +1065,25 @@
       },
       ULTIMATE: {
         throttleMs: 150,
+        chargeDuration: 0.12,
+        beamDuration: 2.0,
+        chargeStartFreq: 320,
+        chargeEndFreq: 1180,
+        chargeGain: 0.24,
+        roarFreq: 78,
+        roarGain: 0.34,
+        shriekBaseFreq: 540,
+        shriekGain: 0.15,
+        noiseGain: 0.22,
+        noiseFilterFreq: 1050,
+        // 兼容旧版 Boss 死亡低频冲击音
         duration: 0.52,
         subStartFreq: 135,
         subEndFreq: 34,
         subGain: 0.42,
         noiseDuration: 0.38,
         noiseFilterStart: 620,
-        noiseFilterEnd: 110,
-        noiseGain: 0.26
+        noiseFilterEnd: 110
       }
     },
 
@@ -844,7 +1126,7 @@
       },
 
       CHARGER: {
-        MAX_CONCURRENT_WINDUP: 4, // 最多同时 4 只普通冲锋怪蓄力画红线
+        MAX_CONCURRENT_WINDUP: 4, // 最多同时 4 只普通冲锋怪蓄力画红框危险带
         MIN_TRIGGER_RANGE: 58,
         TRIGGER_RANGE: 235,
         VIEW_TRIGGER_MARGIN: 16,
@@ -858,13 +1140,14 @@
         WINDUP_SHAKE_FREQ: 48,
         DASH_STRETCH_X: 1.28,
         DASH_SQUASH_Y: 0.78,
-        TELEGRAPH_BEAM_WIDTH: 16,
-        TELEGRAPH_CORE_WIDTH: 3.6,
-        TELEGRAPH_ARROW_SIZE: 10,
-        TELEGRAPH_BEAM_COLOR: 'rgba(255, 56, 86, 0.19)',
-        TELEGRAPH_FILL_COLOR: 'rgba(255, 62, 92, 0.36)',
-        TELEGRAPH_CORE_COLOR: 'rgba(255, 92, 114, 0.94)',
-        TELEGRAPH_PULSE_COLOR: 'rgba(255, 224, 230, 0.96)',
+        TELEGRAPH_ZONE_WIDTH: 34, // 清晰呈现冲锋怪碰撞宽度（略大于 2 * radius）
+        TELEGRAPH_BORDER_WIDTH: 1.9,
+        TELEGRAPH_BG_COLOR: 'rgba(255, 36, 68, 0.13)',
+        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 48, 82, 0.36)',
+        TELEGRAPH_FRONT_COLOR: 'rgba(255, 206, 214, 0.94)',
+        TELEGRAPH_BORDER_GLOW: 'rgba(255, 46, 84, 0.36)',
+        TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 118, 0.92)',
+        TELEGRAPH_PULSE_COLOR: 'rgba(255, 232, 238, 0.96)',
         TELEGRAPH_RING_COLOR: 'rgba(255, 76, 102, 0.78)'
       },
 
@@ -900,7 +1183,7 @@
           speed: 66,
           radius: 23,
           contactDamage: 16,
-          expValue: 4,
+          expValue: 9,
           knockbackResist: 0.52,
           animFreq: 5.4,
           bobAmp: 2.0,
@@ -923,7 +1206,7 @@
           speed: 104,
           radius: 15,
           contactDamage: 12,
-          expValue: 3,
+          expValue: 5,
           knockbackResist: 0.82,
           animFreq: 9.2,
           bobAmp: 2.4,
@@ -945,8 +1228,8 @@
         boss: {
           key: 'boss',
           name: '暗影猫王',
-          maxHp: 2200,
-          speed: 86,
+          maxHp: 4200,
+          speed: 88,
           radius: 42,
           contactDamage: 24,
           expValue: 25,
@@ -978,6 +1261,180 @@
         { time: 180, targetCount: 300, spawnRate: 32.0, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
       ]
     },
+
+    // 1~10 关递进配置（v1.3：深青黑/暗雾系仙侠竞技场，网格透明度统一压暗约 30% 衬托霓虹光效）
+    STAGES: [
+      {
+        stage: 1,
+        arenaName: '暗影竞技场',
+        bossName: '暗影猫王',
+        enemyHpMult: 1.00,
+        bossHpMult: 1.00,
+        spawnDensityMult: 1.00,
+        theme: {
+          bgColor: '#090E14',
+          mistCenterColor: 'rgba(18, 42, 54, 0.24)',
+          tileAltColor: 'rgba(130, 210, 235, 0.012)',
+          gridLineColor: 'rgba(102, 162, 198, 0.068)',
+          majorGridLineColor: 'rgba(128, 192, 228, 0.138)',
+          intersectionDotColor: 'rgba(148, 212, 242, 0.18)',
+          originColor: 'rgba(255, 214, 130, 0.10)'
+        }
+      },
+      {
+        stage: 2,
+        arenaName: '幽冥回廊',
+        bossName: '幽冥爪皇',
+        enemyHpMult: 1.25,
+        bossHpMult: 1.35,
+        spawnDensityMult: 1.05,
+        theme: {
+          bgColor: '#0C0B16',
+          mistCenterColor: 'rgba(40, 26, 68, 0.24)',
+          tileAltColor: 'rgba(176, 138, 245, 0.014)',
+          gridLineColor: 'rgba(150, 122, 214, 0.075)',
+          majorGridLineColor: 'rgba(178, 146, 245, 0.15)',
+          intersectionDotColor: 'rgba(202, 174, 255, 0.19)',
+          originColor: 'rgba(218, 158, 255, 0.11)'
+        }
+      },
+      {
+        stage: 3,
+        arenaName: '猩红斗兽场',
+        bossName: '猩红影尊',
+        enemyHpMult: 1.50,
+        bossHpMult: 1.70,
+        spawnDensityMult: 1.10,
+        theme: {
+          bgColor: '#120A10',
+          mistCenterColor: 'rgba(62, 22, 34, 0.22)',
+          tileAltColor: 'rgba(245, 112, 132, 0.014)',
+          gridLineColor: 'rgba(212, 108, 128, 0.075)',
+          majorGridLineColor: 'rgba(242, 132, 152, 0.15)',
+          intersectionDotColor: 'rgba(255, 162, 178, 0.19)',
+          originColor: 'rgba(255, 146, 128, 0.11)'
+        }
+      },
+      {
+        stage: 4,
+        arenaName: '翠毒古墓',
+        bossName: '翠毒魔喵',
+        enemyHpMult: 1.75,
+        bossHpMult: 2.05,
+        spawnDensityMult: 1.15,
+        theme: {
+          bgColor: '#081211',
+          mistCenterColor: 'rgba(18, 52, 46, 0.24)',
+          tileAltColor: 'rgba(94, 228, 180, 0.013)',
+          gridLineColor: 'rgba(90, 192, 162, 0.074)',
+          majorGridLineColor: 'rgba(112, 228, 192, 0.145)',
+          intersectionDotColor: 'rgba(154, 242, 212, 0.18)',
+          originColor: 'rgba(148, 245, 188, 0.11)'
+        }
+      },
+      {
+        stage: 5,
+        arenaName: '烬炎熔渊',
+        bossName: '烬炎黑豹',
+        enemyHpMult: 2.00,
+        bossHpMult: 2.40,
+        spawnDensityMult: 1.20,
+        theme: {
+          bgColor: '#120C0A',
+          mistCenterColor: 'rgba(58, 30, 16, 0.24)',
+          tileAltColor: 'rgba(248, 162, 88, 0.014)',
+          gridLineColor: 'rgba(218, 142, 84, 0.075)',
+          majorGridLineColor: 'rgba(248, 168, 100, 0.15)',
+          intersectionDotColor: 'rgba(255, 198, 138, 0.19)',
+          originColor: 'rgba(255, 186, 98, 0.12)'
+        }
+      },
+      {
+        stage: 6,
+        arenaName: '极寒霜渊',
+        bossName: '霜渊魅影',
+        enemyHpMult: 2.25,
+        bossHpMult: 2.75,
+        spawnDensityMult: 1.24,
+        theme: {
+          bgColor: '#081018',
+          mistCenterColor: 'rgba(18, 44, 68, 0.24)',
+          tileAltColor: 'rgba(112, 208, 248, 0.014)',
+          gridLineColor: 'rgba(100, 176, 222, 0.075)',
+          majorGridLineColor: 'rgba(130, 208, 248, 0.15)',
+          intersectionDotColor: 'rgba(172, 228, 255, 0.19)',
+          originColor: 'rgba(148, 226, 255, 0.12)'
+        }
+      },
+      {
+        stage: 7,
+        arenaName: '虚空星台',
+        bossName: '虚空猫帝',
+        enemyHpMult: 2.50,
+        bossHpMult: 3.10,
+        spawnDensityMult: 1.28,
+        theme: {
+          bgColor: '#090B19',
+          mistCenterColor: 'rgba(24, 30, 70, 0.24)',
+          tileAltColor: 'rgba(128, 148, 248, 0.015)',
+          gridLineColor: 'rgba(118, 138, 228, 0.08)',
+          majorGridLineColor: 'rgba(150, 168, 248, 0.16)',
+          intersectionDotColor: 'rgba(190, 200, 255, 0.20)',
+          originColor: 'rgba(182, 196, 255, 0.12)'
+        }
+      },
+      {
+        stage: 8,
+        arenaName: '炼狱铜殿',
+        bossName: '炼狱狮王',
+        enemyHpMult: 2.75,
+        bossHpMult: 3.45,
+        spawnDensityMult: 1.32,
+        theme: {
+          bgColor: '#100E0A',
+          mistCenterColor: 'rgba(54, 42, 20, 0.22)',
+          tileAltColor: 'rgba(236, 192, 102, 0.014)',
+          gridLineColor: 'rgba(196, 160, 94, 0.075)',
+          majorGridLineColor: 'rgba(232, 192, 114, 0.15)',
+          intersectionDotColor: 'rgba(248, 218, 146, 0.19)',
+          originColor: 'rgba(255, 214, 112, 0.12)'
+        }
+      },
+      {
+        stage: 9,
+        arenaName: '蚀月神域',
+        bossName: '蚀月魔神',
+        enemyHpMult: 3.00,
+        bossHpMult: 3.80,
+        spawnDensityMult: 1.36,
+        theme: {
+          bgColor: '#110915',
+          mistCenterColor: 'rgba(56, 22, 58, 0.24)',
+          tileAltColor: 'rgba(248, 112, 204, 0.015)',
+          gridLineColor: 'rgba(210, 106, 180, 0.08)',
+          majorGridLineColor: 'rgba(242, 134, 212, 0.16)',
+          intersectionDotColor: 'rgba(248, 172, 228, 0.20)',
+          originColor: 'rgba(255, 154, 216, 0.12)'
+        }
+      },
+      {
+        stage: 10,
+        arenaName: '终焉王座',
+        bossName: '终焉暗影尊主',
+        enemyHpMult: 3.25,
+        bossHpMult: 4.15,
+        spawnDensityMult: 1.40,
+        theme: {
+          bgColor: '#0B0B10',
+          mistCenterColor: 'rgba(48, 38, 22, 0.24)',
+          tileAltColor: 'rgba(248, 210, 108, 0.016)',
+          gridLineColor: 'rgba(216, 176, 88, 0.082)',
+          majorGridLineColor: 'rgba(248, 206, 110, 0.17)',
+          intersectionDotColor: 'rgba(255, 228, 158, 0.22)',
+          originColor: 'rgba(255, 220, 118, 0.15)'
+        }
+      }
+    ],
 
     // 第 7 层：动态虚拟摇杆配置
     JOYSTICK: {

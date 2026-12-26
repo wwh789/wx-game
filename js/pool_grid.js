@@ -224,6 +224,127 @@
     return out;
   };
 
+  /**
+   * 地面持久区域池（统一回收复用冰霜地、熔岩焦坑火海、感电雷坑电网）：
+   * - 硬上限默认 28 个（CONFIG.POOL.GROUND_ZONE_MAX_CAPACITY），超出上限自动回收最旧区域
+   * - 内置预分配冰锥簇槽位（零 GC），支持超时淡出与 300 怪同屏稳跑 60 FPS
+   */
+  var MAX_ZONE_ICE_SPIKES = 14;
+
+  function createGroundZone() {
+    var spikes = new Array(MAX_ZONE_ICE_SPIKES);
+    for (var i = 0; i < MAX_ZONE_ICE_SPIKES; i++) {
+      spikes[i] = {
+        dx: 0,
+        dy: 0,
+        variant: 0, // 0 = vfx_ice_cluster_1, 1 = vfx_ice_cluster_2
+        scale: 1,
+        delay: 0,
+        flipX: 1,
+        rot: 0
+      };
+    }
+    return {
+      active: false,
+      _poolIndex: -1,
+      kind: 'frost', // 'frost' | 'fire' | 'electric'
+      x: 0,
+      y: 0,
+      radius: 80,
+      timer: 0,
+      duration: 3.0,
+      fadeOutDuration: 0.45,
+      level: 3,
+      isMax: false,
+      dotDamage: 0,
+      dotInterval: 0.5,
+      statusDuration: 3.0,
+      slowFactor: 0.5,
+      rot: 0,
+      seed: 0,
+      spawnOrder: 0,
+      iceSpikes: spikes,
+      iceSpikeCount: 0
+    };
+  }
+
+  function resetGroundZone(z) {
+    z.kind = 'frost';
+    z.x = 0;
+    z.y = 0;
+    z.radius = 80;
+    z.timer = 0;
+    z.duration = 3.0;
+    z.fadeOutDuration = 0.45;
+    z.level = 3;
+    z.isMax = false;
+    z.dotDamage = 0;
+    z.dotInterval = 0.5;
+    z.statusDuration = 3.0;
+    z.slowFactor = 0.5;
+    z.rot = 0;
+    z.seed = 0;
+    z.iceSpikeCount = 0;
+  }
+
+  function GroundZonePool(maxCapacity) {
+    var cfgCap = Game.CONFIG && Game.CONFIG.POOL && Game.CONFIG.POOL.GROUND_ZONE_MAX_CAPACITY;
+    this.maxCapacity = maxCapacity || cfgCap || 28;
+    this._pool = new ObjectPool(createGroundZone, resetGroundZone, this.maxCapacity);
+    this._nextOrder = 1;
+    this.items = this._pool.items;
+    this.activeCount = 0;
+  }
+
+  GroundZonePool.prototype.acquire = function (kind, x, y, radius, duration) {
+    if (this._pool.activeCount >= this.maxCapacity) {
+      // 超出上限自动回收最旧的持久区域，防止内存与 CPU 暴涨
+      var items = this._pool.items;
+      var count = this._pool.activeCount;
+      var oldest = items[0];
+      for (var i = 1; i < count; i++) {
+        if (items[i].spawnOrder < oldest.spawnOrder) {
+          oldest = items[i];
+        }
+      }
+      if (oldest) {
+        this._pool.release(oldest);
+      }
+    }
+
+    var z = this._pool.acquire();
+    z.kind = kind || 'frost';
+    z.x = x;
+    z.y = y;
+    z.radius = radius;
+    z.duration = duration;
+    z.timer = 0;
+    z.spawnOrder = this._nextOrder++;
+    this.activeCount = this._pool.activeCount;
+    return z;
+  };
+
+  GroundZonePool.prototype.release = function (z) {
+    var ok = this._pool.release(z);
+    this.activeCount = this._pool.activeCount;
+    return ok;
+  };
+
+  GroundZonePool.prototype.releaseAll = function () {
+    this._pool.releaseAll();
+    this.activeCount = 0;
+    this._nextOrder = 1;
+  };
+
+  GroundZonePool.prototype.getActiveCount = function () {
+    return this._pool.activeCount;
+  };
+
+  GroundZonePool.prototype.getCapacity = function () {
+    return this.maxCapacity;
+  };
+
   Game.ObjectPool = ObjectPool;
   Game.SpatialHashGrid = SpatialHashGrid;
+  Game.GroundZonePool = GroundZonePool;
 })(window.Game = window.Game || {});

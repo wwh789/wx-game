@@ -20,6 +20,8 @@
   var fpsBtnEl = null;
   var muteBtnEl = null;
   var pauseBtnEl = null;
+  var stageBadgeEl = null;
+  var atkBonusEl = null;
 
   var bossHudEl = null;
   var bossNameEl = null;
@@ -42,11 +44,13 @@
   var ultHintEl = null;
 
   var upgradeModalEl = null;
+  var upgradeKickerEl = null;
   var upgradeTitleEl = null;
   var upgradeCardsEl = null;
 
   var pauseModalEl = null;
   var pauseSummaryEl = null;
+  var pauseAtkEl = null;
   var resumeBtnEl = null;
 
   var reviveModalEl = null;
@@ -57,9 +61,12 @@
   var resultBadgeEl = null;
   var resultTitleEl = null;
   var resultSubtitleEl = null;
+  var resultRewardEl = null;
+  var resultAtkEl = null;
   var resultTimeEl = null;
   var resultKillsEl = null;
   var resultLevelEl = null;
+  var nextStageBtnEl = null;
   var restartBtnEl = null;
 
   var showFps = true;
@@ -77,6 +84,9 @@
   var lastKills = -1;
   var lastTimerText = '';
   var lastTimerUrgent = null;
+  var lastTimerDuel = null;
+  var lastStageText = '';
+  var lastAtkBonusText = '';
   var lastFpsText = '';
   var lastSkillSig = '';
   var lastPassiveSig = '';
@@ -84,6 +94,7 @@
   var lastUltText = '';
   var lastUltPct = -1;
   var lastBossVisible = null;
+  var lastBossName = '';
   var lastBossPhase = -1;
   var lastBossHpPct = -1;
   var lastBossHpText = '';
@@ -168,6 +179,20 @@
     }
   }
 
+  function getAtkBonusPct(state) {
+    var clears = state && state.meta ? state.meta.clearedStageCount : 0;
+    return Math.round(clears * (Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0) * 100);
+  }
+
+  function getStageMetaInfo(state) {
+    var stages = Game.CONFIG.STAGES;
+    var stageNum = state && state.meta ? state.meta.currentStage : 1;
+    var idx = stageNum - 1;
+    if (idx < 0) idx = 0;
+    if (idx >= stages.length) idx = stages.length - 1;
+    return stages[idx];
+  }
+
   function resetDirtyCaches() {
     lastExpPct = -1;
     lastLevel = -1;
@@ -177,6 +202,9 @@
     lastKills = -1;
     lastTimerText = '';
     lastTimerUrgent = null;
+    lastTimerDuel = null;
+    lastStageText = '';
+    lastAtkBonusText = '';
     lastFpsText = '';
     lastSkillSig = '';
     lastPassiveSig = '';
@@ -184,6 +212,7 @@
     lastUltText = '';
     lastUltPct = -1;
     lastBossVisible = null;
+    lastBossName = '';
     lastBossPhase = -1;
     lastBossHpPct = -1;
     lastBossHpText = '';
@@ -248,6 +277,25 @@
       }
     }
 
+    // 3b. 关卡徽章与永久基础攻击加成
+    var stageInfo = getStageMetaInfo(state);
+    var stageStr = '第' + stageInfo.stage + '关 · ' + stageInfo.arenaName;
+    if (stageStr !== lastStageText) {
+      lastStageText = stageStr;
+      if (stageBadgeEl) {
+        stageBadgeEl.textContent = stageStr;
+      }
+    }
+
+    var atkPct = getAtkBonusPct(state);
+    var atkStr = '永久攻击 +' + atkPct + '%';
+    if (atkStr !== lastAtkBonusText) {
+      lastAtkBonusText = atkStr;
+      if (atkBonusEl) {
+        atkBonusEl.textContent = atkStr;
+      }
+    }
+
     // 4. 右上角击杀数
     if (c.killCount !== lastKills) {
       lastKills = c.killCount;
@@ -256,20 +304,23 @@
       }
     }
 
-    // 5. 右上角 3:00 倒计时
+    // 5. 右上角 3:00 倒计时（倒计时归零且 Boss 存活时切换醒目红字「BOSS 决战」）
+    var isBossDuel = !!(state.boss && state.boss.duelMode && !state.boss.defeated);
     var remaining = Math.max(0, cfg.SPAWN.MATCH_DURATION - state.elapsedTime);
-    var timerText = formatCountdown(remaining);
+    var timerText = isBossDuel ? 'BOSS 决战' : formatCountdown(remaining);
     if (timerText !== lastTimerText) {
       lastTimerText = timerText;
       if (timerEl) {
         timerEl.textContent = timerText;
       }
     }
-    var isUrgent = remaining <= cfg.HUD.TIMER_URGENT_SECONDS;
-    if (isUrgent !== lastTimerUrgent) {
+    var isUrgent = !isBossDuel && remaining <= cfg.HUD.TIMER_URGENT_SECONDS;
+    if (isUrgent !== lastTimerUrgent || isBossDuel !== lastTimerDuel) {
       lastTimerUrgent = isUrgent;
+      lastTimerDuel = isBossDuel;
       if (timerEl) {
         timerEl.classList.toggle('is-urgent', isUrgent);
+        timerEl.classList.toggle('is-boss-duel', isBossDuel);
       }
     }
 
@@ -293,12 +344,17 @@
       if (bossHudEl) {
         bossHudEl.classList.toggle('is-hidden', !visible);
       }
-      if (visible && bossNameEl) {
-        bossNameEl.textContent = Game.CONFIG.BOSS.NAME;
-      }
     }
 
     if (visible) {
+      var curBossName = boss.name || Game.CONFIG.BOSS.NAME;
+      if (curBossName !== lastBossName) {
+        lastBossName = curBossName;
+        if (bossNameEl) {
+          bossNameEl.textContent = curBossName;
+        }
+      }
+
       if (boss.phase !== lastBossPhase) {
         lastBossPhase = boss.phase;
         var isP2 = boss.phase >= 2;
@@ -385,6 +441,7 @@
     }
 
     var wCfg = Game.CONFIG.WEAPONS;
+    var maxWeaponLv = wCfg.MAX_LEVEL;
     var order = wCfg.ORDER;
     var weapons = state.weapons;
 
@@ -403,12 +460,13 @@
         }
         var spec = wCfg[key];
         var iconSvg = ICONS[key] || '';
+        var isMax = lv >= maxWeaponLv;
         html +=
-          '<div class="skill-slot" style="border-color:' + spec.accentColor + ';background:' + spec.badgeBg + '">' +
-          '<div class="skill-icon" style="color:' + spec.accentColor + '">' + iconSvg + '</div>' +
+          '<div class="skill-slot' + (isMax ? ' is-max' : '') + '" style="border-color:' + (isMax ? '#FFD859' : spec.accentColor) + ';background:' + spec.badgeBg + '">' +
+          '<div class="skill-icon" style="color:' + (isMax ? '#FFE57F' : spec.accentColor) + '">' + iconSvg + '</div>' +
           '<div class="skill-meta">' +
           '<span class="skill-name">' + spec.shortName + '</span>' +
-          '<span class="skill-lv">Lv.' + lv + '</span>' +
+          '<span class="skill-lv' + (isMax ? ' is-max' : '') + '">' + (isMax ? 'MAX' : 'Lv.' + lv) + '</span>' +
           '</div>' +
           '</div>';
       }
@@ -514,6 +572,8 @@
       fpsBtnEl = document.getElementById('btn-fps-toggle');
       muteBtnEl = document.getElementById('btn-mute');
       pauseBtnEl = document.getElementById('btn-pause');
+      stageBadgeEl = document.getElementById('hud-stage');
+      atkBonusEl = document.getElementById('hud-atk-bonus');
 
       bossHudEl = document.getElementById('boss-hud');
       bossNameEl = document.getElementById('boss-name');
@@ -536,11 +596,13 @@
       ultHintEl = document.getElementById('ult-key-hint');
 
       upgradeModalEl = document.getElementById('upgrade-modal');
+      upgradeKickerEl = document.getElementById('upgrade-kicker');
       upgradeTitleEl = document.getElementById('upgrade-title');
       upgradeCardsEl = document.getElementById('upgrade-cards');
 
       pauseModalEl = document.getElementById('pause-modal');
       pauseSummaryEl = document.getElementById('pause-summary');
+      pauseAtkEl = document.getElementById('pause-atk-bonus');
       resumeBtnEl = document.getElementById('btn-resume');
 
       reviveModalEl = document.getElementById('revive-modal');
@@ -551,15 +613,19 @@
       resultBadgeEl = document.getElementById('result-badge');
       resultTitleEl = document.getElementById('result-title');
       resultSubtitleEl = document.getElementById('result-subtitle');
+      resultRewardEl = document.getElementById('result-reward-banner');
+      resultAtkEl = document.getElementById('result-atk-line');
       resultTimeEl = document.getElementById('result-time');
       resultKillsEl = document.getElementById('result-kills');
       resultLevelEl = document.getElementById('result-level');
+      nextStageBtnEl = document.getElementById('btn-next-stage');
       restartBtnEl = document.getElementById('btn-restart');
 
       // 所有 HUD 展示块、按钮区与弹窗遮罩一律阻止冒泡，绝不穿透触发画布摇杆
       blockHudPassthrough(document.getElementById('exp-bar-wrap'), true);
       blockHudPassthrough(document.getElementById('hud-left'), true);
       blockHudPassthrough(document.getElementById('hud-right'), false);
+      blockHudPassthrough(document.getElementById('sub-hud'), true);
       blockHudPassthrough(bossHudEl, true);
       blockHudPassthrough(skillBarEl, true);
       blockHudPassthrough(passiveBarEl, true);
@@ -676,6 +742,19 @@
         });
       }
 
+      if (nextStageBtnEl) {
+        nextStageBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        nextStageBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        nextStageBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        nextStageBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          nextStageBtnEl.blur();
+          if (cbs.onNextStage) {
+            cbs.onNextStage();
+          }
+        });
+      }
+
       if (restartBtnEl) {
         restartBtnEl.addEventListener('pointerdown', stopPointerPropagation);
         restartBtnEl.addEventListener('mousedown', stopPointerPropagation);
@@ -764,10 +843,19 @@
       this.forceRefresh(state);
     },
 
-    showUpgradeModal: function (state, choices) {
+    showUpgradeModal: function (state, choices, source) {
       activeChoices = choices;
+      var isChest = source === 'chest';
+      if (upgradeModalEl) {
+        upgradeModalEl.classList.toggle('is-chest', isChest);
+      }
+      if (upgradeKickerEl) {
+        upgradeKickerEl.textContent = isChest ? 'TREASURE CHEST!' : 'LEVEL UP!';
+      }
       if (upgradeTitleEl) {
-        upgradeTitleEl.textContent = '升级至 Lv.' + state.progression.level + ' · 选择一项强化';
+        upgradeTitleEl.textContent = isChest
+          ? '宝箱奇遇 · 免费三选一'
+          : '升级至 Lv.' + state.progression.level + ' · 选择一项强化';
       }
       if (upgradeCardsEl) {
         var html = '';
@@ -801,15 +889,22 @@
       activeChoices = null;
       if (upgradeModalEl) {
         upgradeModalEl.classList.add('is-hidden');
+        upgradeModalEl.classList.remove('is-chest');
       }
     },
 
     selectUpgradeByIndex: selectUpgradeByIndex,
 
     showPauseModal: function (state) {
+      var stageInfo = getStageMetaInfo(state);
+      var isDuel = !!(state.boss && state.boss.duelMode && !state.boss.defeated);
       if (pauseSummaryEl) {
         var rem = Math.max(0, Game.CONFIG.SPAWN.MATCH_DURATION - state.elapsedTime);
-        pauseSummaryEl.textContent = '剩余 ' + formatCountdown(rem) + ' · 已击杀 ' + state.combat.killCount;
+        var timeLabel = isDuel ? 'BOSS 决战' : '剩余 ' + formatCountdown(rem);
+        pauseSummaryEl.textContent = '第 ' + stageInfo.stage + ' 关 · ' + timeLabel + ' · 已击杀 ' + state.combat.killCount;
+      }
+      if (pauseAtkEl) {
+        pauseAtkEl.textContent = '永久攻击加成：+' + getAtkBonusPct(state) + '%';
       }
       if (pauseModalEl) {
         pauseModalEl.classList.remove('is-hidden');
@@ -839,24 +934,41 @@
     showResultModal: function (state) {
       var res = state.result;
       var isVictory = !!(res && res.victory);
+      var stageInfo = getStageMetaInfo(state);
+      var totalStages = Game.CONFIG.STAGES.length;
+      var curStage = stageInfo.stage;
+      var bossName = (state.boss && state.boss.name) || stageInfo.bossName || Game.CONFIG.BOSS.NAME;
+      var atkPct = getAtkBonusPct(state);
+      var perClearPct = Math.round((Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0.08) * 100);
+
       if (resultModalEl) {
         resultModalEl.classList.toggle('is-victory', isVictory);
         resultModalEl.classList.toggle('is-defeat', !isVictory);
       }
       if (resultBadgeEl) {
-        resultBadgeEl.textContent = isVictory ? 'CLEAR · 通关' : 'DEFEAT · 失败';
+        resultBadgeEl.textContent = isVictory
+          ? 'STAGE ' + curStage + ' · 通关'
+          : 'STAGE ' + curStage + ' · 失败';
       }
       if (resultTitleEl) {
-        resultTitleEl.textContent = isVictory ? '通关成功！' : '挑战失败';
+        resultTitleEl.textContent = isVictory ? '第 ' + curStage + ' 关 通关成功！' : '第 ' + curStage + ' 关 挑战失败';
       }
       if (resultSubtitleEl) {
         if (isVictory) {
-          resultSubtitleEl.textContent = res.reason === 'boss_killed'
-            ? '成功击败关底 Boss「' + Game.CONFIG.BOSS.NAME + '」'
-            : '成功撑完 03:00 影潮，守住竞技场！';
+          resultSubtitleEl.textContent = '亲手斩杀关底 Boss「' + bossName + '」！';
         } else {
-          resultSubtitleEl.textContent = '橘猫在影潮围攻中力竭倒下';
+          resultSubtitleEl.textContent = '橘猫在「' + stageInfo.arenaName + '」影潮围攻中力竭倒下';
         }
+      }
+      if (resultRewardEl) {
+        var showReward = isVictory && !!res.isFirstClear;
+        resultRewardEl.classList.toggle('is-hidden', !showReward);
+        if (showReward) {
+          resultRewardEl.textContent = '首通奖励：永久基础攻击 +' + perClearPct + '%！';
+        }
+      }
+      if (resultAtkEl) {
+        resultAtkEl.textContent = '永久攻击加成：+' + atkPct + '%（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）';
       }
       if (resultTimeEl) {
         resultTimeEl.textContent = formatElapsed(state.elapsedTime);
@@ -867,6 +979,24 @@
       if (resultLevelEl) {
         resultLevelEl.textContent = 'Lv.' + state.progression.level;
       }
+
+      if (nextStageBtnEl && restartBtnEl) {
+        if (isVictory) {
+          nextStageBtnEl.classList.remove('is-hidden');
+          if (curStage < totalStages) {
+            nextStageBtnEl.textContent = '进入下一关（第 ' + (curStage + 1) + ' 关）';
+          } else {
+            nextStageBtnEl.textContent = '重返第 1 关（全部 10 关已通关）';
+          }
+          restartBtnEl.className = 'secondary-btn';
+          restartBtnEl.textContent = '重玩本关';
+        } else {
+          nextStageBtnEl.classList.add('is-hidden');
+          restartBtnEl.className = 'primary-btn';
+          restartBtnEl.textContent = '重新挑战本关';
+        }
+      }
+
       if (resultModalEl) {
         resultModalEl.classList.remove('is-hidden');
       }
