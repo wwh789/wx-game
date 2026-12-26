@@ -11,7 +11,7 @@ import sys
 from PIL import Image
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW_PATH = os.path.join(REPO_ROOT, "assets", "cat_evolution_raw.png")
+RAW_PATH = os.path.join(REPO_ROOT, "raw_assets", "cat_evolution_raw.png")
 OUT_NAMES = ["cat_lv1.png", "cat_lv5.png", "cat_lv10.png", "cat_lv15.png"]
 MAX_HEIGHT = 256
 

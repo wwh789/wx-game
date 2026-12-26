@@ -226,8 +226,9 @@
 
   /**
    * 地面持久区域池（统一回收复用冰霜地、熔岩焦坑火海、感电雷坑电网）：
-   * - 硬上限默认 28 个（CONFIG.POOL.GROUND_ZONE_MAX_CAPACITY），超出上限自动回收最旧区域
-   * - 内置预分配冰锥簇槽位（零 GC），支持超时淡出与 300 怪同屏稳跑 60 FPS
+   * - 硬上限 10 个（CONFIG.POOL.GROUND_ZONE_MAX_CAPACITY），冰/火/雷每种最多 4 个（GROUND_ZONE_MAX_PER_KIND）
+   * - 同位合并：65px 半径内若已存在同类型区域，直接刷新时长并略微扩大旧区域，禁止原地叠画多层贴图
+   * - 内置预分配冰锥簇槽位（零 GC），保证 300 怪同屏稳跑 60 FPS
    */
   var MAX_ZONE_ICE_SPIKES = 14;
 
@@ -247,9 +248,11 @@
     return {
       active: false,
       _poolIndex: -1,
+      _merged: false,
       kind: 'frost', // 'frost' | 'fire' | 'electric'
       x: 0,
       y: 0,
+      baseRadius: 80,
       radius: 80,
       timer: 0,
       duration: 3.0,
@@ -269,9 +272,11 @@
   }
 
   function resetGroundZone(z) {
+    z._merged = false;
     z.kind = 'frost';
     z.x = 0;
     z.y = 0;
+    z.baseRadius = 80;
     z.radius = 80;
     z.timer = 0;
     z.duration = 3.0;
@@ -288,8 +293,12 @@
   }
 
   function GroundZonePool(maxCapacity) {
-    var cfgCap = Game.CONFIG && Game.CONFIG.POOL && Game.CONFIG.POOL.GROUND_ZONE_MAX_CAPACITY;
-    this.maxCapacity = maxCapacity || cfgCap || 28;
+    var poolCfg = Game.CONFIG && Game.CONFIG.POOL ? Game.CONFIG.POOL : {};
+    this.maxCapacity = maxCapacity || poolCfg.GROUND_ZONE_MAX_CAPACITY || 10;
+    this.maxPerKind = poolCfg.GROUND_ZONE_MAX_PER_KIND || 4;
+    this.mergeRadius = poolCfg.GROUND_ZONE_MERGE_RADIUS || 65;
+    this.mergeGrowRatio = poolCfg.GROUND_ZONE_MERGE_GROW_RATIO || 1.07;
+    this.maxRadiusMult = poolCfg.GROUND_ZONE_MAX_RADIUS_MULT || 1.30;
     this._pool = new ObjectPool(createGroundZone, resetGroundZone, this.maxCapacity);
     this._nextOrder = 1;
     this.items = this._pool.items;
@@ -297,10 +306,59 @@
   }
 
   GroundZonePool.prototype.acquire = function (kind, x, y, radius, duration) {
-    if (this._pool.activeCount >= this.maxCapacity) {
-      // 超出上限自动回收最旧的持久区域，防止内存与 CPU 暴涨
-      var items = this._pool.items;
-      var count = this._pool.activeCount;
+    var k = kind || 'frost';
+    var items = this._pool.items;
+    var count = this._pool.activeCount;
+    var mergeRSq = this.mergeRadius * this.mergeRadius;
+
+    // 1. 同位合并：若 65px 半径内已存在同类型区域，直接刷新并略微扩大旧区域，禁止原地叠画多层贴图
+    var nearestSame = null;
+    var nearestDistSq = mergeRSq;
+    for (var m = 0; m < count; m++) {
+      var cur = items[m];
+      if (!cur.active || cur.kind !== k) {
+        continue;
+      }
+      var dx = cur.x - x;
+      var dy = cur.y - y;
+      var dSq = dx * dx + dy * dy;
+      if (dSq <= nearestDistSq) {
+        nearestDistSq = dSq;
+        nearestSame = cur;
+      }
+    }
+
+    if (nearestSame) {
+      var maxAllowedR = Math.max(nearestSame.baseRadius, radius) * this.maxRadiusMult;
+      var grownR = Math.max(nearestSame.radius, radius) * this.mergeGrowRatio;
+      nearestSame.radius = grownR > maxAllowedR ? maxAllowedR : grownR;
+      nearestSame.duration = duration > nearestSame.duration ? duration : nearestSame.duration;
+      nearestSame.timer = 0;
+      nearestSame.spawnOrder = this._nextOrder++;
+      nearestSame._merged = true;
+      this.activeCount = this._pool.activeCount;
+      return nearestSame;
+    }
+
+    // 2. 单类型上限（冰/火/雷每种最多同时存在 4 个）：超出回收该类型最旧区域
+    var kindCount = 0;
+    var oldestSameKind = null;
+    for (var c = 0; c < count; c++) {
+      var itemK = items[c];
+      if (itemK.active && itemK.kind === k) {
+        kindCount += 1;
+        if (!oldestSameKind || itemK.spawnOrder < oldestSameKind.spawnOrder) {
+          oldestSameKind = itemK;
+        }
+      }
+    }
+    if (kindCount >= this.maxPerKind && oldestSameKind) {
+      this._pool.release(oldestSameKind);
+      count = this._pool.activeCount;
+    }
+
+    // 3. 全局硬上限（最多同时存在 10 个）：超出回收全局最旧区域
+    if (count >= this.maxCapacity) {
       var oldest = items[0];
       for (var i = 1; i < count; i++) {
         if (items[i].spawnOrder < oldest.spawnOrder) {
@@ -313,9 +371,11 @@
     }
 
     var z = this._pool.acquire();
-    z.kind = kind || 'frost';
+    z._merged = false;
+    z.kind = k;
     z.x = x;
     z.y = y;
+    z.baseRadius = radius;
     z.radius = radius;
     z.duration = duration;
     z.timer = 0;

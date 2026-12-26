@@ -64,6 +64,49 @@
     }
   }
 
+  function loadOnboardingProgress() {
+    var result = {
+      moveDone: false,
+      ultDone: false
+    };
+    try {
+      var key = Game.CONFIG.ONBOARDING && Game.CONFIG.ONBOARDING.STORAGE_KEY;
+      if (key && window.localStorage) {
+        var raw = window.localStorage.getItem(key);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            result.moveDone = !!parsed.moveDone;
+            result.ultDone = !!parsed.ultDone;
+          }
+        }
+      }
+    } catch (err) {
+      // 忽略受限环境异常
+    }
+    return result;
+  }
+
+  function saveOnboardingProgress(onb) {
+    if (!onb) {
+      return;
+    }
+    try {
+      var key = Game.CONFIG.ONBOARDING && Game.CONFIG.ONBOARDING.STORAGE_KEY;
+      if (key && window.localStorage) {
+        window.localStorage.setItem(
+          key,
+          JSON.stringify({
+            moveDone: !!onb.moveDone,
+            ultDone: !!onb.ultDone
+          })
+        );
+      }
+    } catch (err) {
+      // 忽略写入受限异常
+    }
+  }
+
   function getStageSpecByNum(stageNum) {
     var stages = Game.CONFIG.STAGES;
     var idx = (stageNum || 1) - 1;
@@ -72,7 +115,7 @@
     return stages[idx];
   }
 
-  function createInitialState(existingMeta, targetStage) {
+  function createInitialState(existingMeta, targetStage, existingOnboarding) {
     var cfg = Game.CONFIG;
     var pCfg = cfg.PLAYER;
     var wInit = cfg.WEAPONS.INITIAL_LEVELS;
@@ -80,8 +123,10 @@
     var initialFps = cfg.LOOP.INITIAL_FPS;
     var firstThreshold = cfg.EXP.LEVEL_THRESHOLDS[0];
     var totalStages = cfg.STAGES.length;
+    var onbCfg = cfg.ONBOARDING || { MOVE_TIP_DURATION: 3.0 };
 
     var loaded = existingMeta || loadMetaProgress();
+    var onbSaved = existingOnboarding || loadOnboardingProgress();
     var maxUnlocked = Math.min(totalStages, Math.max(1, loaded.maxUnlockedStage || 1));
     var clearedCount = Math.min(totalStages, Math.max(0, loaded.clearedStageCount || 0));
     var curStage = targetStage !== undefined
@@ -90,6 +135,7 @@
     var stageSpec = getStageSpecByNum(curStage);
     var atkMult = 1 + clearedCount * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0);
     var scaledBossHp = Math.round(cfg.BOSS.MAX_HP * (stageSpec ? stageSpec.bossHpMult : 1));
+    var shouldShowMoveTip = !onbSaved.moveDone && curStage === 1;
 
     return {
       elapsedTime: 0,
@@ -99,6 +145,23 @@
         currentStage: curStage,
         maxUnlockedStage: maxUnlocked,
         clearedStageCount: clearedCount
+      },
+      onboarding: {
+        moveDone: !!onbSaved.moveDone,
+        ultDone: !!onbSaved.ultDone,
+        moveTipActive: shouldShowMoveTip,
+        moveTipTimer: shouldShowMoveTip ? (onbCfg.MOVE_TIP_DURATION || 3.0) : 0,
+        laserHintActive: false
+      },
+      perf: {
+        lowPerfMode: false,
+        lowFpsAccum: 0,
+        recoverFpsAccum: 0
+      },
+      endgameBuffs: {
+        damagePct: 0,
+        atkSpeedPct: 0,
+        maxHpFlat: 0
       },
       player: {
         x: pCfg.START_X,
@@ -248,13 +311,19 @@
       maxUnlockedStage: target.meta.maxUnlockedStage,
       clearedStageCount: target.meta.clearedStageCount
     };
+    var keepOnb = target.onboarding
+      ? { moveDone: target.onboarding.moveDone, ultDone: target.onboarding.ultDone }
+      : loadOnboardingProgress();
     var nextStage = stageNum !== undefined ? stageNum : target.meta.currentStage;
-    var fresh = createInitialState(keepMeta, nextStage);
+    var fresh = createInitialState(keepMeta, nextStage, keepOnb);
 
     target.elapsedTime = fresh.elapsedTime;
     target.paused = fresh.paused;
     target.pauseReason = fresh.pauseReason;
     target.meta = fresh.meta;
+    target.onboarding = fresh.onboarding;
+    target.perf = fresh.perf;
+    target.endgameBuffs = fresh.endgameBuffs;
     target.player = fresh.player;
     target.camera = fresh.camera;
     target.progression = fresh.progression;
@@ -460,11 +529,33 @@
     }
   }
 
+  function dismissMoveOnboarding() {
+    var onb = state.onboarding;
+    if (!onb || !onb.moveTipActive) {
+      return;
+    }
+    onb.moveTipActive = false;
+    onb.moveTipTimer = 0;
+    if (!onb.moveDone) {
+      onb.moveDone = true;
+      saveOnboardingProgress(onb);
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+    }
+  }
+
   function handleUltimate() {
     if (state.paused) {
       return;
     }
+    dismissMoveOnboarding();
     if (Game.Combat && Game.Combat.triggerUltimate(state)) {
+      if (state.onboarding && !state.onboarding.ultDone) {
+        state.onboarding.ultDone = true;
+        state.onboarding.laserHintActive = true;
+        saveOnboardingProgress(state.onboarding);
+      }
       if (Game.UI) {
         Game.UI.forceRefresh(state);
       }
@@ -478,16 +569,41 @@
   }
 
   function updateFps(rawDt) {
-    var loopCfg = Game.CONFIG.LOOP;
+    var cfg = Game.CONFIG;
+    var loopCfg = cfg.LOOP;
+    var guardCfg = cfg.PERF_GUARD;
     var dbg = state.debug;
     dbg.frameCount += 1;
     dbg.sampleTimer += rawDt;
 
     if (dbg.sampleTimer >= loopCfg.FPS_SAMPLE_INTERVAL) {
-      dbg.fps = Math.round(dbg.frameCount / dbg.sampleTimer);
+      var sampleSpan = dbg.sampleTimer;
+      dbg.fps = Math.round(dbg.frameCount / sampleSpan);
       dbg.fpsText = 'FPS: ' + dbg.fps;
       dbg.frameCount = 0;
       dbg.sampleTimer = 0;
+
+      // 动态帧率保护：连续 1.5s 平均 FPS < 28 自动开启降噪降粒模式；恢复 >= 35 持续 2s 退出
+      if (guardCfg && state.perf && !state.paused) {
+        if (dbg.fps < guardCfg.LOW_FPS_THRESHOLD) {
+          state.perf.lowFpsAccum += sampleSpan;
+          state.perf.recoverFpsAccum = 0;
+          if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= guardCfg.LOW_FPS_TRIGGER_DURATION) {
+            state.perf.lowPerfMode = true;
+          }
+        } else if (dbg.fps >= guardCfg.RECOVER_FPS_THRESHOLD) {
+          state.perf.lowFpsAccum = 0;
+          if (state.perf.lowPerfMode) {
+            state.perf.recoverFpsAccum += sampleSpan;
+            if (state.perf.recoverFpsAccum >= 2.0) {
+              state.perf.lowPerfMode = false;
+              state.perf.recoverFpsAccum = 0;
+            }
+          }
+        } else {
+          state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - sampleSpan * 0.5);
+        }
+      }
     }
   }
 
@@ -500,6 +616,10 @@
     var moving = Game.Input.isMoving();
     var ult = state.ultimate;
     var isChannelingLaser = ult && (ult.phase === 'charge' || ult.phase === 'beam');
+
+    if (moving && state.onboarding && state.onboarding.moveTipActive) {
+      dismissMoveOnboarding();
+    }
 
     if (isChannelingLaser) {
       // 激光扫射期间主角原地稳住架势并获得霸体，摇杆/WASD 转为控制激光高速旋转扫射
@@ -646,13 +766,26 @@
       return;
     }
 
-    state.elapsedTime += dt;
+    // 首次新手引导：开局 3 秒操作提示自动倒计时淡出，未淡出前不计入倒计时且暂缓刷怪
+    if (state.onboarding && state.onboarding.moveTipActive) {
+      state.onboarding.moveTipTimer -= dt;
+      if (state.onboarding.moveTipTimer <= 0) {
+        dismissMoveOnboarding();
+      }
+    } else {
+      state.elapsedTime += dt;
+    }
+
     Game.Input.update(dt);
     updatePlayer(dt);
     updateCamera(dt);
 
     if (Game.Combat) {
       Game.Combat.update(dt, state);
+    }
+
+    if (state.onboarding && state.onboarding.laserHintActive && state.ultimate && state.ultimate.phase === 'idle') {
+      state.onboarding.laserHintActive = false;
     }
 
     // 1. 优先判定主角血量归零（Boss 已击杀处于 0.6s 庆祝演出期间除外）
@@ -740,6 +873,10 @@
     Game.Input.setUltimateHandler(handleUltimate);
     Game.Input.setPauseHandler(handleTogglePause);
     Game.Input.setChoiceKeyHandler(handleChoiceKey);
+
+    // 点击/触摸画布任意位置立即淡出开局新手引导并开战
+    canvas.addEventListener('pointerdown', dismissMoveOnboarding, { passive: true });
+    canvas.addEventListener('touchstart', dismissMoveOnboarding, { passive: true });
 
     if (Game.Combat) {
       Game.Combat.init();

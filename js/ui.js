@@ -36,6 +36,10 @@
   var evoBannerTitleEl = null;
   var evoBannerSubEl = null;
 
+  var onboardingMoveEl = null;
+  var onboardingUltEl = null;
+  var onboardingLaserEl = null;
+
   var skillBarEl = null;
   var passiveBarEl = null;
   var ultBtnEl = null;
@@ -102,6 +106,9 @@
   var lastBannerKey = '';
   var lastEvoBannerVisible = null;
   var lastEvoBannerKey = '';
+  var lastOnbMoveVisible = null;
+  var lastOnbUltVisible = null;
+  var lastOnbLaserVisible = null;
   var hudRefreshTimer = 0;
 
   // 武器与被动极简矢量图标 SVG（零外部依赖）
@@ -123,7 +130,13 @@
     attackSpeed:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17L10.5 7L12.5 11L19.5 5L14 16L11.5 12.2L4 17Z" fill="currentColor"/></svg>',
     fallback_heal:
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H14V10H20V14H14V20H10V14H4V10H10V4Z" fill="currentColor"/></svg>'
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H14V10H20V14H14V20H10V14H4V10H10V4Z" fill="currentColor"/></svg>',
+    endgame_fury:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L11 5L14 11L19 4L15.5 19L12 14L5 19Z" fill="currentColor"/></svg>',
+    endgame_haste:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12L12 5V9.5L21 5L15 19V14.5L3 12Z" fill="currentColor"/></svg>',
+    endgame_feast:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 12C15.5 8.5 11.2 7.2 7.5 9.2L4 6.8V17.2L7.5 14.8C11.2 16.8 15.5 15.5 18 12ZM19.5 12L21.5 10.5V13.5L19.5 12Z" fill="currentColor"/></svg>'
   };
 
   function stopPointerPropagation(e) {
@@ -220,6 +233,9 @@
     lastBannerKey = '';
     lastEvoBannerVisible = null;
     lastEvoBannerKey = '';
+    lastOnbMoveVisible = null;
+    lastOnbUltVisible = null;
+    lastOnbLaserVisible = null;
     hudRefreshTimer = 0;
   }
 
@@ -546,6 +562,38 @@
     }
   }
 
+  function renderOnboarding(state) {
+    var onb = state && state.onboarding;
+    var ult = state && state.ultimate;
+    var isPaused = !!(state && state.paused);
+
+    var showMove = !!(onb && onb.moveTipActive && !isPaused);
+    if (showMove !== lastOnbMoveVisible) {
+      lastOnbMoveVisible = showMove;
+      if (onboardingMoveEl) {
+        onboardingMoveEl.classList.toggle('is-hidden', !showMove);
+      }
+    }
+
+    var isCastingLaser = !!(ult && (ult.phase === 'charge' || ult.phase === 'beam'));
+    var ultReady = !!(ult && ult.cooldownTimer <= 0 && ult.phase === 'idle');
+    var showUltBubble = !!(onb && !onb.ultDone && !onb.moveTipActive && ultReady && !isPaused && !isCastingLaser);
+    if (showUltBubble !== lastOnbUltVisible) {
+      lastOnbUltVisible = showUltBubble;
+      if (onboardingUltEl) {
+        onboardingUltEl.classList.toggle('is-hidden', !showUltBubble);
+      }
+    }
+
+    var showLaserHint = !!(onb && onb.laserHintActive && isCastingLaser && !isPaused);
+    if (showLaserHint !== lastOnbLaserVisible) {
+      lastOnbLaserVisible = showLaserHint;
+      if (onboardingLaserEl) {
+        onboardingLaserEl.classList.toggle('is-hidden', !showLaserHint);
+      }
+    }
+  }
+
   function selectUpgradeByIndex(index) {
     if (!activeChoices || index < 0 || index >= activeChoices.length) {
       return;
@@ -587,6 +635,10 @@
       evoBannerEl = document.getElementById('evolution-banner');
       evoBannerTitleEl = document.getElementById('evo-banner-title');
       evoBannerSubEl = document.getElementById('evo-banner-sub');
+
+      onboardingMoveEl = document.getElementById('onboarding-move-tip');
+      onboardingUltEl = document.getElementById('onboarding-ult-bubble');
+      onboardingLaserEl = document.getElementById('onboarding-laser-hint');
 
       skillBarEl = document.getElementById('skill-bar');
       passiveBarEl = document.getElementById('passive-bar');
@@ -814,6 +866,7 @@
     update: function (dt, state) {
       renderBossHud(state);
       renderEvolutionBanner(state);
+      renderOnboarding(state);
       renderSkillBar(state);
       renderUltimateButton(state);
 
@@ -828,6 +881,7 @@
       renderTopHud(state);
       renderBossHud(state);
       renderEvolutionBanner(state);
+      renderOnboarding(state);
       renderSkillBar(state);
       renderUltimateButton(state);
     },

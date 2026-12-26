@@ -919,7 +919,7 @@
     }
   }
 
-  // ---- 辅助：第 3 层持久地面区域池渲染（极寒霜裂阵+破土冰锥簇 / 熔岩焦坑+烈焰火海 / 雷击焦坑+感电电网，绝不遮挡主角） ----
+  // ---- 辅助：第 3 层持久地面区域池渲染（v1.5 降噪透明度 0.45~0.55 + 靠近 Boss 自动降透明防遮挡） ----
   function renderGroundZones(c, state) {
     if (!Game.Combat || !Game.Combat.getGroundZonePool) {
       return;
@@ -935,8 +935,23 @@
     var viewLeft = state.camera.x - w * 0.5;
     var viewTop = state.camera.y - h * 0.5;
     var frostCfg = cfg.WEAPONS.frostNova;
+    var zoneVis = cfg.GROUND_ZONE_VISUAL || {};
+    var bossCfg = cfg.BOSS;
     var spikeGrowDur = frostCfg.spikeGrowDuration || 0.22;
     var spikeBaseH = frostCfg.spikeBaseHeight || 74;
+
+    var frostArrAlpha = zoneVis.FROST_ARRAY_ALPHA || 0.48;
+    var frostSpikeAlpha = zoneVis.FROST_SPIKE_ALPHA || 0.55;
+    var lavaCraterAlpha = zoneVis.LAVA_CRATER_ALPHA || 0.52;
+    var fireBlazeAlpha = zoneVis.FIRE_BLAZE_ALPHA || 0.46;
+    var lightCraterAlpha = zoneVis.LIGHTNING_CRATER_ALPHA || 0.52;
+    var elecRingAlpha = zoneVis.ELECTRIC_RING_ALPHA || 0.50;
+
+    var activeBoss = state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
+      ? state.boss.entity
+      : null;
+    var bossDimRadiusBase = activeBoss ? activeBoss.radius * (bossCfg.VFX_DIM_RADIUS_MULT || 2.15) : 0;
+    var bossDimAlphaMult = bossCfg.VFX_DIM_ALPHA_MULT || 0.36;
 
     var imgFrostArr = getVfxImg('frostArray');
     var imgIce1 = getVfxImg('iceCluster1');
@@ -967,13 +982,23 @@
         continue;
       }
 
+      // 地面特效位于 Boss 碰撞半径附近时进一步降低绘制透明度，保证 Boss 本体与冲锋动作清晰可见
+      if (activeBoss) {
+        var bdx = z.x - activeBoss.x;
+        var bdy = z.y - activeBoss.y;
+        var nearDist = bossDimRadiusBase + r * 0.45;
+        if (bdx * bdx + bdy * bdy <= nearDist * nearDist) {
+          alpha *= bossDimAlphaMult;
+        }
+      }
+
       if (z.kind === 'frost') {
-        // 1. 发光极寒霜裂法阵地表（vfx_frost_array.png，lighter 柔和发光）
+        // 1. 发光极寒霜裂法阵地表（vfx_frost_array.png，降噪透明度 ~0.48）
         var arrSize = r * 2.12;
         if (imgFrostArr) {
           c.save();
           c.globalCompositeOperation = 'lighter';
-          c.globalAlpha = alpha * 0.86;
+          c.globalAlpha = alpha * frostArrAlpha;
           c.translate(sx, sy);
           c.rotate(z.rot);
           c.drawImage(imgFrostArr, -arrSize * 0.5, -arrSize * 0.5, arrSize, arrSize);
@@ -981,7 +1006,7 @@
         } else {
           c.save();
           c.globalCompositeOperation = 'lighter';
-          c.globalAlpha = alpha * 0.55;
+          c.globalAlpha = alpha * frostArrAlpha;
           c.strokeStyle = frostCfg.maxArrayMidColor;
           c.lineWidth = 3;
           c.beginPath();
@@ -1002,7 +1027,6 @@
               continue;
             }
             var growT = age < spikeGrowDur ? age / spikeGrowDur : 1;
-            // 快速破土回弹曲线：0 -> 1.18 -> 1.0
             var syScale;
             if (growT < 0.65) {
               var u = growT / 0.65;
@@ -1017,23 +1041,22 @@
             var drawW = drawH * (imgSp.naturalWidth / imgSp.naturalHeight);
 
             c.save();
-            c.globalAlpha = alpha * Math.min(1, growT * 2.2) * 0.94;
+            c.globalAlpha = alpha * Math.min(1, growT * 2.2) * frostSpikeAlpha;
             c.translate(sx + sk.dx, sy + sk.dy);
             c.rotate(sk.rot);
             c.scale(sxScale, syScale);
-            // 底部中心锚定，从地面向上刺出
             c.drawImage(imgSp, -drawW * 0.5, -drawH * 0.88, drawW, drawH);
             c.restore();
           }
           c.restore();
         }
       } else if (z.kind === 'fire') {
-        // 1. 熔岩焦黑凹坑（vfx_lava_crater.png，扎实贴地）
+        // 1. 熔岩焦黑凹坑（vfx_lava_crater.png，降噪透明度 ~0.52）
         var craterW = r * 2.10;
         var craterH = imgLavaCrater ? craterW * (imgLavaCrater.naturalHeight / imgLavaCrater.naturalWidth) : r * 1.60;
         c.save();
         c.globalCompositeOperation = 'source-over';
-        c.globalAlpha = alpha * 0.94;
+        c.globalAlpha = alpha * lavaCraterAlpha;
         c.translate(sx, sy);
         c.rotate(z.rot);
         if (imgLavaCrater) {
@@ -1046,7 +1069,7 @@
         }
         c.restore();
 
-        // 2. 烈焰灼烧火海（vfx_fire_blaze.png，实心翻滚火焰覆盖在焦坑上，带呼吸跳跃与 lighter 灼亮）
+        // 2. 烈焰灼烧火海（vfx_fire_blaze.png，降噪透明度 ~0.46，避免过曝糊成一团）
         if (imgFireBlaze) {
           var flicker = 1 + Math.sin(z.timer * 16 + z.seed) * 0.065;
           var swayX = Math.sin(z.timer * 11 + z.seed * 0.7) * 3.2;
@@ -1054,32 +1077,32 @@
           var blazeH = blazeW * (imgFireBlaze.naturalHeight / imgFireBlaze.naturalWidth) * flicker;
           c.save();
           c.globalCompositeOperation = 'lighter';
-          c.globalAlpha = alpha * (0.86 + 0.12 * Math.sin(z.timer * 21 + z.seed));
+          c.globalAlpha = alpha * fireBlazeAlpha * (0.90 + 0.10 * Math.sin(z.timer * 21 + z.seed));
           c.translate(sx + swayX, sy + r * 0.28);
           c.drawImage(imgFireBlaze, -blazeW * 0.5, -blazeH * 0.78, blazeW, blazeH);
           c.restore();
         }
       } else if (z.kind === 'electric') {
-        // 1. 雷击焦黑凹坑（直接使用切出来的 vfx_lightning_crater.png）
+        // 1. 雷击焦黑凹坑（vfx_lightning_crater.png，降噪透明度 ~0.52）
         var lCraterW = r * 1.98;
         var lCraterH = imgLightCrater ? lCraterW * (imgLightCrater.naturalHeight / imgLightCrater.naturalWidth) : r * 1.48;
         c.save();
         c.globalCompositeOperation = 'source-over';
-        c.globalAlpha = alpha * 0.94;
+        c.globalAlpha = alpha * lightCraterAlpha;
         c.translate(sx, sy);
         if (imgLightCrater) {
           c.drawImage(imgLightCrater, -lCraterW * 0.5, -lCraterH * 0.5, lCraterW, lCraterH);
         }
         c.restore();
 
-        // 2. 感电雷纹电网（vfx_electric_ring.png，lighter 高频电光闪烁旋转）
+        // 2. 感电雷纹电网（vfx_electric_ring.png，降噪透明度 ~0.50）
         if (imgElecRing) {
-          var elecPulse = 0.82 + 0.18 * Math.sin(z.timer * 38 + z.seed);
+          var elecPulse = 0.85 + 0.15 * Math.sin(z.timer * 38 + z.seed);
           var ringW = r * 2.18 * (0.97 + 0.04 * elecPulse);
           var ringH = ringW * (imgElecRing.naturalHeight / imgElecRing.naturalWidth);
           c.save();
           c.globalCompositeOperation = 'lighter';
-          c.globalAlpha = alpha * elecPulse;
+          c.globalAlpha = alpha * elecRingAlpha * elecPulse;
           c.translate(sx, sy);
           c.rotate(z.rot);
           c.drawImage(imgElecRing, -ringW * 0.5, -ringH * 0.5, ringW, ringH);
@@ -1096,7 +1119,7 @@
       return;
     }
 
-    // 3-0. 持久地面区域池（冰霜法阵+破土冰锥簇 / 熔岩焦坑+火海 / 雷击焦坑+感电电网），全部在主角下方
+    // 3-0. 持久地面区域池（冰霜法阵+破土冰锥簇 / 熔岩焦坑+火海 / 雷击焦坑+感电电网），全部在怪物/Boss 与主角下方
     renderGroundZones(c, state);
 
     var cfg = Game.CONFIG;
@@ -1110,6 +1133,12 @@
     var bossCfg = cfg.BOSS;
     var revCfg = cfg.REVIVE;
     var chestCfg = cfg.CHEST;
+    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    var activeBoss = state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
+      ? state.boss.entity
+      : null;
+    var bossDimR = activeBoss ? activeBoss.radius * (bossCfg.VFX_DIM_RADIUS_MULT || 2.15) : 0;
+    var bossDimMult = bossCfg.VFX_DIM_ALPHA_MULT || 0.36;
 
     // 3a. 池化底层范围波纹（全部在怪物层与主角层之下，绝不遮挡主角；全面使用 lighter 多层叠光，零 shadowBlur）
     var gPool = Game.Combat.getGroundEffectPool();
@@ -1135,7 +1164,17 @@
           continue;
         }
 
-        c.globalAlpha = invT;
+        var effAlpha = invT;
+        if (activeBoss && g.kind !== 'bossAuraBurst') {
+          var gdx = g.x - activeBoss.x;
+          var gdy = g.y - activeBoss.y;
+          var nearR = bossDimR + g.maxRadius * 0.4;
+          if (gdx * gdx + gdy * gdy <= nearR * nearR) {
+            effAlpha *= Math.max(0.45, bossDimMult);
+          }
+        }
+
+        c.globalAlpha = effAlpha;
         c.globalCompositeOperation = 'source-over';
 
         if (g.kind === 'frostNova') {
@@ -1160,9 +1199,11 @@
             // 2a. 外扩极亮青白寒气薄环（外层宽青晕 -> 中层亮青 -> 内层纯白细边）
             c.beginPath();
             c.arc(sx, sy, curR, 0, TWO_PI);
-            c.strokeStyle = frostCfg.maxArrayGlowColor;
-            c.lineWidth = 10 * (0.45 + 0.55 * invT);
-            c.stroke();
+            if (!skipOuterGlow) {
+              c.strokeStyle = frostCfg.maxArrayGlowColor;
+              c.lineWidth = 10 * (0.45 + 0.55 * invT);
+              c.stroke();
+            }
 
             c.strokeStyle = frostCfg.maxArrayMidColor;
             c.lineWidth = 3.6 * (0.5 + 0.5 * invT);
@@ -1184,9 +1225,11 @@
               c.moveTo(sx + Math.cos(vStart2) * vR2, sy + Math.sin(vStart2) * vR2);
               c.arc(sx, sy, vR2, vStart2, vStart2 + 0.55);
             }
-            c.strokeStyle = frostCfg.maxVortexGlowColor;
-            c.lineWidth = 7.5 * (0.5 + 0.5 * invT);
-            c.stroke();
+            if (!skipOuterGlow) {
+              c.strokeStyle = frostCfg.maxVortexGlowColor;
+              c.lineWidth = 7.5 * (0.5 + 0.5 * invT);
+              c.stroke();
+            }
 
             c.strokeStyle = frostCfg.maxVortexMidColor;
             c.lineWidth = 2.4;
@@ -1230,9 +1273,11 @@
               c.lineTo(bx + Math.cos(spAng - 0.62) * bl, by + Math.sin(spAng - 0.62) * bl);
             }
 
-            c.strokeStyle = frostCfg.maxArrayGlowColor;
-            c.lineWidth = 6.5 * (0.55 + 0.45 * invT);
-            c.stroke();
+            if (!skipOuterGlow) {
+              c.strokeStyle = frostCfg.maxArrayGlowColor;
+              c.lineWidth = 6.5 * (0.55 + 0.45 * invT);
+              c.stroke();
+            }
 
             c.strokeStyle = frostCfg.maxArrayMidColor;
             c.lineWidth = 2.4;
@@ -1260,9 +1305,11 @@
               c.moveTo(sx + cRt * (innerR * 0.78), sy + sRt * (innerR * 0.78));
               c.lineTo(sx + cRt * (innerR * 1.08), sy + sRt * (innerR * 1.08));
             }
-            c.strokeStyle = frostCfg.maxArrayGlowColor;
-            c.lineWidth = 5.0;
-            c.stroke();
+            if (!skipOuterGlow) {
+              c.strokeStyle = frostCfg.maxArrayGlowColor;
+              c.lineWidth = 5.0;
+              c.stroke();
+            }
 
             c.strokeStyle = frostCfg.maxArrayMidColor;
             c.lineWidth = 1.9;
@@ -1276,9 +1323,11 @@
             var rotBase = t * frostCfg.snowflakeRotSpeed;
             c.beginPath();
             c.arc(sx, sy, curR, 0, TWO_PI);
-            c.strokeStyle = frostCfg.ringGlowColor;
-            c.lineWidth = 8.0 * (0.5 + 0.5 * invT);
-            c.stroke();
+            if (!skipOuterGlow) {
+              c.strokeStyle = frostCfg.ringGlowColor;
+              c.lineWidth = 8.0 * (0.5 + 0.5 * invT);
+              c.stroke();
+            }
 
             c.strokeStyle = frostCfg.strokeColor;
             c.lineWidth = frostCfg.strokeWidth * (0.55 + 0.45 * invT);
@@ -1314,9 +1363,11 @@
             }
             c.closePath();
 
-            c.strokeStyle = frostCfg.ringGlowColor;
-            c.lineWidth = 4.6;
-            c.stroke();
+            if (!skipOuterGlow) {
+              c.strokeStyle = frostCfg.ringGlowColor;
+              c.lineWidth = 4.6;
+              c.stroke();
+            }
 
             c.strokeStyle = frostCfg.snowflakeColor;
             c.lineWidth = 1.8;
@@ -1327,7 +1378,7 @@
           // 1. 地面短暂暗红焦痕（先在 source-over 绘制，严禁浑浊实心红圆）
           var scorchR = g.maxRadius * (isMaxFire ? 0.62 : 0.48);
           c.globalCompositeOperation = 'source-over';
-          c.globalAlpha = invT * (isMaxFire ? 0.85 : 0.65);
+          c.globalAlpha = effAlpha * (isMaxFire ? 0.72 : 0.55);
           c.fillStyle = fireCfg.scorchColor;
           c.beginPath();
           c.arc(sx, sy, scorchR, 0, TWO_PI);
@@ -1341,14 +1392,16 @@
 
           // 2. lighter 极亮细边金橙色能量冲击环（外晕橙红 -> 中层炽橙金 -> 内边纯白）
           c.globalCompositeOperation = 'lighter';
-          c.globalAlpha = invT;
+          c.globalAlpha = effAlpha;
           var ringR = g.maxRadius * (0.20 + 0.80 * ease);
 
           c.beginPath();
           c.arc(sx, sy, ringR, 0, TWO_PI);
-          c.strokeStyle = isMaxFire ? fireCfg.maxBlastGlowColor : fireCfg.blastGlowColor;
-          c.lineWidth = (isMaxFire ? 15.0 : 10.5) * (0.35 + 0.65 * invT);
-          c.stroke();
+          if (!skipOuterGlow) {
+            c.strokeStyle = isMaxFire ? fireCfg.maxBlastGlowColor : fireCfg.blastGlowColor;
+            c.lineWidth = (isMaxFire ? 15.0 : 10.5) * (0.35 + 0.65 * invT);
+            c.stroke();
+          }
 
           c.strokeStyle = isMaxFire ? fireCfg.maxBlastMidColor : fireCfg.blastMidColor;
           c.lineWidth = (isMaxFire ? 5.2 : 3.8) * (0.4 + 0.6 * invT);
@@ -1363,9 +1416,11 @@
             if (ringR > 18) {
               c.beginPath();
               c.arc(sx, sy, ringR * 0.72, 0, TWO_PI);
-              c.strokeStyle = fireCfg.maxBlastGlowColor;
-              c.lineWidth = 6.0 * invT;
-              c.stroke();
+              if (!skipOuterGlow) {
+                c.strokeStyle = fireCfg.maxBlastGlowColor;
+                c.lineWidth = 6.0 * invT;
+                c.stroke();
+              }
 
               c.strokeStyle = fireCfg.maxBlastMidColor;
               c.lineWidth = 2.0 * invT;
@@ -1376,11 +1431,13 @@
             if (g.timer < flashDur) {
               var flashRatio = 1 - g.timer / flashDur;
               var flashR = g.maxRadius * (0.36 + 0.24 * (1 - flashRatio));
-              c.globalAlpha = flashRatio * 0.95;
-              c.fillStyle = fireCfg.maxBlastGlowColor;
-              c.beginPath();
-              c.arc(sx, sy, flashR * 1.28, 0, TWO_PI);
-              c.fill();
+              c.globalAlpha = flashRatio * (effAlpha > 0 ? Math.min(0.95, effAlpha / Math.max(0.01, invT) * 0.95) : 0.95);
+              if (!skipOuterGlow) {
+                c.fillStyle = fireCfg.maxBlastGlowColor;
+                c.beginPath();
+                c.arc(sx, sy, flashR * 1.28, 0, TWO_PI);
+                c.fill();
+              }
 
               c.fillStyle = fireCfg.maxBlastWhiteCore;
               c.beginPath();
@@ -1678,21 +1735,28 @@
     c.lineJoin = 'round';
     c.lineCap = 'round';
 
-    // 脚底帝王暗影光环（二阶段脉动红金双环）
-    var pulse = 1 + Math.sin(e.animPhase * 1.4) * 0.07;
-    c.strokeStyle = isPhase2 ? bv.AURA_P2 : bv.AURA_P1;
-    c.lineWidth = isPhase2 ? 3.5 : 2.4;
+    // 脚底常驻脉冲危险红圈（带金红双环与四向警示刻度，确保满级技能轰炸下 Boss 位置一眼锁定）
+    var dangerPulse = 0.94 + Math.sin(e.animPhase * (bv.DANGER_RING_PULSE_FREQ || 6.2) * 0.25) * 0.08;
+    var dangerRx = r * (bv.DANGER_RING_RADIUS_MULT || 1.38) * dangerPulse;
+    var dangerRy = dangerRx * 0.50;
+    var footY = sy + r * 0.68;
+
+    c.fillStyle = bv.DANGER_RING_FILL || 'rgba(255, 36, 72, 0.16)';
     c.beginPath();
-    c.ellipse(sx, sy + r * 0.68, r * 1.18 * pulse, r * 0.56 * pulse, 0, 0, TWO_PI);
+    c.ellipse(sx, footY, dangerRx, dangerRy, 0, 0, TWO_PI);
+    c.fill();
+
+    c.strokeStyle = bv.DANGER_RING_COLOR || 'rgba(255, 58, 88, 0.92)';
+    c.lineWidth = isPhase2 ? 4.0 : 3.2;
+    c.beginPath();
+    c.ellipse(sx, footY, dangerRx, dangerRy, 0, 0, TWO_PI);
     c.stroke();
 
-    if (isPhase2) {
-      c.strokeStyle = bv.OUTLINE_P2;
-      c.lineWidth = 1.6;
-      c.beginPath();
-      c.ellipse(sx, sy + r * 0.68, r * 1.38 * (2 - pulse), r * 0.64 * (2 - pulse), 0, 0, TWO_PI);
-      c.stroke();
-    }
+    c.strokeStyle = bv.DANGER_RING_GOLD || 'rgba(255, 224, 104, 0.84)';
+    c.lineWidth = 1.8;
+    c.beginPath();
+    c.ellipse(sx, footY, dangerRx * 0.84, dangerRy * 0.84, 0, 0, TWO_PI);
+    c.stroke();
 
     // 冲刺残影
     if (isDash) {
@@ -1706,6 +1770,7 @@
     c.scale(scaleW, scaleH);
 
     var outlineColor = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : (isPhase2 ? bv.OUTLINE_P2 : bv.OUTLINE_P1);
+    var goldRimColor = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : (bv.OUTLINE_GOLD_RIM || '#FFE270');
     var bodyFill = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.FUR_MID;
     var darkFill = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.FUR_DARK;
     var tailDir = -e.facingSign;
@@ -1713,7 +1778,7 @@
 
     // 1. 飘逸巨型暗影长尾
     c.strokeStyle = outlineColor;
-    c.lineWidth = 14;
+    c.lineWidth = 15;
     c.beginPath();
     c.moveTo(tailDir * (r * 0.55), r * 0.25);
     c.quadraticCurveTo(tailDir * (r * 1.25), r * 0.1 + tailWave, tailDir * (r * 1.15), -r * 0.55 + tailWave);
@@ -1723,11 +1788,9 @@
     c.lineWidth = 9;
     c.stroke();
 
-    // 2. 威严尖耳（双锯齿暗影猫耳）
+    // 2. 威严尖耳（双锯齿暗影猫耳 + 亮红金双层高对比外描边）
     for (var side = -1; side <= 1; side += 2) {
       c.fillStyle = darkFill;
-      c.strokeStyle = outlineColor;
-      c.lineWidth = bv.OUTLINE_WIDTH;
       c.beginPath();
       c.moveTo(side * (r * 0.82), -r * 0.28);
       c.lineTo(side * (r * 0.94), -r * 1.12);
@@ -1735,7 +1798,12 @@
       c.lineTo(side * (r * 0.28), -r * 0.96);
       c.lineTo(side * (r * 0.22), -r * 0.58);
       c.closePath();
+      c.strokeStyle = outlineColor;
+      c.lineWidth = bv.OUTLINE_WIDTH + 2.6;
+      c.stroke();
       c.fill();
+      c.strokeStyle = goldRimColor;
+      c.lineWidth = 1.6;
       c.stroke();
 
       if (!isFlash) {
@@ -1749,13 +1817,16 @@
       }
     }
 
-    // 3. 暗影猫王魁梧主体
-    c.fillStyle = bodyFill;
-    c.strokeStyle = outlineColor;
-    c.lineWidth = bv.OUTLINE_WIDTH;
+    // 3. 暗影猫王魁梧主体（常驻高对比度亮红外框 + 亮金细描边，绝不被背景与特效淹没）
     c.beginPath();
     c.ellipse(0, 0, r * 1.02, r * 0.92, 0, 0, TWO_PI);
+    c.strokeStyle = outlineColor;
+    c.lineWidth = bv.OUTLINE_WIDTH + 3.2;
+    c.stroke();
+    c.fillStyle = bodyFill;
     c.fill();
+    c.strokeStyle = goldRimColor;
+    c.lineWidth = 1.8;
     c.stroke();
 
     if (!isFlash) {
@@ -2061,14 +2132,18 @@
     var sides = 6;
     var outerR = r * (isMax ? 1.28 : 1.16);
 
+    var isBossShell = r > 30;
     c.save();
     c.translate(cx, cy);
     c.rotate(rot);
+    if (isBossShell) {
+      c.globalAlpha = 0.42;
+    }
 
-    // 1. 通透冰蓝多边形冰壳本体
+    // 1. 通透冰蓝多边形冰壳本体（Boss 体型仅保留极薄透壳与冰晶棱边，绝不遮挡面部与王冠）
     c.fillStyle = isMax ? frostCfg.maxFrozenBlockFill : frostCfg.frozenShellFill;
     c.strokeStyle = isMax ? frostCfg.maxFrozenBlockStroke : frostCfg.frozenShellStroke;
-    c.lineWidth = isMax ? (r > 28 ? 2.5 : 1.9) : (r > 28 ? 2.0 : 1.4);
+    c.lineWidth = isMax ? (isBossShell ? 2.4 : 1.9) : (isBossShell ? 2.0 : 1.4);
     c.lineJoin = 'miter';
     c.beginPath();
     for (var i = 0; i < sides; i++) {
@@ -2080,28 +2155,31 @@
       else c.lineTo(px, py);
     }
     c.closePath();
-    c.fill();
+    if (!isBossShell) {
+      c.fill();
+    }
 
-    // 2. 白色高光斜切面（模拟冰晶玻璃折射斜切高光）
-    c.globalCompositeOperation = 'lighter';
-    c.fillStyle = frostCfg.maxFrozenBevelColor;
-    c.beginPath();
-    c.moveTo(-outerR * 0.62, -outerR * 0.42);
-    c.lineTo(outerR * 0.24, -outerR * 0.88);
-    c.lineTo(outerR * 0.44, -outerR * 0.46);
-    c.lineTo(-outerR * 0.36, outerR * 0.08);
-    c.closePath();
-    c.fill();
-
-    if (isMax) {
-      // 第二道细长斜切反光面
+    // 2. 白色高光斜切面（普通小怪展示完整冰块反光；Boss 跳过中心反光块，保本体辨识度）
+    if (!isBossShell) {
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = frostCfg.maxFrozenBevelColor;
       c.beginPath();
-      c.moveTo(-outerR * 0.22, outerR * 0.26);
-      c.lineTo(outerR * 0.56, -outerR * 0.16);
-      c.lineTo(outerR * 0.64, outerR * 0.08);
-      c.lineTo(-outerR * 0.08, outerR * 0.50);
+      c.moveTo(-outerR * 0.62, -outerR * 0.42);
+      c.lineTo(outerR * 0.24, -outerR * 0.88);
+      c.lineTo(outerR * 0.44, -outerR * 0.46);
+      c.lineTo(-outerR * 0.36, outerR * 0.08);
       c.closePath();
       c.fill();
+
+      if (isMax) {
+        c.beginPath();
+        c.moveTo(-outerR * 0.22, outerR * 0.26);
+        c.lineTo(outerR * 0.56, -outerR * 0.16);
+        c.lineTo(outerR * 0.64, outerR * 0.08);
+        c.lineTo(-outerR * 0.08, outerR * 0.50);
+        c.closePath();
+        c.fill();
+      }
     }
 
     // 3. 锋利亮白冰壳外沿 + 内部折射棱线
@@ -2118,19 +2196,21 @@
     c.closePath();
     c.stroke();
 
-    c.strokeStyle = frostCfg.frozenShellHighlight;
-    c.lineWidth = isMax ? 1.45 : 1.1;
-    c.beginPath();
-    c.moveTo(-outerR * 0.44, -outerR * 0.54);
-    c.lineTo(0, -outerR * 0.14);
-    c.lineTo(outerR * 0.48, -outerR * 0.40);
-    c.moveTo(0, -outerR * 0.14);
-    c.lineTo(-outerR * 0.16, outerR * 0.58);
-    if (isMax) {
+    if (!isBossShell) {
+      c.strokeStyle = frostCfg.frozenShellHighlight;
+      c.lineWidth = isMax ? 1.45 : 1.1;
+      c.beginPath();
+      c.moveTo(-outerR * 0.44, -outerR * 0.54);
+      c.lineTo(0, -outerR * 0.14);
+      c.lineTo(outerR * 0.48, -outerR * 0.40);
       c.moveTo(0, -outerR * 0.14);
-      c.lineTo(outerR * 0.42, outerR * 0.36);
+      c.lineTo(-outerR * 0.16, outerR * 0.58);
+      if (isMax) {
+        c.moveTo(0, -outerR * 0.14);
+        c.lineTo(outerR * 0.42, outerR * 0.36);
+      }
+      c.stroke();
     }
-    c.stroke();
 
     c.restore();
   }
@@ -3175,15 +3255,18 @@
     var endY = oy + Math.sin(endAng) * beamLen;
 
     // 3. 三层 lighter 叠光巨型能量光束：青金外辉光 -> 炽金主光束 -> 纯白高亮核
+    var skipOuterGlowLaser = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
     c.lineCap = 'round';
     c.globalAlpha = remainFade;
     c.beginPath();
     c.moveTo(ox, oy);
     c.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
 
-    c.strokeStyle = ultCfg.BEAM_OUTER_COLOR;
-    c.lineWidth = ultCfg.BEAM_OUTER_WIDTH * pulse * launchBoost * (0.35 + 0.65 * remainFade);
-    c.stroke();
+    if (!skipOuterGlowLaser) {
+      c.strokeStyle = ultCfg.BEAM_OUTER_COLOR;
+      c.lineWidth = ultCfg.BEAM_OUTER_WIDTH * pulse * launchBoost * (0.35 + 0.65 * remainFade);
+      c.stroke();
+    }
 
     c.strokeStyle = ultCfg.BEAM_MID_COLOR;
     c.lineWidth = ultCfg.BEAM_MID_WIDTH * pulse * launchBoost * (0.35 + 0.65 * remainFade);
@@ -3240,6 +3323,7 @@
     var viewLeft = state.camera.x - w * 0.5;
     var viewTop = state.camera.y - h * 0.5;
     var lightCfg = cfg.WEAPONS.chainLightning;
+    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
     var items = tsPool.items;
     var count = tsPool.activeCount;
 
@@ -3280,9 +3364,11 @@
       c.lineTo(sx, sy);
 
       // 1. 宽紫电弧外辉光 -> 2. 亮青主弧 -> 3. 纯白炽芯
-      c.strokeStyle = lightCfg.skyStrikeGlowColor;
-      c.lineWidth = lightCfg.skyStrikeGlowWidth * widthScale;
-      c.stroke();
+      if (!skipOuterGlow) {
+        c.strokeStyle = lightCfg.skyStrikeGlowColor;
+        c.lineWidth = lightCfg.skyStrikeGlowWidth * widthScale;
+        c.stroke();
+      }
 
       c.strokeStyle = lightCfg.skyStrikeOuterColor;
       c.lineWidth = lightCfg.skyStrikeOuterWidth * widthScale;
@@ -3293,39 +3379,43 @@
       c.stroke();
 
       // 雷柱中段分叉副电丝
-      c.beginPath();
-      for (var fk = 0; fk < 2; fk++) {
-        var side = fk === 0 ? -1 : 1;
-        var fFrac = 0.42 + fk * 0.24;
-        var fy0 = topY + dyTotal * fFrac;
-        var fx0 = sx + Math.sin(ts.seed + (fk + 4) * 13.7) * 14;
-        var fx1 = fx0 + side * (26 + fk * 12);
-        var fy1 = fy0 + 34;
-        var fx2 = fx1 + side * 22;
-        var fy2 = fy1 + 38;
-        c.moveTo(fx0, fy0);
-        c.lineTo(fx1, fy1);
-        c.lineTo(fx2, fy2);
+      if (!skipOuterGlow) {
+        c.beginPath();
+        for (var fk = 0; fk < 2; fk++) {
+          var side = fk === 0 ? -1 : 1;
+          var fFrac = 0.42 + fk * 0.24;
+          var fy0 = topY + dyTotal * fFrac;
+          var fx0 = sx + Math.sin(ts.seed + (fk + 4) * 13.7) * 14;
+          var fx1 = fx0 + side * (26 + fk * 12);
+          var fy1 = fy0 + 34;
+          var fx2 = fx1 + side * 22;
+          var fy2 = fy1 + 38;
+          c.moveTo(fx0, fy0);
+          c.lineTo(fx1, fy1);
+          c.lineTo(fx2, fy2);
+        }
+        c.strokeStyle = lightCfg.skyStrikeGlowColor;
+        c.lineWidth = 7.5 * widthScale;
+        c.stroke();
+        c.strokeStyle = lightCfg.skyStrikeOuterColor;
+        c.lineWidth = 2.6 * widthScale;
+        c.stroke();
+        c.strokeStyle = lightCfg.skyStrikeCoreColor;
+        c.lineWidth = 1.1;
+        c.stroke();
       }
-      c.strokeStyle = lightCfg.skyStrikeGlowColor;
-      c.lineWidth = 7.5 * widthScale;
-      c.stroke();
-      c.strokeStyle = lightCfg.skyStrikeOuterColor;
-      c.lineWidth = 2.6 * widthScale;
-      c.stroke();
-      c.strokeStyle = lightCfg.skyStrikeCoreColor;
-      c.lineWidth = 1.1;
-      c.stroke();
 
       // 落地瞬闪爆发星芒
       if (t < 0.45) {
         var flashA = 1 - t / 0.45;
         var fRad = ts.zoneRadius * (0.42 + 0.38 * (1 - flashA));
-        c.globalAlpha = flashA * 0.92;
-        c.fillStyle = lightCfg.skyStrikeGlowColor;
-        c.beginPath();
-        c.arc(sx, sy, fRad, 0, TWO_PI);
-        c.fill();
+        c.globalAlpha = flashA * 0.85;
+        if (!skipOuterGlow) {
+          c.fillStyle = lightCfg.skyStrikeGlowColor;
+          c.beginPath();
+          c.arc(sx, sy, fRad, 0, TWO_PI);
+          c.fill();
+        }
 
         c.fillStyle = '#FFFFFF';
         c.beginPath();
@@ -3450,6 +3540,7 @@
     var h = cfg.CANVAS.DESIGN_HEIGHT;
     var viewLeft = state.camera.x - w * 0.5;
     var viewTop = state.camera.y - h * 0.5;
+    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
 
     // 6a. 前半环径向飞剑（sin(angle) >= 0，绕至主角前下方，绝不挡脸）
     renderOrbitSwordsHalf(c, state, false);
@@ -3510,9 +3601,11 @@
 
         if (isMaxBolt) {
           // 满级【九霄雷劫】三层叠加锯齿雷弧：10px 低透明紫蓝辉光 -> 4px 亮青主弧 -> 1.5px 纯白高亮芯
-          c.strokeStyle = lightCfg.maxGlowColor;
-          c.lineWidth = lightCfg.maxGlowWidth * (0.65 + 0.35 * alpha);
-          c.stroke();
+          if (!skipOuterGlow) {
+            c.strokeStyle = lightCfg.maxGlowColor;
+            c.lineWidth = lightCfg.maxGlowWidth * (0.65 + 0.35 * alpha);
+            c.stroke();
+          }
 
           c.strokeStyle = lightCfg.maxOuterColor;
           c.lineWidth = lightCfg.maxOuterWidth * (0.7 + 0.3 * alpha);
@@ -3522,8 +3615,8 @@
           c.lineWidth = lightCfg.maxCoreWidth;
           c.stroke();
 
-          // 每段主弧旁分叉出的 2 条细碎副电丝（三层细叠光）
-          if (bolt.forkCount > 0) {
+          // 每段主弧旁分叉出的 2 条细碎副电丝（低帧率保护时跳过多余外层叠画）
+          if (!skipOuterGlow && bolt.forkCount > 0) {
             c.beginPath();
             for (var fk = 0; fk < bolt.forkCount; fk++) {
               var fsx = bolt.forkStartX[fk] - viewLeft;
@@ -3564,9 +3657,11 @@
             c.moveTo(rnx + ringR, rny);
             c.arc(rnx, rny, ringR, 0, TWO_PI);
           }
-          c.strokeStyle = lightCfg.maxGlowColor;
-          c.lineWidth = 5.4 * alpha + 1.0;
-          c.stroke();
+          if (!skipOuterGlow) {
+            c.strokeStyle = lightCfg.maxGlowColor;
+            c.lineWidth = 5.4 * alpha + 1.0;
+            c.stroke();
+          }
 
           c.strokeStyle = lightCfg.maxOuterColor;
           c.lineWidth = 1.9 * alpha + 0.5;
@@ -3577,9 +3672,11 @@
           c.stroke();
         } else {
           // 普通级三层 lighter 叠光：宽青辉 -> 亮青弧 -> 纯白芯
-          c.strokeStyle = lightCfg.glowColor;
-          c.lineWidth = lightCfg.glowWidth * (0.65 + 0.35 * alpha);
-          c.stroke();
+          if (!skipOuterGlow) {
+            c.strokeStyle = lightCfg.glowColor;
+            c.lineWidth = lightCfg.glowWidth * (0.65 + 0.35 * alpha);
+            c.stroke();
+          }
 
           c.strokeStyle = lightCfg.outerColor;
           c.lineWidth = lightCfg.outerWidth * (0.65 + 0.35 * alpha);

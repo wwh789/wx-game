@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 一次性/可复用的 VFX 美术资产自动切图脚本：
-从 assets/vfx_skills_sheet.png（9 个素材：上排 5 个、下排 4 个）中：
+从 raw_assets/vfx_skills_sheet.png（9 个素材：上排 5 个、下排 4 个）中：
 1. 自动检测原图是否已带透明通道；若为不透明白底，则从四条外边缘执行泛洪填充去除纯白背景（严禁全局替换白色）；
 2. 自动屏蔽两排下方纯粹的白色/浅灰标注文字带，按有效前景连通区域精确识别 9 个独立素材边界框（绝不按 2x4 硬等分）；
 3. 紧贴有效像素裁切并按比例缩放到最大边长 256px，导出 9 张独立透明 PNG 至 assets/。
@@ -12,7 +12,7 @@ from collections import deque
 from PIL import Image, ImageDraw
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC_PATH = os.path.join(REPO_ROOT, "assets", "vfx_skills_sheet.png")
+SRC_PATH = os.path.join(REPO_ROOT, "raw_assets", "vfx_skills_sheet.png")
 OUT_DIR = os.path.join(REPO_ROOT, "assets")
 MAX_DIM = 256
 

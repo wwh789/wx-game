@@ -77,7 +77,7 @@
             <span id="boss-name">暗影猫王</span>
             <span id="boss-phase-badge" class="boss-phase-badge is-hidden">二阶段</span>
           </div>
-          <span id="boss-hp-text" class="boss-hp-text">4200 / 4200</span>
+          <span id="boss-hp-text" class="boss-hp-text">9500 / 9500</span>
         </div>
         <div class="boss-hp-track">
           <div id="boss-hp-fill"></div>
@@ -98,10 +98,28 @@
         <div id="evo-banner-sub" class="evo-banner-sub">形态跃升！红巾飘扬，拳剑生风</div>
       </div>
 
+      <!-- 一次性极简新手引导：1) 开局 3 秒操作提示卡片（pointer-events: none，触摸任意位置立刻开始） -->
+      <div id="onboarding-move-tip" class="onboarding-move-tip is-hidden" aria-live="polite">
+        <div class="onboarding-gesture" aria-hidden="true">
+          <span class="onboarding-joy-ring"></span>
+          <span class="onboarding-joy-knob"></span>
+        </div>
+        <div class="onboarding-move-text">按住屏幕任意位置拖动移动 · 武器自动攻击</div>
+        <div class="onboarding-move-sub">拖动摇杆或按 WASD 立即开战</div>
+      </div>
+
+      <!-- 一次性极简新手引导：2) 首次激光扫射期间屏幕顶部极淡提示 -->
+      <div id="onboarding-laser-hint" class="onboarding-laser-hint is-hidden" aria-live="polite">拖动摇杆旋转扫射</div>
+
       <!-- 底部左侧技能栏（武器与被动构筑状态） -->
       <div id="skill-bar-wrap">
         <div id="passive-bar" aria-label="已获得被动增益"></div>
         <div id="skill-bar" aria-label="当前武器技能栏"></div>
+      </div>
+
+      <!-- 一次性极简新手引导：3) 首次大招就绪小气泡提示（位于大招按钮正上方，不遮挡战斗） -->
+      <div id="onboarding-ult-bubble" class="onboarding-ult-bubble is-hidden" aria-live="polite">
+        <span>点此释放激光 · 期间拖动摇杆扫射！</span>
       </div>
 
       <!-- 右下角手动大招按钮「哈气清波」（支持点击/触屏/空格键） -->

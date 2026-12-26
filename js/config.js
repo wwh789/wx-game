@@ -50,7 +50,7 @@
       }
     },
 
-    // v1.4 独立切图透明 PNG 资产路径表（全部由 assets/vfx_skills_sheet.png 预处理切出，file:// 直接加载）
+    // v1.4 独立切图透明 PNG 资产路径表（全部由 raw_assets/vfx_skills_sheet.png 预处理切出，file:// 直接加载）
     VFX_ASSETS: {
       iceCluster1: 'assets/vfx_ice_cluster_1.png',
       iceCluster2: 'assets/vfx_ice_cluster_2.png',
@@ -63,20 +63,55 @@
       starlightCore: 'assets/vfx_starlight_core.png'
     },
 
-    // 全部高频战斗实体对象池预分配配置（v1.4：新增持久地面区域池上限 28 + 天降陨石/天雷池）
+    // 全部高频战斗实体对象池硬预算配置（v1.5：性能收口防过曝与降帧）
     POOL: {
-      ENEMY_INITIAL_CAPACITY: 350,
+      ENEMY_INITIAL_CAPACITY: 320,
       PROJECTILE_INITIAL_CAPACITY: 64,
-      GROUND_EFFECT_INITIAL_CAPACITY: 96,
-      GROUND_ZONE_MAX_CAPACITY: 28, // 统一管理冰霜地、陨石焦坑火海、感电雷坑电网，超出自动回收最旧
-      METEOR_INITIAL_CAPACITY: 24,
-      THUNDER_STRIKE_INITIAL_CAPACITY: 24,
-      LIGHTNING_INITIAL_CAPACITY: 32,
-      PARTICLE_INITIAL_CAPACITY: 560,
-      EXP_GEM_INITIAL_CAPACITY: 280,
-      POTION_INITIAL_CAPACITY: 24,
+      GROUND_EFFECT_INITIAL_CAPACITY: 64,
+      GROUND_ZONE_MAX_CAPACITY: 10, // 硬上限 10 个（冰/火/雷每种最多 4 个），同位 65px 内自动合并刷新
+      GROUND_ZONE_MAX_PER_KIND: 4,
+      GROUND_ZONE_MERGE_RADIUS: 65,
+      GROUND_ZONE_MERGE_GROW_RATIO: 1.07,
+      GROUND_ZONE_MAX_RADIUS_MULT: 1.30,
+      METEOR_INITIAL_CAPACITY: 20,
+      THUNDER_STRIKE_INITIAL_CAPACITY: 20,
+      LIGHTNING_INITIAL_CAPACITY: 28,
+      PARTICLE_INITIAL_CAPACITY: 140,
+      PARTICLE_HARD_CAP: 140,
+      EXP_GEM_INITIAL_CAPACITY: 130,
+      POTION_INITIAL_CAPACITY: 20,
       CHEST_INITIAL_CAPACITY: 4,
-      FLOATING_TEXT_INITIAL_CAPACITY: 120
+      FLOATING_TEXT_INITIAL_CAPACITY: 35,
+      FLOATING_TEXT_HARD_CAP: 35
+    },
+
+    // 动态帧率保护配置：连续 1.5s 平均 FPS < 28 自动减产 60% 装饰粒子并跳过多余外层发光叠画
+    PERF_GUARD: {
+      LOW_FPS_THRESHOLD: 28,
+      LOW_FPS_TRIGGER_DURATION: 1.5,
+      RECOVER_FPS_THRESHOLD: 35,
+      DECOR_PARTICLE_KEEP_RATIO: 0.40,
+      SKIP_OUTER_GLOW_PASS: true
+    },
+
+    // 地面 DoT 区域降噪透明度配置（0.45~0.55，防止满屏过曝糊成一团）
+    GROUND_ZONE_VISUAL: {
+      BASE_ALPHA: 0.50,
+      FROST_ARRAY_ALPHA: 0.48,
+      FROST_SPIKE_ALPHA: 0.55,
+      LAVA_CRATER_ALPHA: 0.52,
+      FIRE_BLAZE_ALPHA: 0.46,
+      LIGHTNING_CRATER_ALPHA: 0.52,
+      ELECTRIC_RING_ALPHA: 0.50
+    },
+
+    // 一次性新手引导配置（localStorage 持久化，首局触发，后续不再打扰）
+    ONBOARDING: {
+      STORAGE_KEY: 'orange_cat_survivor_onboarding_v15',
+      MOVE_TIP_DURATION: 3.0,
+      MOVE_TIP_TEXT: '按住屏幕任意位置拖动移动 · 武器自动攻击',
+      ULT_READY_TIP_TEXT: '点此释放激光 · 期间拖动摇杆扫射！',
+      LASER_SWEEP_TIP_TEXT: '拖动摇杆旋转扫射'
     },
 
     // 空间哈希网格配置
@@ -391,16 +426,18 @@
       BANNER_DURATION: 2.4
     },
 
-    // 经验豆掉落、磁吸拾取、自动合并与升级曲线配置（v1.2 重调：25s 首升 → 0:55 Lv.5 → 1:40 Lv.10 → 2:15~2:25 Lv.15）
+    // 经验豆掉落、磁吸拾取、自动合并与升级曲线配置（v1.5 紧缩重校：10~22s 首升 → 50~60s Lv.5 → 100~110s Lv.10 → 140~150s Lv.15，终局 Lv.15~19）
     EXP: {
       START_LEVEL: 1,
-      LEVEL_THRESHOLDS: [8, 15, 25, 38, 46, 54, 62, 70, 78, 86, 94, 102, 112, 122],
-      GROWTH_BASE_INCREMENT: 20,
-      GROWTH_EXTRA_PER_LEVEL: 4,
+      // Lv.1→18 每级所需经验（共 17 段，严格单调递增：累计 8331 到达 Lv.15 圣尊橘神，累计 11951 到达 Lv.18）
+      LEVEL_THRESHOLDS: [36, 95, 220, 380, 460, 540, 620, 700, 780, 820, 860, 900, 940, 980, 1080, 1200, 1340],
+      GROWTH_BASE_INCREMENT: 220,
+      GROWTH_EXTRA_PER_LEVEL: 60,
 
-      // 地面经验豆数量上限与自动合豆参数（保 300 怪流畅帧率）
-      MAX_GROUND_GEMS: 250,
-      MERGE_BATCH_SIZE: 6, // 超上限时将最旧的 6 颗未吸取小豆子合并为 1 颗高经验大豆子
+      // 地面经验豆硬上限与自动合豆参数（硬上限压降至 120；超 90 颗自动合并远处普通豆为高价值大晶石）
+      MAX_GROUND_GEMS: 120,
+      MERGE_TRIGGER_COUNT: 90,
+      MERGE_BATCH_SIZE: 5,
       DROP_SCATTER_RADIUS: 10,
 
       // 磁吸两阶段动画：先轻微回弹，再加速飞向主角
@@ -497,7 +534,7 @@
       }
     },
 
-    // 三选一升级弹窗与 4 种通用被动构筑配置
+    // 三选一升级弹窗、4 种通用被动构筑与满级终局增益卡配置（严格按 cardId 去重，满血不刷废卡）
     UPGRADE: {
       CHOICE_COUNT: 3,
       FALLBACK_HEAL_AMOUNT: 30,
@@ -507,7 +544,37 @@
         desc: '恢复 30 点生命值',
         accentColor: '#63E69A',
         badgeText: '应急补给'
-      }
+      },
+      ENDGAME_CARDS: [
+        {
+          id: 'endgame_fury',
+          key: 'endgame_fury',
+          name: '狂暴猫爪',
+          desc: '本局全伤害 +10%（可叠加）',
+          accentColor: '#FF7B54',
+          badgeText: '终局强化',
+          damagePct: 10
+        },
+        {
+          id: 'endgame_haste',
+          key: 'endgame_haste',
+          name: '疾风步',
+          desc: '本局全局攻速 +8%（可叠加）',
+          accentColor: '#FFD666',
+          badgeText: '终局强化',
+          atkSpeedPct: 8
+        },
+        {
+          id: 'endgame_feast',
+          key: 'endgame_feast',
+          name: '金鱼干储备',
+          desc: '最大生命 +25 并回满生命（可叠加）',
+          accentColor: '#63E69A',
+          badgeText: '终局强化',
+          maxHpFlat: 25,
+          fullHeal: true
+        }
+      ]
     },
 
     PASSIVES: {
@@ -852,18 +919,23 @@
       BURST_PARTICLE_COUNT: 32
     },
 
-    // 关底 Boss 基础配置（02:30 登场，03:00 未死进入 BOSS 决战，必须亲手击杀才通关）
+    // 关底 Boss 基础配置（v1.5：第 1 关基础血量 9500 + 动态等级系数 + 地面 DoT 35% 抗性 + 防遮挡高对比轮廓）
     BOSS: {
       NAME: '暗影猫王',
       TRIGGER_REMAINING_SECONDS: 30, // 倒计时剩余 30 秒时登场
       SPAWN_OFFSET_Y: -310,
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 340,
-      MAX_HP: 4200, // 第 1 关校准血量（Lv.14~15 约 20~30 秒爽快斩杀）
+      MAX_HP: 9500, // 第 1 关校准基础血量（登场时再乘关卡倍率与动态等级系数，Lv.15~18 约 30~45 秒击杀）
+      DYNAMIC_HP_START_LEVEL: 14,
+      DYNAMIC_HP_PER_LEVEL: 0.14, // 1 + Math.max(0, playerLevel - 14) * 0.14
+      GROUND_DOT_DAMAGE_RESIST: 0.35, // 对冰霜/火海/雷电网地面 DoT 具备 35% 减伤抗性
+      VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
+      VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见
       RADIUS: 42,
-      SPEED_P1: 88,
-      SPEED_P2: 112,
-      CONTACT_DAMAGE: 24,
+      SPEED_P1: 90,
+      SPEED_P2: 116,
+      CONTACT_DAMAGE: 32,
       EXP_VALUE: 25,
       KNOCKBACK_RESIST: 0.14,
       ANIM_FREQ: 5.2,
@@ -879,26 +951,26 @@
       // Boss 周期性蓄力充能红框危险带高速冲锋
       CHARGE: {
         INITIAL_COOLDOWN: 2.0,
-        COOLDOWN_P1: 4.2,
-        COOLDOWN_P2: 3.0,
+        COOLDOWN_P1: 4.0,
+        COOLDOWN_P2: 2.85,
         MIN_TRIGGER_RANGE: 55,
         TRIGGER_RANGE: 440,
         WINDUP_DURATION: 0.95,
-        DASH_SPEED: 540,
+        DASH_SPEED: 545,
         DASH_DURATION: 0.62,
         WINDUP_SHAKE_AMP: 3.6,
         WINDUP_SHAKE_FREQ: 52,
         DASH_STRETCH_X: 1.24,
         DASH_SQUASH_Y: 0.80,
         TELEGRAPH_ZONE_WIDTH: 84, // 精确匹配 Boss 碰撞宽度（2 * radius）
-        TELEGRAPH_BORDER_WIDTH: 2.6,
-        TELEGRAPH_BG_COLOR: 'rgba(255, 28, 66, 0.14)',
-        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 40, 76, 0.38)',
-        TELEGRAPH_FRONT_COLOR: 'rgba(255, 196, 206, 0.96)',
-        TELEGRAPH_BORDER_GLOW: 'rgba(255, 42, 82, 0.42)',
-        TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 120, 0.95)',
-        TELEGRAPH_PULSE_COLOR: 'rgba(255, 232, 238, 0.98)',
-        TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.88)'
+        TELEGRAPH_BORDER_WIDTH: 2.8,
+        TELEGRAPH_BG_COLOR: 'rgba(255, 28, 66, 0.18)',
+        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 40, 76, 0.44)',
+        TELEGRAPH_FRONT_COLOR: 'rgba(255, 212, 220, 0.98)',
+        TELEGRAPH_BORDER_GLOW: 'rgba(255, 42, 82, 0.46)',
+        TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 120, 0.98)',
+        TELEGRAPH_PULSE_COLOR: 'rgba(255, 238, 242, 1.0)',
+        TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
       },
 
       // 血量降至 50% 以下触发二阶段并一次性召唤一批伴生小怪
@@ -907,7 +979,7 @@
         SUMMON_COUNT: 14,
         SUMMON_RADIUS_MIN: 76,
         SUMMON_RADIUS_MAX: 132,
-        CHARGER_RATIO: 0.22,
+        CHARGER_RATIO: 0.25,
         BURST_WAVE_RADIUS: 210,
         BURST_WAVE_DURATION: 0.58,
         BURST_SPARK_COUNT: 22,
@@ -925,13 +997,19 @@
         DUEL_SUBTITLE: '倒计时归零，全力斩杀「{bossName}」赢取通关！'
       },
 
-      // 底层暗影波纹与独立造型配色
+      // 底层暗影波纹与独立高对比造型配色（常驻亮红/金外描边 + 脚下脉冲危险红圈）
       WAVE_FILL_COLOR: 'rgba(182, 42, 92, 0.16)',
       WAVE_STROKE_COLOR: 'rgba(255, 92, 138, 0.72)',
       VISUAL: {
-        OUTLINE_P1: '#C57BFF',
-        OUTLINE_P2: '#FF4E78',
-        OUTLINE_WIDTH: 3.4,
+        OUTLINE_P1: '#FF6B7B',
+        OUTLINE_P2: '#FF2E54',
+        OUTLINE_GOLD_RIM: '#FFE270',
+        OUTLINE_WIDTH: 4.4,
+        DANGER_RING_COLOR: 'rgba(255, 58, 88, 0.92)',
+        DANGER_RING_GOLD: 'rgba(255, 224, 104, 0.84)',
+        DANGER_RING_FILL: 'rgba(255, 36, 72, 0.16)',
+        DANGER_RING_RADIUS_MULT: 1.38,
+        DANGER_RING_PULSE_FREQ: 6.2,
         FUR_DARK: '#1A1128',
         FUR_MID: '#2C1B44',
         FUR_HIGHLIGHT: '#472D6B',
@@ -944,9 +1022,9 @@
         PUPIL_COLOR: '#15081F',
         STRIPE_COLOR: '#120A1E',
         WHISKER_COLOR: 'rgba(218, 178, 255, 0.62)',
-        AURA_P1: 'rgba(170, 92, 255, 0.34)',
-        AURA_P2: 'rgba(255, 58, 98, 0.52)',
-        DASH_TRAIL: 'rgba(255, 58, 102, 0.30)'
+        AURA_P1: 'rgba(255, 76, 118, 0.36)',
+        AURA_P2: 'rgba(255, 42, 86, 0.56)',
+        DASH_TRAIL: 'rgba(255, 58, 102, 0.34)'
       }
     },
 
@@ -1106,7 +1184,26 @@
       PLAYER_HURT_SPARK_COLOR: '#FF6B7B'
     },
 
-    // 第 2 层与第 4 层：3 种普通怪 + 关底 Boss 基础配置
+    // v1.5 动态等级难度系数（每次刷怪实时乘算，防止玩家滚雪球碾压）
+    DYNAMIC_DIFFICULTY: {
+      HP_PER_LEVEL: 0.14, // 怪物血量倍率 = 时间波次倍率 × 关卡倍率 × (1 + (playerLevel - 1) * 0.14)
+      DAMAGE_START_LEVEL: 3,
+      DAMAGE_PER_LEVEL: 0.05, // 怪物伤害倍率 = 关卡伤害倍率 × (1 + Math.max(0, playerLevel - 3) * 0.05)
+      STAGE_DAMAGE_STEP: 0.12, // 每高 1 关额外 +12% 接触伤害（第 1 关 = 1.0）
+      SPEED_START_LEVEL: 5,
+      SPEED_PER_LEVEL: 0.02, // 怪物移速倍率 = 1 + Math.min(0.25, Math.max(0, playerLevel - 5) * 0.02)
+      SPEED_MAX_BONUS: 0.25,
+      // 随时间波次增长的基础血量倍率（配合动态等级系数维持中后期压迫感）
+      TIME_HP_TIMELINE: [
+        { time: 0, hpMult: 1.00 },
+        { time: 45, hpMult: 1.25 },
+        { time: 90, hpMult: 1.60 },
+        { time: 135, hpMult: 2.05 },
+        { time: 180, hpMult: 2.50 }
+      ]
+    },
+
+    // 第 2 层与第 4 层：3 种普通怪 + 关底 Boss 基础配置（v1.5：基础血量提升 ~2.2 倍，接触伤害提升 ~35%）
     ENEMIES: {
       SPRITE_SCALE: 2,
       SPRITE_PADDING: 10,
@@ -1157,10 +1254,10 @@
         swarm: {
           key: 'swarm',
           name: '小怪',
-          maxHp: 24,
+          maxHp: 53,
           speed: 132,
           radius: 11,
-          contactDamage: 6,
+          contactDamage: 8,
           expValue: 1,
           knockbackResist: 1.0,
           animFreq: 11.5,
@@ -1179,10 +1276,10 @@
         tank: {
           key: 'tank',
           name: '坦克',
-          maxHp: 185,
+          maxHp: 410,
           speed: 66,
           radius: 23,
-          contactDamage: 16,
+          contactDamage: 22,
           expValue: 9,
           knockbackResist: 0.52,
           animFreq: 5.4,
@@ -1202,10 +1299,10 @@
         charger: {
           key: 'charger',
           name: '冲锋怪',
-          maxHp: 68,
+          maxHp: 150,
           speed: 104,
           radius: 15,
-          contactDamage: 12,
+          contactDamage: 16,
           expValue: 5,
           knockbackResist: 0.82,
           animFreq: 9.2,
@@ -1228,10 +1325,10 @@
         boss: {
           key: 'boss',
           name: '暗影猫王',
-          maxHp: 4200,
-          speed: 88,
+          maxHp: 9500,
+          speed: 90,
           radius: 42,
-          contactDamage: 24,
+          contactDamage: 32,
           expValue: 25,
           knockbackResist: 0.14,
           animFreq: 5.2,
@@ -1242,23 +1339,34 @@
       }
     },
 
-    // 3 分钟刷怪曲线配置（同屏目标数 20 -> 300，硬上限 350）
+    // 3 分钟刷怪曲线配置（v1.5：中后期维持 120~240 只怪潮压迫感，硬上限 320，缺怪 <65% 自动 0.35x 间隔成组 3~5 只补压）
     SPAWN: {
       MATCH_DURATION: 180,
-      START_TARGET_COUNT: 20,
-      END_TARGET_COUNT: 300,
-      HARD_CAP: 350,
+      START_TARGET_COUNT: 24,
+      END_TARGET_COUNT: 240,
+      HARD_CAP: 320,
       SPAWN_MARGIN_MIN: 46,
       SPAWN_MARGIN_MAX: 118,
-      MAX_SPAWN_PER_FRAME: 12,
-      CATCHUP_MULTIPLIER: 2.4,
+      MAX_SPAWN_PER_FRAME: 18,
+      CATCHUP_RATIO_THRESHOLD: 0.65, // 场上存活数低于目标数 65% 时触发缺怪补压
+      CATCHUP_INTERVAL_MULT: 0.35, // 补压期间刷怪间隔缩短为正常的 0.35 倍
+      CATCHUP_BURST_MIN: 3, // 补压单次成组刷 3~5 只
+      CATCHUP_BURST_MAX: 5,
+      CATCHUP_BURST_SPREAD: 44, // 成组刷怪的边缘微散布半径
+      CATCHUP_MULTIPLIER: 2.85,
       REPOSITION_DISTANCE: 860,
+      // 普通小怪 45 秒后经验豆掉率按波次降至 50%~60%（精英/坦克/冲锋怪保持 100% 掉高价值豆）
+      SWARM_GEM_DROP_TIMELINE: [
+        { time: 0, chance: 1.00 },
+        { time: 45, chance: 0.60 },
+        { time: 105, chance: 0.50 }
+      ],
       TIMELINE: [
-        { time: 0, targetCount: 20, spawnRate: 5.5, weights: { swarm: 0.80, tank: 0.12, charger: 0.08 } },
-        { time: 30, targetCount: 55, spawnRate: 9.0, weights: { swarm: 0.72, tank: 0.15, charger: 0.13 } },
-        { time: 60, targetCount: 110, spawnRate: 14.0, weights: { swarm: 0.66, tank: 0.18, charger: 0.16 } },
-        { time: 120, targetCount: 210, spawnRate: 22.0, weights: { swarm: 0.60, tank: 0.22, charger: 0.18 } },
-        { time: 180, targetCount: 300, spawnRate: 32.0, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
+        { time: 0, targetCount: 24, spawnRate: 6.0, weights: { swarm: 0.80, tank: 0.12, charger: 0.08 } },
+        { time: 30, targetCount: 72, spawnRate: 11.5, weights: { swarm: 0.72, tank: 0.15, charger: 0.13 } },
+        { time: 60, targetCount: 135, spawnRate: 18.0, weights: { swarm: 0.66, tank: 0.18, charger: 0.16 } },
+        { time: 120, targetCount: 205, spawnRate: 26.0, weights: { swarm: 0.60, tank: 0.22, charger: 0.18 } },
+        { time: 180, targetCount: 240, spawnRate: 32.0, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
       ]
     },
 
