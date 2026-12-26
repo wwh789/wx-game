@@ -10,6 +10,17 @@
   var rafId = 0;
   var lastTimestamp = 0;
   var running = false;
+  var fpsWindowSize = (Game.CONFIG.PERF_GUARD && Game.CONFIG.PERF_GUARD.SLIDING_WINDOW_SIZE) || 24;
+  var fpsWindowBuf = new Float32Array(fpsWindowSize);
+  var fpsWindowIdx = 0;
+  var fpsWindowCount = 0;
+  var fpsWindowSum = 0;
+
+  function resetFpsWindow() {
+    fpsWindowIdx = 0;
+    fpsWindowCount = 0;
+    fpsWindowSum = 0;
+  }
 
   function loadMetaProgress() {
     var cfg = Game.CONFIG;
@@ -470,6 +481,10 @@
 
   function startStage(stageNum) {
     resetStateInPlace(state, stageNum);
+    resetFpsWindow();
+    if (Game.Renderer && Game.Renderer.setDprCap) {
+      Game.Renderer.setDprCap(Game.CONFIG.CANVAS.MAX_DPR);
+    }
     if (Game.Combat) {
       Game.Combat.reset(state);
       state.progression.expToNext = Game.Combat.getExpForLevel(state.progression.level);
@@ -569,40 +584,64 @@
   }
 
   function updateFps(rawDt) {
+    if (rawDt <= 0) {
+      return;
+    }
     var cfg = Game.CONFIG;
     var loopCfg = cfg.LOOP;
     var guardCfg = cfg.PERF_GUARD;
     var dbg = state.debug;
+
+    // 滑动平均帧率窗口（零 GC 环形缓冲），忽略首帧 0ms 抖动
+    if (fpsWindowCount < fpsWindowSize) {
+      fpsWindowBuf[fpsWindowIdx] = rawDt;
+      fpsWindowSum += rawDt;
+      fpsWindowCount += 1;
+    } else {
+      fpsWindowSum -= fpsWindowBuf[fpsWindowIdx];
+      fpsWindowBuf[fpsWindowIdx] = rawDt;
+      fpsWindowSum += rawDt;
+    }
+    fpsWindowIdx = (fpsWindowIdx + 1) % fpsWindowSize;
+
+    var slidingFps = fpsWindowSum > 0.0001 ? fpsWindowCount / fpsWindowSum : loopCfg.INITIAL_FPS;
+
     dbg.frameCount += 1;
     dbg.sampleTimer += rawDt;
 
     if (dbg.sampleTimer >= loopCfg.FPS_SAMPLE_INTERVAL) {
-      var sampleSpan = dbg.sampleTimer;
-      dbg.fps = Math.round(dbg.frameCount / sampleSpan);
+      dbg.fps = Math.round(slidingFps);
       dbg.fpsText = 'FPS: ' + dbg.fps;
       dbg.frameCount = 0;
       dbg.sampleTimer = 0;
+    }
 
-      // 动态帧率保护：连续 1.5s 平均 FPS < 28 自动开启降噪降粒模式；恢复 >= 35 持续 2s 退出
-      if (guardCfg && state.perf && !state.paused) {
-        if (dbg.fps < guardCfg.LOW_FPS_THRESHOLD) {
-          state.perf.lowFpsAccum += sampleSpan;
-          state.perf.recoverFpsAccum = 0;
-          if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= guardCfg.LOW_FPS_TRIGGER_DURATION) {
-            state.perf.lowPerfMode = true;
+    // 强化动态降质保护：滑动平均 FPS 连续 1.0s < 24 自动降 DPR 至 1.0、关残影与脚下尘土、装饰粒子减半
+    if (guardCfg && state.perf && !state.paused && fpsWindowCount >= 6) {
+      if (slidingFps < guardCfg.LOW_FPS_THRESHOLD) {
+        state.perf.lowFpsAccum += rawDt;
+        state.perf.recoverFpsAccum = 0;
+        if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= guardCfg.LOW_FPS_TRIGGER_DURATION) {
+          state.perf.lowPerfMode = true;
+          if (Game.Renderer && Game.Renderer.setDprCap) {
+            Game.Renderer.setDprCap(cfg.CANVAS.LOW_PERF_DPR || 1.0);
           }
-        } else if (dbg.fps >= guardCfg.RECOVER_FPS_THRESHOLD) {
-          state.perf.lowFpsAccum = 0;
-          if (state.perf.lowPerfMode) {
-            state.perf.recoverFpsAccum += sampleSpan;
-            if (state.perf.recoverFpsAccum >= 2.0) {
-              state.perf.lowPerfMode = false;
-              state.perf.recoverFpsAccum = 0;
+        }
+      } else if (slidingFps >= guardCfg.RECOVER_FPS_THRESHOLD) {
+        state.perf.lowFpsAccum = 0;
+        if (state.perf.lowPerfMode) {
+          state.perf.recoverFpsAccum += rawDt;
+          var recoverDur = guardCfg.RECOVER_DURATION || 4.0;
+          if (state.perf.recoverFpsAccum >= recoverDur) {
+            state.perf.lowPerfMode = false;
+            state.perf.recoverFpsAccum = 0;
+            if (Game.Renderer && Game.Renderer.setDprCap) {
+              Game.Renderer.setDprCap(cfg.CANVAS.MAX_DPR);
             }
           }
-        } else {
-          state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - sampleSpan * 0.5);
         }
+      } else {
+        state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - rawDt * 0.5);
       }
     }
   }
@@ -612,6 +651,8 @@
     var pCfg = Game.CONFIG.PLAYER;
     var v = pCfg.VISUAL;
     var sa = pCfg.SPRITE_ANIM;
+    var guardCfg = Game.CONFIG.PERF_GUARD;
+    var isLowPerf = !!(state.perf && state.perf.lowPerfMode);
     var dir = Game.Input.getDirection();
     var moving = Game.Input.isMoving();
     var ult = state.ultimate;
@@ -688,13 +729,14 @@
     }
 
     p.idleTime += dt;
+    var disableDust = isLowPerf && guardCfg && guardCfg.DISABLE_FOOTSTEP_DUST;
     if (p.moveBlend > 0.01) {
       p.walkPhase += dt * v.WALK_FREQ;
-      // 每半个步频（落地踩步瞬间）在脚后跟生成 1~2 颗淡色扬尘微粒（复用对象池）
+      // 每半个步频（落地踩步瞬间）在脚后跟生成 1~2 颗淡色扬尘微粒（低帧降质模式自动关闭）
       var stepIdx = Math.floor(p.walkPhase / Math.PI);
       if (moving && stepIdx !== p.lastStepIndex) {
         p.lastStepIndex = stepIdx;
-        if (Game.Combat && Game.Combat.spawnFootstepDust) {
+        if (!disableDust && Game.Combat && Game.Combat.spawnFootstepDust) {
           Game.Combat.spawnFootstepDust(p.x, p.y + sa.FOOT_ANCHOR_OFFSET_Y, dir.x, dir.y);
         }
       }
@@ -703,12 +745,16 @@
       p.lastStepIndex = 0;
     }
 
-    // Lv.10 霸王猫与 Lv.15 圣尊橘神移动金色残影（零 GC 复用预分配 3 槽）
+    // Lv.10 霸王猫与 Lv.15 圣尊橘神移动金色残影（零 GC 复用预分配 3 槽；低帧降质模式自动关闭）
     var trails = p.trails;
+    var disableTrails = isLowPerf && guardCfg && guardCfg.DISABLE_TRAILS;
     if (trails && trails.length > 0) {
       var fadeStep = sa.TRAIL_FADE_SPEED * dt;
       for (var ti = 0; ti < trails.length; ti++) {
-        if (trails[ti].active) {
+        if (disableTrails) {
+          trails[ti].active = false;
+          trails[ti].alpha = 0;
+        } else if (trails[ti].active) {
           trails[ti].alpha -= fadeStep;
           if (trails[ti].alpha <= 0.01) {
             trails[ti].active = false;
@@ -717,7 +763,7 @@
         }
       }
       var stageIdx = state.evolution ? state.evolution.stageIndex : 0;
-      if (stageIdx >= sa.TRAIL_MIN_STAGE_INDEX && moving && p.moveBlend > 0.25) {
+      if (!disableTrails && stageIdx >= sa.TRAIL_MIN_STAGE_INDEX && moving && p.moveBlend > 0.25) {
         p.trailSampleTimer += dt;
         if (p.trailSampleTimer >= sa.TRAIL_SAMPLE_INTERVAL) {
           p.trailSampleTimer -= sa.TRAIL_SAMPLE_INTERVAL;
@@ -770,15 +816,14 @@
       return;
     }
 
-    // 首次新手引导：开局 3 秒操作提示自动倒计时淡出，未淡出前不计入倒计时且暂缓刷怪
+    // 开局顶部悬浮小横条提示（<=48px 不挡走位，拖动摇杆或满 4s 自动淡出；0~5s 温和刷怪同时进行）
     if (state.onboarding && state.onboarding.moveTipActive) {
       state.onboarding.moveTipTimer -= dt;
       if (state.onboarding.moveTipTimer <= 0) {
         dismissMoveOnboarding();
       }
-    } else {
-      state.elapsedTime += dt;
     }
+    state.elapsedTime += dt;
 
     Game.Input.update(dt);
     updatePlayer(dt);

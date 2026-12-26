@@ -15,6 +15,17 @@
   var scaleX = 1;
   var scaleY = 1;
   var currentDpr = 1;
+  var dprCapOverride = null;
+  var lastCssW = 0;
+  var lastCssH = 0;
+  var lastAppliedDpr = 0;
+  var heroRigAnim = {
+    walkPhase: 0,
+    idleTime: 0,
+    moveBlend: 0,
+    facingSign: 1,
+    isHurtFlash: false
+  };
 
   // 预创建可复用的渐变对象与离屏高清图章
   var vignetteGradient = null;
@@ -551,7 +562,24 @@
     if (cssW < 1) cssW = 1;
     if (cssH < 1) cssH = 1;
 
-    currentDpr = Math.min(window.devicePixelRatio || 1, cfg.MAX_DPR);
+    var maxCap = cfg.MAX_DPR || 1.5;
+    var effectiveCap = dprCapOverride !== null ? Math.min(maxCap, dprCapOverride) : maxCap;
+    var nextDpr = Math.min(window.devicePixelRatio || 1, effectiveCap);
+
+    if (
+      cssW === lastCssW &&
+      cssH === lastCssH &&
+      nextDpr === lastAppliedDpr &&
+      canvas.width > 0 &&
+      canvas.height > 0
+    ) {
+      return;
+    }
+
+    currentDpr = nextDpr;
+    lastCssW = cssW;
+    lastCssH = cssH;
+    lastAppliedDpr = nextDpr;
 
     canvas.style.width = cssW + 'px';
     canvas.style.height = cssH + 'px';
@@ -2461,13 +2489,12 @@
       var drawW = drawH * 0.82;
       var viewLeft = state.camera.x - cfg.CANVAS.DESIGN_WIDTH * 0.5;
       var viewTop = state.camera.y - cfg.CANVAS.DESIGN_HEIGHT * 0.5;
-      var rigAnim = {
-        walkPhase: p.walkPhase,
-        idleTime: p.idleTime,
-        moveBlend: blend,
-        facingSign: p.facingSign,
-        isHurtFlash: isHurtFlash
-      };
+      var rigAnim = heroRigAnim;
+      rigAnim.walkPhase = p.walkPhase;
+      rigAnim.idleTime = p.idleTime;
+      rigAnim.moveBlend = blend;
+      rigAnim.facingSign = p.facingSign;
+      rigAnim.isHurtFlash = isHurtFlash;
 
       // 背景底色与橘猫之间的淡暖色环境融合光圈（自然融入暗色战场）
       if (warmCatAuraGradient) {
@@ -2483,8 +2510,9 @@
         c.restore();
       }
 
-      // Lv.10 霸王猫与 Lv.15 圣尊橘神移动时的 2~3 层低透明度金色运动残影（Motion Trail，零 GC）
-      if (stageIdx >= sa.TRAIL_MIN_STAGE_INDEX && p.trails && p.trails.length > 0) {
+      // Lv.10 霸王猫与 Lv.15 圣尊橘神移动时的 2~3 层低透明度金色运动残影（低帧降质模式自动关闭）
+      var disableTrails = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.DISABLE_TRAILS);
+      if (!disableTrails && stageIdx >= sa.TRAIL_MIN_STAGE_INDEX && p.trails && p.trails.length > 0) {
         c.save();
         c.globalCompositeOperation = 'lighter';
         var trailAlphas = sa.TRAIL_ALPHAS;
@@ -4133,6 +4161,10 @@
       canvas = targetCanvas;
       frameEl = targetFrame || null;
       ctx = canvas.getContext('2d', { alpha: false });
+      dprCapOverride = null;
+      lastCssW = 0;
+      lastCssH = 0;
+      lastAppliedDpr = 0;
       resizeCanvas();
       buildCachedGradients();
       if (Game.CharacterRig && Game.CharacterRig.init) {
@@ -4145,6 +4177,15 @@
     },
 
     resize: function () {
+      resizeCanvas();
+    },
+
+    setDprCap: function (cap) {
+      var nextOverride = typeof cap === 'number' && cap > 0 ? cap : null;
+      if (nextOverride === dprCapOverride) {
+        return;
+      }
+      dprCapOverride = nextOverride;
       resizeCanvas();
     },
 

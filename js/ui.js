@@ -70,6 +70,7 @@
   var resultTimeEl = null;
   var resultKillsEl = null;
   var resultLevelEl = null;
+  var resultProgressHintEl = null;
   var nextStageBtnEl = null;
   var restartBtnEl = null;
 
@@ -641,6 +642,12 @@
       onboardingLaserEl = document.getElementById('onboarding-laser-hint');
       var onbCfg = Game.CONFIG.ONBOARDING;
       if (onbCfg) {
+        if (onboardingMoveEl && onbCfg.MOVE_TIP_TEXT) {
+          var moveTextEl = onboardingMoveEl.querySelector('.onboarding-move-text');
+          if (moveTextEl) {
+            moveTextEl.textContent = onbCfg.MOVE_TIP_TEXT;
+          }
+        }
         if (onboardingUltEl && onbCfg.ULT_READY_TIP_TEXT) {
           var ultSpan = onboardingUltEl.querySelector('span');
           if (ultSpan) {
@@ -684,6 +691,7 @@
       resultTimeEl = document.getElementById('result-time');
       resultKillsEl = document.getElementById('result-kills');
       resultLevelEl = document.getElementById('result-level');
+      resultProgressHintEl = document.getElementById('result-progress-hint');
       nextStageBtnEl = document.getElementById('btn-next-stage');
       restartBtnEl = document.getElementById('btn-restart');
 
@@ -1046,6 +1054,35 @@
       }
       if (resultLevelEl) {
         resultLevelEl.textContent = 'Lv.' + state.progression.level;
+      }
+      if (resultProgressHintEl) {
+        if (isVictory) {
+          resultProgressHintEl.classList.add('is-hidden');
+          resultProgressHintEl.textContent = '';
+        } else {
+          var hintText = '';
+          var curLv = state.progression ? state.progression.level : 1;
+          var evoStages = Game.CONFIG.EVOLUTION_STAGES || [];
+          var nextEvo = null;
+          for (var ei = 0; ei < evoStages.length; ei++) {
+            if (evoStages[ei].level > curLv) {
+              nextEvo = evoStages[ei];
+              break;
+            }
+          }
+          if (nextEvo) {
+            hintText = '再升 ' + (nextEvo.level - curLv) + ' 级即可解锁【' + nextEvo.name + '】';
+          } else if (state.boss && !state.boss.spawned) {
+            var bossSpawnAt = Game.CONFIG.SPAWN.MATCH_DURATION - Game.CONFIG.BOSS.TRIGGER_REMAINING_SECONDS;
+            var secsLeft = Math.max(1, Math.ceil(bossSpawnAt - state.elapsedTime));
+            hintText = '距关底 Boss 登场仅差 ' + secsLeft + ' 秒';
+          } else if (state.boss && state.boss.active && !state.boss.defeated) {
+            var bossRemPct = Math.max(1, Math.ceil((state.boss.hp / Math.max(1, state.boss.maxHp)) * 100));
+            hintText = '关底 Boss 仅剩 ' + bossRemPct + '% 血量，下次一定拿下！';
+          }
+          resultProgressHintEl.textContent = hintText;
+          resultProgressHintEl.classList.toggle('is-hidden', !hintText);
+        }
       }
 
       if (nextStageBtnEl && restartBtnEl) {

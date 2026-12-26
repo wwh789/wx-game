@@ -682,7 +682,8 @@
   }
 
   function spawnFootstepDust(footX, footY, dirX, dirY) {
-    if (!particlePool || shouldSkipDecorParticle()) {
+    var guard = Game.CONFIG.PERF_GUARD;
+    if (!particlePool || (lowPerfMode && guard && guard.DISABLE_FOOTSTEP_DUST) || shouldSkipDecorParticle()) {
       return;
     }
     var sa = Game.CONFIG.PLAYER.SPRITE_ANIM;
@@ -1667,10 +1668,13 @@
     var stageHpMult = stageCfg ? stageCfg.enemyHpMult : 1;
     var stageDmgMult = 1 + Math.max(0, stageNum - 1) * (dynCfg ? dynCfg.STAGE_DAMAGE_STEP : 0);
 
-    var levelHpMult = 1 + Math.max(0, playerLevel - 1) * (dynCfg ? dynCfg.HP_PER_LEVEL : 0);
-    var levelDmgMult = 1 + Math.max(0, playerLevel - (dynCfg ? dynCfg.DAMAGE_START_LEVEL : 3)) * (dynCfg ? dynCfg.DAMAGE_PER_LEVEL : 0);
-    var speedBonus = Math.max(0, playerLevel - (dynCfg ? dynCfg.SPEED_START_LEVEL : 5)) * (dynCfg ? dynCfg.SPEED_PER_LEVEL : 0);
-    var maxSpeedBonus = dynCfg ? dynCfg.SPEED_MAX_BONUS : 0.25;
+    var hpStartLv = dynCfg && dynCfg.HP_START_LEVEL !== undefined ? dynCfg.HP_START_LEVEL : 3;
+    var dmgStartLv = dynCfg && dynCfg.DAMAGE_START_LEVEL !== undefined ? dynCfg.DAMAGE_START_LEVEL : 5;
+    var spdStartLv = dynCfg && dynCfg.SPEED_START_LEVEL !== undefined ? dynCfg.SPEED_START_LEVEL : 6;
+    var levelHpMult = 1 + Math.max(0, playerLevel - hpStartLv) * (dynCfg ? dynCfg.HP_PER_LEVEL : 0);
+    var levelDmgMult = 1 + Math.max(0, playerLevel - dmgStartLv) * (dynCfg ? dynCfg.DAMAGE_PER_LEVEL : 0);
+    var speedBonus = Math.max(0, playerLevel - spdStartLv) * (dynCfg ? dynCfg.SPEED_PER_LEVEL : 0);
+    var maxSpeedBonus = dynCfg ? dynCfg.SPEED_MAX_BONUS : 0.20;
     var levelSpeedMult = 1 + (speedBonus > maxSpeedBonus ? maxSpeedBonus : speedBonus);
     var timeHpMult = sampleTimeHpMult(state ? state.elapsedTime : 0);
 
@@ -1691,7 +1695,7 @@
         Math.random() * (chargerCfg.INITIAL_COOLDOWN_MAX - chargerCfg.INITIAL_COOLDOWN_MIN);
     } else if (spec.key === 'boss') {
       var bossStartLv = bossCfg.DYNAMIC_HP_START_LEVEL !== undefined ? bossCfg.DYNAMIC_HP_START_LEVEL : 14;
-      var bossLvPer = bossCfg.DYNAMIC_HP_PER_LEVEL !== undefined ? bossCfg.DYNAMIC_HP_PER_LEVEL : 0.14;
+      var bossLvPer = bossCfg.DYNAMIC_HP_PER_LEVEL !== undefined ? bossCfg.DYNAMIC_HP_PER_LEVEL : 0.12;
       var bossLevelHpMult = 1 + Math.max(0, playerLevel - bossStartLv) * bossLvPer;
       var scaledBossHp = Math.round(bossCfg.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1) * bossLevelHpMult);
       enemy.radius = bossCfg.RADIUS;
@@ -1731,12 +1735,6 @@
     var spawnCfg = Game.CONFIG.SPAWN;
     var bossCfg = Game.CONFIG.BOSS;
     var stageCfg = getStageConfig(state);
-
-    // 首次新手引导开局 3 秒操作提示显示期间暂缓刷怪，让首帧引导清晰不慌乱
-    if (state.onboarding && state.onboarding.moveTipActive) {
-      spawnAccumulator = 0;
-      return;
-    }
 
     // Boss 已击杀进入 0.6s 庆祝演出时停止继续刷怪
     if (state.boss && state.boss.defeated) {
@@ -1787,26 +1785,22 @@
       return;
     }
 
-    // 缺怪动态补压：场上存活怪数 < 目标数 65% 时，刷怪间隔缩短为正常 0.35 倍且单次成组刷 3~5 只
-    var catchupThreshold = spawnCfg.CATCHUP_RATIO_THRESHOLD || 0.65;
-    var isCatchup = !inDuel && target > 0 && active < target * catchupThreshold;
-    var rate;
-    if (isCatchup) {
-      var intervalMult = spawnCfg.CATCHUP_INTERVAL_MULT || 0.35;
-      rate = baseRate / intervalMult;
-    } else {
-      var deficitRatio = (target - active) / (target > 0 ? target : 1);
-      rate = baseRate * (1 + deficitRatio * 0.65);
-    }
+    // 缺怪温和补刷：开局 5s 喘息期后，仅当场上活怪 < 目标数 55% 时提速 1.8 倍（杜绝开局堆怪）
+    var breatherSec = spawnCfg.OPENING_BREATHER_SECONDS || 5;
+    var catchupThreshold = spawnCfg.CATCHUP_RATIO_THRESHOLD || 0.55;
+    var catchupMult = spawnCfg.CATCHUP_RATE_MULT || 1.8;
+    var isCatchup =
+      !inDuel &&
+      state.elapsedTime >= breatherSec &&
+      target > 0 &&
+      active < target * catchupThreshold;
+    var rate = isCatchup ? baseRate * catchupMult : baseRate;
     spawnAccumulator += rate * dt;
 
     var spawnedThisFrame = 0;
     var maxPerFrame = spawnCfg.MAX_SPAWN_PER_FRAME;
     var camX = state.camera.x;
     var camY = state.camera.y;
-    var burstMin = spawnCfg.CATCHUP_BURST_MIN || 3;
-    var burstMax = spawnCfg.CATCHUP_BURST_MAX || 5;
-    var burstSpread = spawnCfg.CATCHUP_BURST_SPREAD || 44;
 
     while (
       spawnAccumulator >= 1 &&
@@ -1815,30 +1809,9 @@
       enemyPool.activeCount < spawnCfg.HARD_CAP
     ) {
       spawnAccumulator -= 1;
-      if (isCatchup) {
-        var clusterCount = burstMin + Math.floor(Math.random() * (burstMax - burstMin + 1));
-        pickOffscreenPoint(camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, spawnPos);
-        var baseX = spawnPos.x;
-        var baseY = spawnPos.y;
-        for (var b = 0; b < clusterCount; b++) {
-          if (
-            spawnedThisFrame >= maxPerFrame ||
-            enemyPool.activeCount >= target ||
-            enemyPool.activeCount >= spawnCfg.HARD_CAP
-          ) {
-            break;
-          }
-          var angB = Math.random() * TWO_PI;
-          var distB = Math.random() * burstSpread;
-          var bType = pickEnemyType(waveSample);
-          spawnEnemyAt(bType, baseX + Math.cos(angB) * distB, baseY + Math.sin(angB) * distB, state);
-          spawnedThisFrame += 1;
-        }
-      } else {
-        var typeKey = pickEnemyType(waveSample);
-        spawnEnemy(typeKey, camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
-        spawnedThisFrame += 1;
-      }
+      var typeKey = pickEnemyType(waveSample);
+      spawnEnemy(typeKey, camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+      spawnedThisFrame += 1;
     }
   }
 
@@ -1902,6 +1875,7 @@
     var visualHitR = swordCfg.bladeVisualRadius * swordScale;
     var hitR = visualHitR * hitboxScale;
     var kb = swordCfg.knockbackSpeed;
+    var pushDist = swordCfg.knockbackPushDistance || 14;
     var sparkColor = isMax ? swordCfg.maxStarSparkColor : swordCfg.sparkColor;
     var hitInterval = lvSpec.hitInterval / atkSpd;
     var scaledDamage = lvSpec.damage * atkMult;
@@ -1935,6 +1909,12 @@
         var dist = Math.hypot(dx, dy);
         var outX = dist > 0.001 ? dx / dist : Math.cos(angle);
         var outY = dist > 0.001 ? dy / dist : Math.sin(angle);
+
+        // 命中普通小怪/冲锋怪时施加极轻微向外瞬时推开（14px），强化护身击退感
+        if (pushDist > 0 && (e.type === 'swarm' || e.type === 'charger')) {
+          e.x += outX * pushDist;
+          e.y += outY * pushDist;
+        }
 
         if (isMax) {
           spawnStarSparkBurst(e.x, e.y, swordCfg.maxStarSparkCount, swordCfg.maxStarSparkColor);

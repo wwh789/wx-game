@@ -98,14 +98,13 @@
         <div id="evo-banner-sub" class="evo-banner-sub">形态跃升！红巾飘扬，拳剑生风</div>
       </div>
 
-      <!-- 一次性极简新手引导：1) 开局 3 秒操作提示卡片（pointer-events: none，触摸任意位置立刻开始） -->
+      <!-- 一次性极简新手引导：1) 顶部偏下 <=48px 半透明悬浮小横条（拖动或 4s 自动淡出，不遮挡走位与怪群） -->
       <div id="onboarding-move-tip" class="onboarding-move-tip is-hidden" aria-live="polite">
         <div class="onboarding-gesture" aria-hidden="true">
           <span class="onboarding-joy-ring"></span>
           <span class="onboarding-joy-knob"></span>
         </div>
-        <div class="onboarding-move-text">按住屏幕任意位置拖动移动 · 武器自动攻击</div>
-        <div class="onboarding-move-sub">拖动摇杆或按 WASD 立即开战</div>
+        <span class="onboarding-move-text">拖动屏幕移动 · 武器自动攻击</span>
       </div>
 
       <!-- 一次性极简新手引导：2) 首次激光扫射期间屏幕顶部极淡提示 -->
@@ -197,6 +196,7 @@
               <span id="result-level" class="result-stat-val">Lv.1</span>
             </div>
           </div>
+          <div id="result-progress-hint" class="result-progress-hint is-hidden"></div>
           <div class="modal-actions result-actions">
             <button id="btn-next-stage" class="primary-btn is-hidden" type="button">进入下一关（第 2 关）</button>
             <button id="btn-restart" class="primary-btn" type="button">重新开始</button>
