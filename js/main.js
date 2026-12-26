@@ -622,11 +622,16 @@
     }
 
     if (isChannelingLaser) {
-      // 激光扫射期间主角原地稳住架势并获得霸体，摇杆/WASD 转为控制激光高速旋转扫射
-      p.isMoving = false;
-      p.vx = 0;
-      p.vy = 0;
+      // v1.6 激光扫射期间支持边走位边扫射（0.8 倍移速保留蓄力后坐力手感，同时维持霸体）
+      var ultMoveMult = (Game.CONFIG.ULTIMATE && Game.CONFIG.ULTIMATE.MOVE_SPEED_MULTIPLIER) || 0.8;
+      var moveSpeed = p.speed * ultMoveMult;
+      p.isMoving = moving;
+      p.vx = moving ? dir.x * moveSpeed : 0;
+      p.vy = moving ? dir.y * moveSpeed : 0;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
       p.invulnTimer = Math.max(p.invulnTimer, 0.15);
+
       if (moving) {
         ult.targetAngle = Math.atan2(dir.y, dir.x);
       }
@@ -637,7 +642,6 @@
         p.facingSign = -1;
       }
       p.aimAngle = ult.angle;
-      moving = false;
     } else {
       p.isMoving = moving;
       p.vx = dir.x * p.speed;

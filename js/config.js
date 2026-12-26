@@ -110,8 +110,8 @@
       STORAGE_KEY: 'orange_cat_survivor_onboarding_v15',
       MOVE_TIP_DURATION: 3.0,
       MOVE_TIP_TEXT: '按住屏幕任意位置拖动移动 · 武器自动攻击',
-      ULT_READY_TIP_TEXT: '点此释放激光 · 期间拖动摇杆扫射！',
-      LASER_SWEEP_TIP_TEXT: '拖动摇杆旋转扫射'
+      ULT_READY_TIP_TEXT: '点此释放激光 · 边走位边扫射击退！',
+      LASER_SWEEP_TIP_TEXT: '边走位边扫射，推开周围怪群！'
     },
 
     // 空间哈希网格配置
@@ -374,41 +374,148 @@
       }
     },
 
-    // 4 阶橘猫形态进化配置（每 5 级触发进化；Hurtbox 始终锁死在 PLAYER.RADIUS 不随体型放大）
+    // 4 阶橘猫形态进化配置（v1.6 全矢量分部件骨骼实时绘制，弃用静态 PNG；Hurtbox 始终锁死在 PLAYER.RADIUS 不随体型放大）
     EVOLUTION_STAGES: [
       {
         stage: 1,
         level: 1,
         name: '灵猫',
-        imagePath: 'assets/cat_lv1.png',
-        renderHeight: 52,
+        renderHeight: 54,
         bannerSubtitle: '灵巧身姿，初入暗影战场'
       },
       {
         stage: 2,
         level: 5,
         name: '剑侠猫',
-        imagePath: 'assets/cat_lv5.png',
-        renderHeight: 64,
+        renderHeight: 66,
         bannerSubtitle: '形态跃升！红巾飘扬，拳剑生风'
       },
       {
         stage: 3,
         level: 10,
         name: '霸王猫',
-        imagePath: 'assets/cat_lv10.png',
-        renderHeight: 86,
+        renderHeight: 84,
         bannerSubtitle: '王者觉醒！披风猎猎，横扫影潮'
       },
       {
         stage: 4,
         level: 15,
         name: '圣尊橘神',
-        imagePath: 'assets/cat_lv15.png',
-        renderHeight: 106,
+        renderHeight: 98,
         bannerSubtitle: '终极形态降临！金翼神光震慑全场'
       }
     ],
+
+    // v1.6 统一粗描边赛璐璐卡通风矢量骨骼与小怪 6 帧离屏预烘焙配置
+    CHARACTER_RIG: {
+      OUTLINE_COLOR: '#1B1218',
+      OUTLINE_WIDTH: 2.2,
+      OUTLINE_THICK_WIDTH: 2.5,
+      HIT_FLASH_COLOR: '#FFF6E8',
+      BLINK_PERIOD: 3.6,
+      BLINK_DURATION: 0.13,
+      HERO_PALETTE: {
+        FUR_MAIN: '#F59A32',
+        FUR_LIGHT: '#FFC266',
+        FUR_SHADOW: '#CF6B18',
+        CREAM_MAIN: '#FFF1D2',
+        CREAM_SHADOW: '#E7CFA4',
+        STRIPE: '#B84D10',
+        EAR_INNER: '#FF9E98',
+        EYE_DARK: '#22130D',
+        EYE_GOLD: '#FFE96E',
+        NOSE: '#F06A78',
+        CHEEK: 'rgba(255, 114, 114, 0.42)',
+        COLLAR_RED: '#C92B34',
+        COLLAR_DARK: '#8A1822',
+        GOLD_MAIN: '#FFD24C',
+        GOLD_LIGHT: '#FFF4AE',
+        GOLD_SHADOW: '#BA7616',
+        HEADBAND_RED: '#D9323B',
+        HEADBAND_SHADOW: '#961A24',
+        BANDAGE_MAIN: '#F5EFE2',
+        BANDAGE_SHADOW: '#CBBFA9',
+        BELT_BROWN: '#7A4726',
+        BELT_SHADOW: '#4F2B14',
+        CAPE_RED: '#B82230',
+        CAPE_SHADOW: '#73111E',
+        CAPE_TRIM: '#F7C95C',
+        BRONZE_MAIN: '#A46534',
+        BRONZE_LIGHT: '#D49254',
+        BRONZE_SHADOW: '#66381A',
+        DIVINE_WHITE: '#FAF5E8',
+        DIVINE_SHADOW: '#D8CBB0',
+        DIVINE_GOLD: '#FFCF48',
+        DIVINE_GLOW: 'rgba(255, 224, 108, 0.52)',
+        WING_OUTER: '#FFE588',
+        WING_MID: '#FFBC42',
+        WING_INNER: '#FFF9D6'
+      },
+      MONSTER_PALETTE: {
+        // 小怪 · 影魔小兽
+        IMP_BODY: '#3E3356',
+        IMP_LIGHT: '#5E5080',
+        IMP_SHADOW: '#261E38',
+        IMP_HORN: '#6B5A8C',
+        IMP_WING: '#2B2240',
+        IMP_EYE: '#FFF066',
+        IMP_MOUTH: '#190E1E',
+        // 冲锋怪 · 狂暴红角魔
+        HOUND_BODY: '#2E2A3A',
+        HOUND_LIGHT: '#49425C',
+        HOUND_SHADOW: '#1B1824',
+        HOUND_MANE: '#6E1E32',
+        HOUND_HORN: '#FF3852',
+        HOUND_HORN_TIP: '#FF9EAA',
+        HOUND_RUNE: '#FF3B5C',
+        HOUND_EYE: '#FF526E',
+        HOUND_WINDUP_EYE: '#FFF0F4',
+        // 坦克怪 · 重铠影魔
+        GOLEM_STONE: '#56596B',
+        GOLEM_LIGHT: '#7A7F96',
+        GOLEM_SHADOW: '#343645',
+        GOLEM_TRIM: '#262733',
+        GOLEM_SPIKE: '#8A8FA6',
+        GOLEM_VISOR: '#14111C',
+        GOLEM_EYE: '#FFA842',
+        GOLEM_GLOW: '#A966FF',
+        // 关底 BOSS · 暗影猫王
+        BOSS_FUR: '#2B243A',
+        BOSS_FUR_LIGHT: '#44395C',
+        BOSS_FUR_SHADOW: '#181324',
+        BOSS_ARMOR: '#444154',
+        BOSS_ARMOR_LIGHT: '#67637E',
+        BOSS_ARMOR_SHADOW: '#252330',
+        BOSS_GOLD: '#D89B34',
+        BOSS_GOLD_LIGHT: '#FFDC76',
+        BOSS_GOLD_SHADOW: '#8A5812',
+        BOSS_CAPE: '#8C1B30',
+        BOSS_CAPE_SHADOW: '#520C1B',
+        BOSS_EYE_P1: '#FFAE38',
+        BOSS_EYE_P2: '#FF3A5C',
+        BOSS_AURA_P1: 'rgba(182, 54, 138, 0.36)',
+        BOSS_AURA_P2: 'rgba(255, 42, 92, 0.56)',
+        BOSS_RIM_P1: '#FF5C77',
+        BOSS_RIM_P2: '#FF244C',
+        BOSS_RIM_GOLD: '#FFD65C'
+      },
+      // 3 类小怪离屏预烘焙动画图集配置（每类 6 帧跑动循环 + 1 套受击闪白；冲锋怪额外含 1 帧低伏蓄力冲锋姿态）
+      MONSTER_ATLAS: {
+        PIXEL_SCALE: 2, // 离屏 2x 超采样烘焙，边缘锐利清晰
+        FRAMES: 6,
+        ANIM_FPS: {
+          swarm: 11,
+          charger: 12,
+          tank: 6.5
+        },
+        // 每类单帧逻辑画布尺寸（宽×高），实际像素 = 逻辑尺寸 × PIXEL_SCALE
+        FRAME_SIZE: {
+          swarm: { w: 48, h: 50, anchorY: 0.82 },
+          charger: { w: 74, h: 56, anchorY: 0.80 },
+          tank: { w: 78, h: 78, anchorY: 0.84 }
+        }
+      }
+    },
 
     // 进化演出配置（金色爆发冲击波 + 轻击退周边贴脸小怪 + 轻震屏 + 顶部金色横幅）
     EVOLUTION: {
@@ -868,12 +975,13 @@
       }
     },
 
-    // 手动大招「哈气清波」（v1.4 重做为龟派气功式可控扫射激光：0.12s 星芒聚光蓄力 + 2.0s 高速扫射激光 + 扇形残影幕 + 霸体）
+    // 手动大招「哈气清波」（v1.6 升级为边走位边扫射激光 + 命中轻微击退推开怪群）
     ULTIMATE: {
       NAME: '哈气清波',
       COOLDOWN: 20, // 秒
       CHARGE_DURATION: 0.12, // 嘴/胸前聚光星芒收缩蓄力 0.12s
       BEAM_DURATION: 2.0, // 高能能量光束扫射持续 2.0s
+      MOVE_SPEED_MULTIPLIER: 0.8, // 激光扫射期间主角移速倍率（自由移动走位 + 蓄力后坐力手感）
       BEAM_LENGTH: 780, // 贯穿全屏
       BEAM_ORIGIN_OFFSET_Y: -12, // 相对主角逻辑中心的发射口偏移（猫嘴/胸前）
       BEAM_ORIGIN_FORWARD: 20,
@@ -884,7 +992,10 @@
       DAMAGE_PER_TICK: 44, // 每 0.1s 伤害（2s 共 20 次高额输出）
       TICK_INTERVAL: 0.10,
       DAMAGE: 115, // 兼容保留字段
-      KNOCKBACK_SPEED: 560, // 沿线强力击退
+      KNOCKBACK_FORCE: 18, // 每次激光 tick 沿激光方向施加的轻微击退位移（像素；普通/冲锋怪 100%）
+      KNOCKBACK_TANK_MULT: 0.50, // 坦克怪承受 50% 激光击退
+      KNOCKBACK_BOSS_MULT: 0.18, // Boss 承受 18% 轻微推阻（避免被推出屏幕）
+      KNOCKBACK_SPEED: 165, // 配合击退位移的柔和惯性速度
       TURN_SPEED: 8.2, // 摇杆/WASD 控制扫射角速度（rad/s）
       TRAIL_HISTORY_SIZE: 10, // 记录最近 10 帧角度轨迹绘制宽幅扇形残影幕
       BEND_LAG_FACTOR: 0.085, // 高速旋转时中远端反向弧度弯曲滞后系数

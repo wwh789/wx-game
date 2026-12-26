@@ -639,6 +639,20 @@
       onboardingMoveEl = document.getElementById('onboarding-move-tip');
       onboardingUltEl = document.getElementById('onboarding-ult-bubble');
       onboardingLaserEl = document.getElementById('onboarding-laser-hint');
+      var onbCfg = Game.CONFIG.ONBOARDING;
+      if (onbCfg) {
+        if (onboardingUltEl && onbCfg.ULT_READY_TIP_TEXT) {
+          var ultSpan = onboardingUltEl.querySelector('span');
+          if (ultSpan) {
+            ultSpan.textContent = onbCfg.ULT_READY_TIP_TEXT;
+          } else {
+            onboardingUltEl.textContent = onbCfg.ULT_READY_TIP_TEXT;
+          }
+        }
+        if (onboardingLaserEl && onbCfg.LASER_SWEEP_TIP_TEXT) {
+          onboardingLaserEl.textContent = onbCfg.LASER_SWEEP_TIP_TEXT;
+        }
+      }
 
       skillBarEl = document.getElementById('skill-bar');
       passiveBarEl = document.getElementById('passive-bar');

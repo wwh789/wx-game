@@ -1976,7 +1976,8 @@
     }
     c.fill();
 
-    // Pass 4b：先绘普通 3 种小影子团子，Boss 延迟到本层最后绘制（压过小怪但绝不遮挡第 5 层主角）
+    // Pass 4b：先绘普通 3 种离屏 6 帧预烘焙小怪，Boss 延迟到本层最后用实时骨骼绘制（压过小怪但绝不遮挡第 5 层主角）
+    var rig = Game.CharacterRig;
     for (var i = 0; i < count; i++) {
       var e = items[i];
       if (e.type === 'boss') {
@@ -1992,39 +1993,30 @@
 
       var spec = types[e.type];
       var hop = Math.abs(Math.sin(e.animPhase));
-      var bobY = hop * spec.bobAmp;
-      var sq = (hop - 0.5) * 2 * spec.squashAmp;
+      var bobY = hop * spec.bobAmp * 0.45;
+      var sq = (hop - 0.5) * 2 * spec.squashAmp * 0.55;
       var scaleW = 1 - sq;
       var scaleH = 1 + sq;
       var drawX = sx;
       var drawY = sy - bobY;
-
-      var spriteGroup = enemySprites[e.type];
-      var stamp;
+      var isCrouchWindup = false;
 
       if (e.type === 'charger') {
         var isWindup = e.aiState === aiState.WINDUP;
         var isDash = e.aiState === aiState.DASH;
 
         if (isWindup) {
+          isCrouchWindup = true;
           drawX += Math.sin(e.telegraphProgress * chargerCfg.WINDUP_SHAKE_FREQ) * chargerCfg.WINDUP_SHAKE_AMP;
           drawY = sy + 1.5;
-          scaleW = 1.12 + e.telegraphProgress * 0.08;
-          scaleH = 0.86 - e.telegraphProgress * 0.06;
+          scaleW = 1.08 + e.telegraphProgress * 0.08;
+          scaleH = 0.90 - e.telegraphProgress * 0.05;
 
           c.strokeStyle = spec.windupAuraColor;
           c.lineWidth = 2.5;
           c.beginPath();
           c.arc(drawX, drawY, r * (1.22 + Math.sin(e.telegraphProgress * 18) * 0.12), 0, TWO_PI);
           c.stroke();
-
-          if (e.hitFlash > 0) {
-            stamp = spriteGroup.flash;
-          } else if (e.telegraphProgress > 0.65) {
-            stamp = e.facingSign < 0 ? spriteGroup.windupLeft : spriteGroup.windupRight;
-          } else {
-            stamp = e.facingSign < 0 ? spriteGroup.left : spriteGroup.right;
-          }
         } else if (isDash) {
           drawY = sy;
           c.fillStyle = spec.dashTrailColor;
@@ -2040,19 +2032,25 @@
           );
           c.fill();
 
-          scaleW = chargerCfg.DASH_STRETCH_X;
-          scaleH = chargerCfg.DASH_SQUASH_Y;
-          stamp = e.hitFlash > 0 ? spriteGroup.flash : (e.facingSign < 0 ? spriteGroup.left : spriteGroup.right);
-        } else {
-          stamp = e.hitFlash > 0 ? spriteGroup.flash : (e.facingSign < 0 ? spriteGroup.left : spriteGroup.right);
+          scaleW = chargerCfg.DASH_STRETCH_X * 0.92;
+          scaleH = chargerCfg.DASH_SQUASH_Y * 1.08;
         }
-      } else {
-        stamp = e.hitFlash > 0 ? spriteGroup.flash : (e.facingSign < 0 ? spriteGroup.left : spriteGroup.right);
       }
 
-      var drawW = stamp.size * scaleW;
-      var drawH = stamp.size * scaleH;
-      c.drawImage(stamp.canvas, drawX - drawW * 0.5, drawY - drawH * 0.5, drawW, drawH);
+      if (rig) {
+        rig.drawBakedMonster(
+          c,
+          e.type,
+          drawX,
+          drawY + r * 0.68,
+          e.facingSign,
+          e.animPhase,
+          scaleW,
+          scaleH,
+          e.hitFlash > 0,
+          isCrouchWindup
+        );
+      }
 
       // 被冰霜新星减速/冻伤的怪物：表面叠加通透冰晶外壳
       if (e.slowTimer > 0 || e.frostbiteTimer > 0) {
@@ -2068,9 +2066,13 @@
       var bsx = bossToDraw.x - viewLeft;
       var bsy = bossToDraw.y - viewTop;
       var br = bossToDraw.radius;
-      var bossPad = cullPad + br;
+      var bossPad = cullPad + br + 32;
       if (bsx >= -bossPad && bsx <= w + bossPad && bsy >= -bossPad && bsy <= h + bossPad) {
-        renderBossEntity(c, bossToDraw, bsx, bsy, state);
+        if (rig && rig.drawBoss) {
+          rig.drawBoss(c, bossToDraw, bsx, bsy, state);
+        } else {
+          renderBossEntity(c, bossToDraw, bsx, bsy, state);
+        }
         if (bossToDraw.slowTimer > 0 || bossToDraw.frostbiteTimer > 0) {
           drawFrozenCrystalShell(c, bsx, bsy, br * 0.96, bossToDraw.id, bossToDraw.slowIsMax || bossToDraw.frostbiteTimer > 0);
         }
@@ -2426,14 +2428,13 @@
     var walkBounce = Math.abs(walkSin);
 
     // 5a. 脚底 4 阶旋转法阵 + 动态接地阴影（随跳跃高度动态缩放，把角色牢牢“踩”在地面上）
-    var spriteSlot = evolutionSprites && evolutionSprites[stageIdx];
-    var useSprite = !!(spriteSlot && spriteSlot.loaded && !spriteSlot.failed && spriteSlot.img.naturalHeight > 0);
-    var maxHop = useSprite ? sa.WALK_HOP_Y : v.WALK_BOB_Y;
+    var useRig = !!(Game.CharacterRig && Game.CharacterRig.drawHero);
+    var maxHop = useRig ? sa.WALK_HOP_Y : v.WALK_BOB_Y;
     var hopY = walkBounce * maxHop * blend;
     var hopRatio = maxHop > 0.001 ? hopY / maxHop : 0;
-    var shadowScale = 1 - hopRatio * (useSprite ? sa.SHADOW_HOP_SHRINK : 0.14);
-    var shadowRx = useSprite ? stageSpec.renderHeight * sa.SHADOW_RX_RATIO : v.SHADOW_RADIUS_X;
-    var shadowRy = useSprite ? stageSpec.renderHeight * sa.SHADOW_RY_RATIO : v.SHADOW_RADIUS_Y;
+    var shadowScale = 1 - hopRatio * (useRig ? sa.SHADOW_HOP_SHRINK : 0.14);
+    var shadowRx = useRig ? stageSpec.renderHeight * sa.SHADOW_RX_RATIO : v.SHADOW_RADIUS_X;
+    var shadowRy = useRig ? stageSpec.renderHeight * sa.SHADOW_RY_RATIO : v.SHADOW_RADIUS_Y;
 
     c.save();
     c.translate(screenX - hurtShakeX, footY);
@@ -2441,12 +2442,12 @@
 
     // 柔和双层动态接地阴影（外层柔和扩散影 + 内层紧贴脚底核心影）
     c.globalAlpha = 1 - hopRatio * 0.22;
-    c.fillStyle = useSprite ? sa.SHADOW_OUTER_COLOR : v.SHADOW_COLOR;
+    c.fillStyle = useRig ? sa.SHADOW_OUTER_COLOR : v.SHADOW_COLOR;
     c.beginPath();
     c.ellipse(0, 1.5, shadowRx * shadowScale * 1.18, shadowRy * shadowScale * 1.18, 0, 0, TWO_PI);
     c.fill();
 
-    if (useSprite) {
+    if (useRig) {
       c.fillStyle = sa.SHADOW_CORE_COLOR;
       c.beginPath();
       c.ellipse(0, 1.0, shadowRx * shadowScale * 0.78, shadowRy * shadowScale * 0.78, 0, 0, TWO_PI);
@@ -2454,15 +2455,21 @@
     }
     c.restore();
 
-    // 5b. 优先使用真实透明 PNG 立绘（脚底中心对齐锚点，变身绝不跳动，受击半径锁死 Lv.1）
-    if (useSprite) {
-      var img = spriteSlot.img;
+    // 5b. 统一赛璐璐矢量骨骼 4 阶橘猫实时绘制（脚底中心对齐锚点，变身绝不跳动，受击半径锁死 Lv.1）
+    if (useRig) {
       var drawH = stageSpec.renderHeight;
-      var drawW = drawH * (img.naturalWidth / img.naturalHeight);
+      var drawW = drawH * 0.82;
       var viewLeft = state.camera.x - cfg.CANVAS.DESIGN_WIDTH * 0.5;
       var viewTop = state.camera.y - cfg.CANVAS.DESIGN_HEIGHT * 0.5;
+      var rigAnim = {
+        walkPhase: p.walkPhase,
+        idleTime: p.idleTime,
+        moveBlend: blend,
+        facingSign: p.facingSign,
+        isHurtFlash: isHurtFlash
+      };
 
-      // 背景底色与橘猫之间的淡暖色环境融合光圈（消除贴图抠图纸片感，自然融入暗色战场）
+      // 背景底色与橘猫之间的淡暖色环境融合光圈（自然融入暗色战场）
       if (warmCatAuraGradient) {
         var auraR = drawH * sa.WARM_AURA_RADIUS_RATIO;
         c.save();
@@ -2498,21 +2505,20 @@
           c.translate(tsx, tsy);
           c.transform(1, 0, -(tr.leanSkew || 0), 1, 0, 0);
           c.scale(tr.facingSign < 0 ? -1 : 1, 1);
-          // 柔和金色灵气底衬 + 残影本体
           c.fillStyle = sa.TRAIL_TINT_COLOR;
           c.beginPath();
-          c.ellipse(0, -drawH * 0.48, drawW * 0.40, drawH * 0.44, 0, 0, TWO_PI);
+          c.ellipse(0, -drawH * 0.48, drawW * 0.42, drawH * 0.44, 0, 0, TWO_PI);
           c.fill();
-          c.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+          Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
           c.restore();
         }
         c.restore();
       }
 
       // 弹性跑动步态 + 起跳微拉伸 / 落地微压扁（Squash & Stretch）+ 水平前倾错切（skew）+ 0.25s 弹性回弹
-      var tilt = walkSin * sa.MAX_TILT_RAD * blend;
-      var breathe = Math.sin(p.idleTime * sa.BREATHE_FREQ) * sa.BREATHE_AMP * (1 - blend);
-      var squash = (walkBounce - 0.42) * 1.8 * sa.SQUASH_AMP * blend;
+      var tilt = walkSin * sa.MAX_TILT_RAD * 0.65 * blend;
+      var breathe = Math.sin(p.idleTime * sa.BREATHE_FREQ) * sa.BREATHE_AMP * 0.6 * (1 - blend);
+      var squash = (walkBounce - 0.42) * 1.45 * sa.SQUASH_AMP * blend;
       var actionPopScale = 1;
       if (p.actionPopTimer > 0 && p.actionPopDuration > 0) {
         var popProgress = 1 - p.actionPopTimer / p.actionPopDuration;
@@ -2528,7 +2534,7 @@
         var blinkSprite = Math.sin(p.invulnTimer * pCfg.INVULN_BLINK_FREQ) > 0;
         c.globalAlpha = blinkSprite ? 1 : pCfg.INVULN_MIN_ALPHA;
       } else if (isHurtFlash) {
-        c.globalAlpha = 0.86;
+        c.globalAlpha = 0.88;
       }
 
       // 锚点锁死在脚底中心 (screenX, footY - hopY)；负号 skew 使向右跑时头顶向右前倾、脚底钉牢
@@ -2536,13 +2542,13 @@
       c.transform(1, 0, -(p.leanSkew || 0), 1, 0, 0);
       c.rotate(tilt);
       c.scale(sxScale, syScale);
-      c.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+      Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
 
-      // 受击瞬间叠加简洁红色警示光环与红晕（绝不使用 getImageData，确保 file:// 零跨域报错）
+      // 受击瞬间叠加简洁红色警示光晕
       if (isHurtFlash) {
         c.fillStyle = pCfg.HIT_TINT_COLOR;
         c.beginPath();
-        c.ellipse(0, -drawH * 0.48, drawW * 0.38, drawH * 0.42, 0, 0, TWO_PI);
+        c.ellipse(0, -drawH * 0.48, drawW * 0.44, drawH * 0.46, 0, 0, TWO_PI);
         c.fill();
       }
       c.restore();
@@ -4129,11 +4135,12 @@
       ctx = canvas.getContext('2d', { alpha: false });
       resizeCanvas();
       buildCachedGradients();
-      buildEnemySprites();
+      if (Game.CharacterRig && Game.CharacterRig.init) {
+        Game.CharacterRig.init();
+      }
       buildExpGemSprites();
       buildPotionSprite();
       buildChestSprite();
-      loadEvolutionSprites();
       loadVfxSprites();
     },
 

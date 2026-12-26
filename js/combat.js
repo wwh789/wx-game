@@ -3068,7 +3068,10 @@
 
     var tickDamage = ultCfg.DAMAGE_PER_TICK * (player.atkMult || 1);
     var halfWidth = ultCfg.BEAM_HIT_HALF_WIDTH;
-    var kbSpeed = ultCfg.KNOCKBACK_SPEED;
+    var kbForce = ultCfg.KNOCKBACK_FORCE || 18;
+    var kbTankMult = ultCfg.KNOCKBACK_TANK_MULT !== undefined ? ultCfg.KNOCKBACK_TANK_MULT : 0.50;
+    var kbBossMult = ultCfg.KNOCKBACK_BOSS_MULT !== undefined ? ultCfg.KNOCKBACK_BOSS_MULT : 0.18;
+    var kbSpeed = ultCfg.KNOCKBACK_SPEED || 165;
     var maxTexts = 6;
     var textShown = 0;
     var items = enemyPool.items;
@@ -3095,15 +3098,17 @@
         e.telegraphProgress = 0;
       }
 
-      // 击退方向融合光束正前方推力与高速扫射切向甩飞
-      var pushX = cosA * 0.82 - tangX * 0.32;
-      var pushY = sinA * 0.82 - tangY * 0.32;
-      var pushLen = Math.hypot(pushX, pushY) || 1;
+      // v1.6 沿激光方向施加轻微击退位移（小怪/冲锋怪 100%，坦克怪 50%，Boss 18% 防止被推出屏幕）
+      var typeKbMult = e.type === 'boss' ? kbBossMult : (e.type === 'tank' ? kbTankMult : 1.0);
+      var pushDist = kbForce * typeKbMult;
+      e.x += cosA * pushDist;
+      e.y += sinA * pushDist;
+
       var hitStyle = (e.type === 'boss' || textShown < maxTexts) ? 'ultimate' : 'silent_text';
       if (hitStyle === 'ultimate') {
         textShown += 1;
       }
-      damageEnemy(e, tickDamage, pushX / pushLen, pushY / pushLen, kbSpeed, ultCfg.PARTICLE_COLOR, state, hitStyle);
+      damageEnemy(e, tickDamage, cosA, sinA, kbSpeed * typeKbMult, ultCfg.PARTICLE_COLOR, state, hitStyle);
     }
   }
 
