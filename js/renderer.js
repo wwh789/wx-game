@@ -33,38 +33,10 @@
   var warmCatAuraGradient = null;
   var haloGradient = null;
   var tierAuraGradients = null;
-  var headFurGradient = null;
-  var bodyFurGradient = null;
-  var enemySprites = null;
   var expGemSprites = null;
   var potionSprite = null;
   var chestSprite = null;
-  var evolutionSprites = null;
   var vfxSprites = null;
-
-  function loadEvolutionSprites() {
-    var stages = Game.CONFIG.EVOLUTION_STAGES;
-    evolutionSprites = [];
-    for (var i = 0; i < stages.length; i++) {
-      var entry = {
-        img: new Image(),
-        loaded: false,
-        failed: false
-      };
-      (function (slot) {
-        slot.img.onload = function () {
-          if (slot.img.naturalWidth > 0 && slot.img.naturalHeight > 0) {
-            slot.loaded = true;
-          }
-        };
-        slot.img.onerror = function () {
-          slot.failed = true;
-        };
-      })(entry);
-      entry.img.src = stages[i].imagePath;
-      evolutionSprites.push(entry);
-    }
-  }
 
   function loadVfxSprites() {
     var assets = Game.CONFIG.VFX_ASSETS || {};
@@ -151,186 +123,6 @@
       tg.addColorStop(1, tiers[ti].glowOuter);
       tierAuraGradients.push(tg);
     }
-
-    headFurGradient = ctx.createLinearGradient(
-      0, v.HEAD_OFFSET_Y - v.HEAD_RY,
-      0, v.HEAD_OFFSET_Y + v.HEAD_RY
-    );
-    headFurGradient.addColorStop(0, v.FUR_HIGHLIGHT);
-    headFurGradient.addColorStop(0.55, v.FUR_PRIMARY);
-    headFurGradient.addColorStop(1, v.FUR_SHADOW);
-
-    bodyFurGradient = ctx.createLinearGradient(
-      0, v.BODY_OFFSET_Y - v.BODY_RY,
-      0, v.BODY_OFFSET_Y + v.BODY_RY
-    );
-    bodyFurGradient.addColorStop(0, v.FUR_PRIMARY);
-    bodyFurGradient.addColorStop(1, v.FUR_SHADOW);
-  }
-
-  /**
-   * 离屏烘焙 3 种小影子团子的矢量精灵图章（含受击闪白图章），运行时单次 drawImage
-   */
-  function createEnemySpriteStamp(typeKey, facingSign, windupEyes, isHitFlash) {
-    var enemyCfg = Game.CONFIG.ENEMIES;
-    var spec = enemyCfg.TYPES[typeKey];
-    var scale = enemyCfg.SPRITE_SCALE;
-    var pad = enemyCfg.SPRITE_PADDING;
-    var r = spec.radius;
-    var logicalSize = Math.ceil((r * 1.4 + pad) * 2);
-
-    var off = document.createElement('canvas');
-    off.width = Math.ceil(logicalSize * scale);
-    off.height = Math.ceil(logicalSize * scale);
-    var c = off.getContext('2d');
-    c.scale(scale, scale);
-
-    var cx = logicalSize * 0.5;
-    var cy = logicalSize * 0.5;
-    var rx = r * 1.04;
-    var ry = r * 0.96;
-    var eyeLookX = facingSign * (r * 0.14);
-
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
-
-    var flashColor = enemyCfg.HIT_FLASH_COLOR;
-
-    if (typeKey === 'swarm') {
-      c.fillStyle = isHitFlash ? flashColor : spec.bodyColor;
-      c.strokeStyle = isHitFlash ? flashColor : spec.rimColor;
-      c.lineWidth = spec.rimWidth;
-      c.beginPath();
-      c.ellipse(cx, cy, rx, ry, 0, 0, TWO_PI);
-      c.fill();
-      c.stroke();
-
-      if (!isHitFlash) {
-        c.fillStyle = spec.highlightColor;
-        c.beginPath();
-        c.ellipse(cx - rx * 0.16, cy - ry * 0.34, rx * 0.52, ry * 0.28, -0.2, 0, TWO_PI);
-        c.fill();
-
-        var sEyeY = cy + spec.eyeOffsetY;
-        c.fillStyle = spec.eyeColor;
-        c.beginPath();
-        c.arc(cx - spec.eyeOffsetX + eyeLookX, sEyeY, spec.eyeRadius, 0, TWO_PI);
-        c.arc(cx + spec.eyeOffsetX + eyeLookX, sEyeY, spec.eyeRadius, 0, TWO_PI);
-        c.fill();
-      }
-    } else if (typeKey === 'tank') {
-      c.fillStyle = isHitFlash ? flashColor : spec.crestColor;
-      c.strokeStyle = isHitFlash ? flashColor : spec.rimColor;
-      c.lineWidth = spec.rimWidth;
-      c.beginPath();
-      c.moveTo(cx - rx * 0.62, cy - ry * 0.55);
-      c.lineTo(cx - rx * 0.42, cy - ry * 1.15);
-      c.lineTo(cx - rx * 0.08, cy - ry * 0.78);
-      c.lineTo(cx + rx * 0.08, cy - ry * 0.78);
-      c.lineTo(cx + rx * 0.42, cy - ry * 1.15);
-      c.lineTo(cx + rx * 0.62, cy - ry * 0.55);
-      c.closePath();
-      c.fill();
-      c.stroke();
-
-      c.fillStyle = isHitFlash ? flashColor : spec.bodyColor;
-      c.beginPath();
-      c.ellipse(cx, cy, rx * 1.02, ry * 0.96, 0, 0, TWO_PI);
-      c.fill();
-      c.stroke();
-
-      if (!isHitFlash) {
-        c.fillStyle = spec.highlightColor;
-        c.beginPath();
-        c.ellipse(cx, cy - ry * 0.36, rx * 0.64, ry * 0.30, 0, 0, TWO_PI);
-        c.fill();
-
-        var tEyeY = cy + spec.eyeOffsetY;
-        var tEyeDX = spec.eyeOffsetX;
-        c.fillStyle = spec.eyeColor;
-        c.beginPath();
-        c.arc(cx - tEyeDX + eyeLookX, tEyeY, spec.eyeRadius, 0, TWO_PI);
-        c.arc(cx + tEyeDX + eyeLookX, tEyeY, spec.eyeRadius, 0, TWO_PI);
-        c.fill();
-
-        c.strokeStyle = spec.rimColor;
-        c.lineWidth = 2.6;
-        c.beginPath();
-        c.moveTo(cx - tEyeDX - 4 + eyeLookX, tEyeY - 4.2);
-        c.lineTo(cx - tEyeDX + 4 + eyeLookX, tEyeY - 1.6);
-        c.moveTo(cx + tEyeDX + 4 + eyeLookX, tEyeY - 4.2);
-        c.lineTo(cx + tEyeDX - 4 + eyeLookX, tEyeY - 1.6);
-        c.stroke();
-      }
-    } else {
-      c.fillStyle = isHitFlash ? flashColor : spec.hornColor;
-      c.strokeStyle = isHitFlash ? flashColor : spec.rimColor;
-      c.lineWidth = spec.rimWidth;
-      c.beginPath();
-      c.moveTo(cx - rx * 0.72, cy - ry * 0.35);
-      c.lineTo(cx - rx * 0.92, cy - ry * 1.24);
-      c.lineTo(cx - rx * 0.22, cy - ry * 0.72);
-      c.closePath();
-      c.fill();
-      c.stroke();
-
-      c.beginPath();
-      c.moveTo(cx + rx * 0.72, cy - ry * 0.35);
-      c.lineTo(cx + rx * 0.92, cy - ry * 1.24);
-      c.lineTo(cx + rx * 0.22, cy - ry * 0.72);
-      c.closePath();
-      c.fill();
-      c.stroke();
-
-      c.fillStyle = isHitFlash ? flashColor : spec.bodyColor;
-      c.beginPath();
-      c.ellipse(cx, cy, rx, ry, 0, 0, TWO_PI);
-      c.fill();
-      c.stroke();
-
-      if (!isHitFlash) {
-        c.fillStyle = spec.highlightColor;
-        c.beginPath();
-        c.ellipse(cx, cy - ry * 0.34, rx * 0.56, ry * 0.28, 0, 0, TWO_PI);
-        c.fill();
-
-        var cEyeY = cy + spec.eyeOffsetY;
-        var cEyeDX = spec.eyeOffsetX;
-        var cEyeR = windupEyes ? spec.eyeRadius * 1.18 : spec.eyeRadius;
-        c.fillStyle = windupEyes ? spec.windupEyeColor : spec.eyeColor;
-        c.beginPath();
-        c.arc(cx - cEyeDX + eyeLookX, cEyeY, cEyeR, 0, TWO_PI);
-        c.arc(cx + cEyeDX + eyeLookX, cEyeY, cEyeR, 0, TWO_PI);
-        c.fill();
-      }
-    }
-
-    return {
-      canvas: off,
-      size: logicalSize
-    };
-  }
-
-  function buildEnemySprites() {
-    enemySprites = {
-      swarm: {
-        left: createEnemySpriteStamp('swarm', -1, false, false),
-        right: createEnemySpriteStamp('swarm', 1, false, false),
-        flash: createEnemySpriteStamp('swarm', 1, false, true)
-      },
-      tank: {
-        left: createEnemySpriteStamp('tank', -1, false, false),
-        right: createEnemySpriteStamp('tank', 1, false, false),
-        flash: createEnemySpriteStamp('tank', 1, false, true)
-      },
-      charger: {
-        left: createEnemySpriteStamp('charger', -1, false, false),
-        right: createEnemySpriteStamp('charger', 1, false, false),
-        windupLeft: createEnemySpriteStamp('charger', -1, true, false),
-        windupRight: createEnemySpriteStamp('charger', 1, true, false),
-        flash: createEnemySpriteStamp('charger', 1, false, true)
-      }
-    };
   }
 
   /**
@@ -1727,242 +1519,7 @@
     }
   }
 
-  // ---- 辅助：独立绘制关底 Boss「暗影猫王」（大体型暗影巨猫 + 金色王冠 + 二阶段狂暴光环） ----
-  function renderBossEntity(c, e, sx, sy, state) {
-    var cfg = Game.CONFIG;
-    var bossCfg = cfg.BOSS;
-    var bv = bossCfg.VISUAL;
-    var bCharge = bossCfg.CHARGE;
-    var aiState = Game.Combat.AI_STATE;
-
-    var isPhase2 = state.boss && state.boss.phase >= 2;
-    var isWindup = e.aiState === aiState.WINDUP;
-    var isDash = e.aiState === aiState.DASH;
-    var isFlash = e.hitFlash > 0;
-    var r = e.radius;
-
-    var hop = Math.abs(Math.sin(e.animPhase));
-    var bobY = isWindup || isDash ? 0 : hop * bossCfg.BOB_AMP;
-    var sq = (hop - 0.5) * 2 * bossCfg.SQUASH_AMP;
-    var scaleW = 1 - sq;
-    var scaleH = 1 + sq;
-    var drawX = sx;
-    var drawY = sy - bobY;
-
-    if (isWindup) {
-      drawX += Math.sin(e.telegraphProgress * bCharge.WINDUP_SHAKE_FREQ) * bCharge.WINDUP_SHAKE_AMP;
-      drawY = sy + 2;
-      scaleW = 1.08 + e.telegraphProgress * 0.08;
-      scaleH = 0.90 - e.telegraphProgress * 0.06;
-    } else if (isDash) {
-      scaleW = bCharge.DASH_STRETCH_X;
-      scaleH = bCharge.DASH_SQUASH_Y;
-    }
-
-    c.save();
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
-
-    // 脚底常驻脉冲危险红圈（带金红双环与四向警示刻度，确保满级技能轰炸下 Boss 位置一眼锁定）
-    var dangerPulse = 0.94 + Math.sin(e.animPhase * (bv.DANGER_RING_PULSE_FREQ || 6.2) * 0.25) * 0.08;
-    var dangerRx = r * (bv.DANGER_RING_RADIUS_MULT || 1.38) * dangerPulse;
-    var dangerRy = dangerRx * 0.50;
-    var footY = sy + r * 0.68;
-
-    c.fillStyle = bv.DANGER_RING_FILL || 'rgba(255, 36, 72, 0.16)';
-    c.beginPath();
-    c.ellipse(sx, footY, dangerRx, dangerRy, 0, 0, TWO_PI);
-    c.fill();
-
-    c.strokeStyle = bv.DANGER_RING_COLOR || 'rgba(255, 58, 88, 0.92)';
-    c.lineWidth = isPhase2 ? 4.0 : 3.2;
-    c.beginPath();
-    c.ellipse(sx, footY, dangerRx, dangerRy, 0, 0, TWO_PI);
-    c.stroke();
-
-    c.strokeStyle = bv.DANGER_RING_GOLD || 'rgba(255, 224, 104, 0.84)';
-    c.lineWidth = 1.8;
-    c.beginPath();
-    c.ellipse(sx, footY, dangerRx * 0.84, dangerRy * 0.84, 0, 0, TWO_PI);
-    c.stroke();
-
-    // 冲刺残影
-    if (isDash) {
-      c.fillStyle = bv.DASH_TRAIL;
-      c.beginPath();
-      c.ellipse(drawX - e.chargeDirX * r * 0.72, drawY - e.chargeDirY * r * 0.72, r * 0.96, r * 0.82, 0, 0, TWO_PI);
-      c.fill();
-    }
-
-    c.translate(drawX, drawY);
-    c.scale(scaleW, scaleH);
-
-    var outlineColor = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : (isPhase2 ? bv.OUTLINE_P2 : bv.OUTLINE_P1);
-    var goldRimColor = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : (bv.OUTLINE_GOLD_RIM || '#FFE270');
-    var bodyFill = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.FUR_MID;
-    var darkFill = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.FUR_DARK;
-    var tailDir = -e.facingSign;
-    var tailWave = Math.sin(e.animPhase * 1.2) * 9;
-
-    // 1. 飘逸巨型暗影长尾
-    c.strokeStyle = outlineColor;
-    c.lineWidth = 15;
-    c.beginPath();
-    c.moveTo(tailDir * (r * 0.55), r * 0.25);
-    c.quadraticCurveTo(tailDir * (r * 1.25), r * 0.1 + tailWave, tailDir * (r * 1.15), -r * 0.55 + tailWave);
-    c.stroke();
-
-    c.strokeStyle = darkFill;
-    c.lineWidth = 9;
-    c.stroke();
-
-    // 2. 威严尖耳（双锯齿暗影猫耳 + 亮红金双层高对比外描边）
-    for (var side = -1; side <= 1; side += 2) {
-      c.fillStyle = darkFill;
-      c.beginPath();
-      c.moveTo(side * (r * 0.82), -r * 0.28);
-      c.lineTo(side * (r * 0.94), -r * 1.12);
-      c.lineTo(side * (r * 0.50), -r * 0.82);
-      c.lineTo(side * (r * 0.28), -r * 0.96);
-      c.lineTo(side * (r * 0.22), -r * 0.58);
-      c.closePath();
-      c.strokeStyle = outlineColor;
-      c.lineWidth = bv.OUTLINE_WIDTH + 2.6;
-      c.stroke();
-      c.fill();
-      c.strokeStyle = goldRimColor;
-      c.lineWidth = 1.6;
-      c.stroke();
-
-      if (!isFlash) {
-        c.fillStyle = bv.EAR_INNER;
-        c.beginPath();
-        c.moveTo(side * (r * 0.72), -r * 0.42);
-        c.lineTo(side * (r * 0.80), -r * 0.92);
-        c.lineTo(side * (r * 0.40), -r * 0.62);
-        c.closePath();
-        c.fill();
-      }
-    }
-
-    // 3. 暗影猫王魁梧主体（常驻高对比度亮红外框 + 亮金细描边，绝不被背景与特效淹没）
-    c.beginPath();
-    c.ellipse(0, 0, r * 1.02, r * 0.92, 0, 0, TWO_PI);
-    c.strokeStyle = outlineColor;
-    c.lineWidth = bv.OUTLINE_WIDTH + 3.2;
-    c.stroke();
-    c.fillStyle = bodyFill;
-    c.fill();
-    c.strokeStyle = goldRimColor;
-    c.lineWidth = 1.8;
-    c.stroke();
-
-    if (!isFlash) {
-      // 顶部暗紫高光 + 胸前暗影鬃毛
-      c.fillStyle = bv.FUR_HIGHLIGHT;
-      c.beginPath();
-      c.ellipse(0, -r * 0.34, r * 0.62, r * 0.30, 0, 0, TWO_PI);
-      c.fill();
-
-      c.fillStyle = bv.FUR_DARK;
-      c.beginPath();
-      c.moveTo(-r * 0.42, r * 0.28);
-      c.lineTo(-r * 0.18, r * 0.62);
-      c.lineTo(0, r * 0.44);
-      c.lineTo(r * 0.18, r * 0.62);
-      c.lineTo(r * 0.42, r * 0.28);
-      c.closePath();
-      c.fill();
-
-      // 额头霸气“王”字暗纹
-      c.strokeStyle = bv.STRIPE_COLOR;
-      c.lineWidth = 3.2;
-      c.beginPath();
-      c.moveTo(0, -r * 0.74);
-      c.lineTo(0, -r * 0.36);
-      c.moveTo(-r * 0.22, -r * 0.68);
-      c.lineTo(-r * 0.14, -r * 0.40);
-      c.moveTo(r * 0.22, -r * 0.68);
-      c.lineTo(r * 0.14, -r * 0.40);
-      c.stroke();
-    }
-
-    // 4. 金色锯齿猫王冠 + 猩红王冠宝石
-    c.fillStyle = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.CROWN_GOLD;
-    c.strokeStyle = isFlash ? cfg.ENEMIES.HIT_FLASH_COLOR : bv.CROWN_SHADOW;
-    c.lineWidth = 2.2;
-    c.beginPath();
-    c.moveTo(-r * 0.40, -r * 0.78);
-    c.lineTo(-r * 0.48, -r * 1.24);
-    c.lineTo(-r * 0.18, -r * 1.00);
-    c.lineTo(0, -r * 1.34);
-    c.lineTo(r * 0.18, -r * 1.00);
-    c.lineTo(r * 0.48, -r * 1.24);
-    c.lineTo(r * 0.40, -r * 0.78);
-    c.closePath();
-    c.fill();
-    c.stroke();
-
-    if (!isFlash) {
-      c.fillStyle = bv.CROWN_GEM;
-      c.beginPath();
-      c.arc(0, -r * 0.94, 4.2, 0, TWO_PI);
-      c.fill();
-
-      // 5. 锐利凶悍发光猫眼 + 竖瞳
-      var eyeLookX = e.facingSign * 4;
-      var eyeY = -r * 0.08;
-      var eyeDX = r * 0.34;
-      var eyeCol = isPhase2 || isWindup ? bv.EYE_P2 : bv.EYE_P1;
-
-      c.fillStyle = eyeCol;
-      c.beginPath();
-      c.ellipse(-eyeDX + eyeLookX, eyeY, 7.6, 5.4, 0.22, 0, TWO_PI);
-      c.ellipse(eyeDX + eyeLookX, eyeY, 7.6, 5.4, -0.22, 0, TWO_PI);
-      c.fill();
-
-      c.fillStyle = bv.PUPIL_COLOR;
-      c.beginPath();
-      c.ellipse(-eyeDX + eyeLookX, eyeY, 2.2, 4.8, 0, 0, TWO_PI);
-      c.ellipse(eyeDX + eyeLookX, eyeY, 2.2, 4.8, 0, 0, TWO_PI);
-      c.fill();
-
-      // 邪气尖牙冷笑与长胡须
-      c.strokeStyle = bv.OUTLINE_P1;
-      c.lineWidth = 2;
-      c.beginPath();
-      c.moveTo(-11 + eyeLookX * 0.6, r * 0.18);
-      c.quadraticCurveTo(eyeLookX * 0.6, r * 0.30, 11 + eyeLookX * 0.6, r * 0.18);
-      c.stroke();
-
-      c.fillStyle = '#FFF5F8';
-      c.beginPath();
-      c.moveTo(-7 + eyeLookX * 0.6, r * 0.21);
-      c.lineTo(-5 + eyeLookX * 0.6, r * 0.33);
-      c.lineTo(-2.5 + eyeLookX * 0.6, r * 0.22);
-      c.moveTo(7 + eyeLookX * 0.6, r * 0.21);
-      c.lineTo(5 + eyeLookX * 0.6, r * 0.33);
-      c.lineTo(2.5 + eyeLookX * 0.6, r * 0.22);
-      c.fill();
-
-      c.strokeStyle = bv.WHISKER_COLOR;
-      c.lineWidth = 1.6;
-      c.beginPath();
-      c.moveTo(-r * 0.62, r * 0.04);
-      c.lineTo(-r * 1.02, -r * 0.04);
-      c.moveTo(-r * 0.62, r * 0.18);
-      c.lineTo(-r * 1.00, r * 0.22);
-      c.moveTo(r * 0.62, r * 0.04);
-      c.lineTo(r * 1.02, -r * 0.04);
-      c.moveTo(r * 0.62, r * 0.18);
-      c.lineTo(r * 1.00, r * 0.22);
-      c.stroke();
-    }
-
-    c.restore();
-  }
-
-  // ---- 第 4 层：怪物层（3 种小影子团子 + 关底 Boss「暗影猫王」） ----
+  // ---- 第 4 层：怪物层（3 类动漫赛璐璐 1×4 序列帧小怪 + 关底 Boss「暗影猫王」） ----
   function renderLayer4Enemies(c, state) {
     if (!Game.Combat) {
       return;
@@ -2004,7 +1561,7 @@
     }
     c.fill();
 
-    // Pass 4b：先绘普通 3 种离屏 6 帧预烘焙小怪，Boss 延迟到本层最后用实时骨骼绘制（压过小怪但绝不遮挡第 5 层主角）
+    // Pass 4b：先绘普通 3 种 1×4 序列帧小怪，Boss 延迟到本层最后绘制（压过小怪但绝不遮挡第 5 层主角）
     var rig = Game.CharacterRig;
     for (var i = 0; i < count; i++) {
       var e = items[i];
@@ -2098,8 +1655,6 @@
       if (bsx >= -bossPad && bsx <= w + bossPad && bsy >= -bossPad && bsy <= h + bossPad) {
         if (rig && rig.drawBoss) {
           rig.drawBoss(c, bossToDraw, bsx, bsy, state);
-        } else {
-          renderBossEntity(c, bossToDraw, bsx, bsy, state);
         }
         if (bossToDraw.slowTimer > 0 || bossToDraw.frostbiteTimer > 0) {
           drawFrozenCrystalShell(c, bsx, bsy, br * 0.96, bossToDraw.id, bossToDraw.slowIsMax || bossToDraw.frostbiteTimer > 0);
@@ -2243,36 +1798,6 @@
     }
 
     c.restore();
-  }
-
-  // ---- 辅助：绘制单只圆润猫耳路径（Canvas 矢量兜底） ----
-  function traceEarPath(c, v, side) {
-    c.beginPath();
-    c.moveTo(side * v.EAR_OUTER_X, v.EAR_BASE_Y + 3);
-    c.quadraticCurveTo(
-      side * (v.EAR_OUTER_X + 1.5), v.EAR_TIP_Y + 5,
-      side * v.EAR_TIP_X, v.EAR_TIP_Y
-    );
-    c.quadraticCurveTo(
-      side * (v.EAR_INNER_X + 4.5), v.EAR_TIP_Y + 2.5,
-      side * v.EAR_INNER_X, v.EAR_BASE_Y - 4
-    );
-    c.closePath();
-  }
-
-  // ---- 辅助：绘制摇摆尾巴路径（Canvas 矢量兜底） ----
-  function traceTailPath(c, v, tailDir, tailSway) {
-    var baseX = tailDir * Math.abs(v.TAIL_BASE_X);
-    var baseY = v.TAIL_BASE_Y;
-    var len = v.TAIL_LENGTH;
-    var cpX = baseX + tailDir * (len * 0.75);
-    var cpY = baseY + 3 + Math.sin(tailSway) * 5;
-    var tipX = baseX + tailDir * (len * (0.9 + Math.cos(tailSway) * 0.14));
-    var tipY = baseY - len * 0.62 + Math.sin(tailSway) * 6.5;
-
-    c.beginPath();
-    c.moveTo(baseX, baseY);
-    c.quadraticCurveTo(cpX, cpY, tipX, tipY);
   }
 
   // ---- 辅助：绘制 4 阶脚底光圈 / 旋转法阵（1阶白金单圈 → 2阶青金双圈 → 3阶暗金符文阵 → 4阶璀璨金色星阵） ----
@@ -2430,11 +1955,10 @@
     c.restore();
   }
 
-  // ---- 第 5 层：4 阶脚底法阵 + 真实 PNG 橘猫立绘（加载前自动矢量兜底）+ 血条 ----
+  // ---- 第 5 层：4 阶脚底法阵 + 动漫赛璐璐 1×4 序列帧橘猫主角 + 血条 ----
   function renderLayer5Player(c, state) {
     var cfg = Game.CONFIG;
     var pCfg = cfg.PLAYER;
-    var v = pCfg.VISUAL;
     var sa = pCfg.SPRITE_ANIM;
     var p = state.player;
     var stageIdx = state.evolution ? state.evolution.stageIndex : 0;
@@ -2456,458 +1980,151 @@
     var walkBounce = Math.abs(walkSin);
 
     // 5a. 脚底 4 阶旋转法阵 + 动态接地阴影（随跳跃高度动态缩放，把角色牢牢“踩”在地面上）
-    var useRig = !!(Game.CharacterRig && Game.CharacterRig.drawHero);
-    var maxHop = useRig ? sa.WALK_HOP_Y : v.WALK_BOB_Y;
+    var maxHop = sa.WALK_HOP_Y;
     var hopY = walkBounce * maxHop * blend;
     var hopRatio = maxHop > 0.001 ? hopY / maxHop : 0;
-    var shadowScale = 1 - hopRatio * (useRig ? sa.SHADOW_HOP_SHRINK : 0.14);
-    var shadowRx = useRig ? stageSpec.renderHeight * sa.SHADOW_RX_RATIO : v.SHADOW_RADIUS_X;
-    var shadowRy = useRig ? stageSpec.renderHeight * sa.SHADOW_RY_RATIO : v.SHADOW_RADIUS_Y;
+    var shadowScale = 1 - hopRatio * sa.SHADOW_HOP_SHRINK;
+    var shadowRx = stageSpec.renderHeight * 0.28;
+    var shadowRy = stageSpec.renderHeight * 0.11;
 
     c.save();
     c.translate(screenX - hurtShakeX, footY);
     renderFootMagicCircle(c, stageIdx, p.idleTime, isHurtFlash);
 
-    // 柔和双层动态接地阴影（外层柔和扩散影 + 内层紧贴脚底核心影）
     c.globalAlpha = 1 - hopRatio * 0.22;
-    c.fillStyle = useRig ? sa.SHADOW_OUTER_COLOR : v.SHADOW_COLOR;
+    c.fillStyle = sa.SHADOW_OUTER_COLOR;
     c.beginPath();
     c.ellipse(0, 1.5, shadowRx * shadowScale * 1.18, shadowRy * shadowScale * 1.18, 0, 0, TWO_PI);
     c.fill();
 
-    if (useRig) {
-      c.fillStyle = sa.SHADOW_CORE_COLOR;
-      c.beginPath();
-      c.ellipse(0, 1.0, shadowRx * shadowScale * 0.78, shadowRy * shadowScale * 0.78, 0, 0, TWO_PI);
-      c.fill();
-    }
+    c.fillStyle = sa.SHADOW_CORE_COLOR;
+    c.beginPath();
+    c.ellipse(0, 1.0, shadowRx * shadowScale * 0.78, shadowRy * shadowScale * 0.78, 0, 0, TWO_PI);
+    c.fill();
     c.restore();
 
-    // 5b. 统一赛璐璐矢量骨骼 4 阶橘猫实时绘制（脚底中心对齐锚点，变身绝不跳动，受击半径锁死 Lv.1）
-    if (useRig) {
-      var drawH = stageSpec.renderHeight;
-      var drawW = drawH * 0.82;
-      var viewLeft = state.camera.x - cfg.CANVAS.DESIGN_WIDTH * 0.5;
-      var viewTop = state.camera.y - cfg.CANVAS.DESIGN_HEIGHT * 0.5;
-      var rigAnim = heroRigAnim;
-      rigAnim.walkPhase = p.walkPhase;
-      rigAnim.idleTime = p.idleTime;
-      rigAnim.moveBlend = blend;
-      rigAnim.facingSign = p.facingSign;
-      rigAnim.isHurtFlash = isHurtFlash;
+    // 5b. 动漫赛璐璐 1×4 序列帧 4 阶橘猫绘制（脚底中心对齐锚点，向左移动水平镜像，受击使用同轮廓红光条带）
+    var drawH = stageSpec.renderHeight;
+    var viewLeft = state.camera.x - cfg.CANVAS.DESIGN_WIDTH * 0.5;
+    var viewTop = state.camera.y - cfg.CANVAS.DESIGN_HEIGHT * 0.5;
+    var rigAnim = heroRigAnim;
+    rigAnim.walkPhase = p.walkPhase;
+    rigAnim.idleTime = p.idleTime;
+    rigAnim.moveBlend = blend;
+    rigAnim.facingSign = p.facingSign;
+    rigAnim.isHurtFlash = false;
 
-      // 背景底色与橘猫之间的淡暖色环境融合光圈（自然融入暗色战场）
-      if (warmCatAuraGradient) {
-        var auraR = drawH * sa.WARM_AURA_RADIUS_RATIO;
-        c.save();
-        c.globalCompositeOperation = 'lighter';
-        c.translate(screenX, footY - hopY - drawH * 0.46);
-        c.scale(auraR * 1.08, auraR * 0.96);
-        c.fillStyle = warmCatAuraGradient;
-        c.beginPath();
-        c.arc(0, 0, 1, 0, TWO_PI);
-        c.fill();
-        c.restore();
-      }
-
-      // Lv.10 霸王猫与 Lv.15 圣尊橘神移动时的 2~3 层低透明度金色运动残影（低帧降质模式自动关闭）
-      var disableTrails = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.DISABLE_TRAILS);
-      if (!disableTrails && stageIdx >= sa.TRAIL_MIN_STAGE_INDEX && p.trails && p.trails.length > 0) {
-        c.save();
-        c.globalCompositeOperation = 'lighter';
-        var trailAlphas = sa.TRAIL_ALPHAS;
-        for (var ti = p.trails.length - 1; ti >= 0; ti--) {
-          var tr = p.trails[ti];
-          if (!tr.active || tr.alpha <= 0.01) {
-            continue;
-          }
-          var tsx = tr.x - viewLeft;
-          var tsy = tr.y - viewTop + sa.FOOT_ANCHOR_OFFSET_Y - tr.hopY;
-          var slotMult = trailAlphas[ti] !== undefined ? trailAlphas[ti] : 0.08;
-          var tAlpha = tr.alpha * slotMult;
-          if (tAlpha <= 0.008) {
-            continue;
-          }
-          c.save();
-          c.globalAlpha = tAlpha;
-          c.translate(tsx, tsy);
-          c.transform(1, 0, -(tr.leanSkew || 0), 1, 0, 0);
-          c.scale(tr.facingSign < 0 ? -1 : 1, 1);
-          c.fillStyle = sa.TRAIL_TINT_COLOR;
-          c.beginPath();
-          c.ellipse(0, -drawH * 0.48, drawW * 0.42, drawH * 0.44, 0, 0, TWO_PI);
-          c.fill();
-          Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
-          c.restore();
-        }
-        c.restore();
-      }
-
-      // 弹性跑动步态 + 起跳微拉伸 / 落地微压扁（Squash & Stretch）+ 水平前倾错切（skew）+ 0.25s 弹性回弹
-      var tilt = walkSin * sa.MAX_TILT_RAD * 0.65 * blend;
-      var breathe = Math.sin(p.idleTime * sa.BREATHE_FREQ) * sa.BREATHE_AMP * 0.6 * (1 - blend);
-      var squash = (walkBounce - 0.42) * 1.45 * sa.SQUASH_AMP * blend;
-      var actionPopScale = 1;
-      if (p.actionPopTimer > 0 && p.actionPopDuration > 0) {
-        var popProgress = 1 - p.actionPopTimer / p.actionPopDuration;
-        if (popProgress < 0) popProgress = 0;
-        if (popProgress > 1) popProgress = 1;
-        actionPopScale = 1 + Math.sin(popProgress * Math.PI * 2.5) * Math.exp(-popProgress * 3.8) * sa.ACTION_POP_AMP;
-      }
-      var sxScale = (1 - squash - breathe * 0.45) * actionPopScale * (p.facingSign < 0 ? -1 : 1);
-      var syScale = (1 + squash + breathe) * actionPopScale;
-
+    if (warmCatAuraGradient) {
+      var auraR = drawH * 0.52;
       c.save();
-      if (isInvuln && !isHurtFlash) {
-        var blinkSprite = Math.sin(p.invulnTimer * pCfg.INVULN_BLINK_FREQ) > 0;
-        c.globalAlpha = blinkSprite ? 1 : pCfg.INVULN_MIN_ALPHA;
-      } else if (isHurtFlash) {
-        c.globalAlpha = 0.88;
-      }
+      c.globalCompositeOperation = 'lighter';
+      c.translate(screenX, footY - hopY - drawH * 0.44);
+      c.scale(auraR * 1.08, auraR * 0.96);
+      c.fillStyle = warmCatAuraGradient;
+      c.beginPath();
+      c.arc(0, 0, 1, 0, TWO_PI);
+      c.fill();
+      c.restore();
+    }
 
-      // 锚点锁死在脚底中心 (screenX, footY - hopY)；负号 skew 使向右跑时头顶向右前倾、脚底钉牢
-      c.translate(screenX, footY - hopY);
-      c.transform(1, 0, -(p.leanSkew || 0), 1, 0, 0);
-      c.rotate(tilt);
-      c.scale(sxScale, syScale);
-      Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
-
-      // 受击瞬间叠加简洁红色警示光晕
-      if (isHurtFlash) {
-        c.fillStyle = pCfg.HIT_TINT_COLOR;
-        c.beginPath();
-        c.ellipse(0, -drawH * 0.48, drawW * 0.44, drawH * 0.46, 0, 0, TWO_PI);
-        c.fill();
+    // Lv.10 霸王猫与 Lv.15 圣尊橘神移动时的 2~3 层低透明度金色运动残影（低帧降质模式自动关闭）
+    var disableTrails = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.DISABLE_TRAILS);
+    if (!disableTrails && stageIdx >= sa.TRAIL_MIN_STAGE_INDEX && p.trails && p.trails.length > 0 && Game.CharacterRig) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      var trailAlphas = sa.TRAIL_ALPHAS;
+      for (var ti = p.trails.length - 1; ti >= 0; ti--) {
+        var tr = p.trails[ti];
+        if (!tr.active || tr.alpha <= 0.01) {
+          continue;
+        }
+        var tsx = tr.x - viewLeft;
+        var tsy = tr.y - viewTop + sa.FOOT_ANCHOR_OFFSET_Y - tr.hopY;
+        var slotMult = trailAlphas[ti] !== undefined ? trailAlphas[ti] : 0.08;
+        var tAlpha = tr.alpha * slotMult;
+        if (tAlpha <= 0.008) {
+          continue;
+        }
+        c.save();
+        c.globalAlpha = tAlpha;
+        c.translate(tsx, tsy);
+        c.transform(1, 0, -(tr.leanSkew || 0), 1, 0, 0);
+        c.scale(tr.facingSign < 0 ? -1 : 1, 1);
+        Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
+        c.restore();
       }
       c.restore();
-
-      // 5d. 脚底简洁血条
-      var hpBarS = pCfg.HP_BAR;
-      var hpRatioS = p.maxHp > 0 ? p.hp / p.maxHp : 0;
-      if (hpRatioS < 0) hpRatioS = 0;
-      if (hpRatioS > 1) hpRatioS = 1;
-
-      var bxs = screenX - hurtShakeX - hpBarS.WIDTH * 0.5;
-      var bys = screenY + hpBarS.OFFSET_Y;
-      c.fillStyle = hpBarS.BG_COLOR;
-      c.fillRect(bxs - 1, bys - 1, hpBarS.WIDTH + 2, hpBarS.HEIGHT + 2);
-
-      var fillColS = hpBarS.HIGH_COLOR;
-      if (hpRatioS <= hpBarS.LOW_THRESHOLD) {
-        fillColS = hpBarS.LOW_COLOR;
-      } else if (hpRatioS <= hpBarS.MID_THRESHOLD) {
-        fillColS = hpBarS.MID_COLOR;
-      }
-      if (hpRatioS > 0) {
-        c.fillStyle = fillColS;
-        c.fillRect(bxs, bys, hpBarS.WIDTH * hpRatioS, hpBarS.HEIGHT);
-      }
-
-      c.strokeStyle = hpBarS.BORDER_COLOR;
-      c.lineWidth = 1;
-      c.strokeRect(bxs - 0.5, bys - 0.5, hpBarS.WIDTH + 1, hpBarS.HEIGHT + 1);
-      return;
     }
 
-    // ---- Canvas 矢量兜底绘制（贴图加载完成前或加载失败时自动启用） ----
-    var bobY = hopY;
-    var wobble = walkSin * v.WALK_WOBBLE_RAD * blend;
+    // 弹性跑动步态 + 起跳微拉伸 / 落地微压扁 + 水平前倾错切 + 0.25s 弹性回弹
+    var tilt = walkSin * sa.MAX_TILT_RAD * 0.55 * blend;
+    var breathe = Math.sin(p.idleTime * sa.BREATHE_FREQ) * sa.BREATHE_AMP * 0.55 * (1 - blend);
+    var squash = (walkBounce - 0.42) * 1.2 * sa.SQUASH_AMP * blend;
+    var actionPopScale = 1;
+    if (p.actionPopTimer > 0 && p.actionPopDuration > 0) {
+      var popProgress = 1 - p.actionPopTimer / p.actionPopDuration;
+      if (popProgress < 0) popProgress = 0;
+      if (popProgress > 1) popProgress = 1;
+      actionPopScale = 1 + Math.sin(popProgress * Math.PI * 2.5) * Math.exp(-popProgress * 3.8) * sa.ACTION_POP_AMP;
+    }
+    var sxScale = (1 - squash - breathe * 0.45) * actionPopScale * (p.facingSign < 0 ? -1 : 1);
+    var syScale = (1 + squash + breathe) * actionPopScale;
 
-    var idleBreath = Math.sin(p.idleTime * v.IDLE_BREATHE_FREQ) * v.IDLE_BREATHE_AMP * (1 - blend);
-    var walkSquash = (walkBounce - 0.5) * 2 * v.WALK_SQUASH_AMP * blend;
-    var scaleX = v.SCALE * (1 - walkSquash - idleBreath * 0.5);
-    var scaleY = v.SCALE * (1 + walkSquash + idleBreath);
+    rigAnim.isHurtFlash = isHurtFlash;
 
-    var tailDir = -p.facingSign;
-    var tailAmp = v.TAIL_IDLE_AMP + (v.TAIL_WALK_AMP - v.TAIL_IDLE_AMP) * blend;
-    var tailSway = Math.sin(p.tailPhase) * tailAmp * Math.PI;
-
-    var pawLeftY = v.PAW_BASE_Y + walkSin * v.PAW_SWING_Y * blend;
-    var pawRightY = v.PAW_BASE_Y - walkSin * v.PAW_SWING_Y * blend;
-
-    // 5b & 5c. 橘猫主体（无敌帧期间闪烁透明度，受击瞬间闪红）
     c.save();
     if (isInvuln && !isHurtFlash) {
-      var blink = Math.sin(p.invulnTimer * pCfg.INVULN_BLINK_FREQ) > 0;
-      c.globalAlpha = blink ? 1 : pCfg.INVULN_MIN_ALPHA;
+      var blinkSprite = Math.sin(p.invulnTimer * pCfg.INVULN_BLINK_FREQ) > 0;
+      c.globalAlpha = blinkSprite ? 1 : pCfg.INVULN_MIN_ALPHA;
+    } else if (isHurtFlash) {
+      c.globalAlpha = 0.92;
     }
 
-    c.translate(screenX, screenY - bobY);
-    c.rotate(wobble);
-    c.scale(scaleX, scaleY);
-
-    // Pass 1：统一高对比白色/浅金色外描边轮廓（受击瞬间切换警示红）
-    c.save();
-    var outlineColor = isHurtFlash ? v.OUTLINE_HURT_COLOR : v.OUTLINE_COLOR;
-    c.fillStyle = outlineColor;
-    c.strokeStyle = outlineColor;
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
-    c.shadowColor = isHurtFlash ? pCfg.HURT_RING_COLOR : v.OUTLINE_GLOW_COLOR;
-    c.shadowBlur = v.OUTLINE_GLOW_BLUR;
-
-    traceTailPath(c, v, tailDir, tailSway);
-    c.lineWidth = v.TAIL_WIDTH + v.OUTLINE_WIDTH * 2;
-    c.stroke();
-
-    c.lineWidth = v.OUTLINE_WIDTH * 2;
-
-    c.beginPath();
-    c.ellipse(-v.PAW_OFFSET_X, pawLeftY, v.PAW_RX, v.PAW_RY, 0, 0, TWO_PI);
-    c.fill();
-    c.stroke();
-
-    c.beginPath();
-    c.ellipse(v.PAW_OFFSET_X, pawRightY, v.PAW_RX, v.PAW_RY, 0, 0, TWO_PI);
-    c.fill();
-    c.stroke();
-
-    c.beginPath();
-    c.ellipse(0, v.BODY_OFFSET_Y, v.BODY_RX, v.BODY_RY, 0, 0, TWO_PI);
-    c.fill();
-    c.stroke();
-
-    traceEarPath(c, v, -1);
-    c.fill();
-    c.stroke();
-
-    traceEarPath(c, v, 1);
-    c.fill();
-    c.stroke();
-
-    c.beginPath();
-    c.ellipse(0, v.HEAD_OFFSET_Y, v.HEAD_RX, v.HEAD_RY, 0, 0, TWO_PI);
-    c.fill();
-    c.stroke();
+    c.translate(screenX, footY - hopY);
+    c.transform(1, 0, -(p.leanSkew || 0), 1, 0, 0);
+    c.rotate(tilt);
+    c.scale(sxScale, syScale);
+    if (Game.CharacterRig) {
+      Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
+    }
     c.restore();
 
-    // Pass 2：Q 版橘猫本体分层上色与条纹细节
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
+    // 5d. 脚底简洁血条
+    var hpBarS = pCfg.HP_BAR;
+    var hpRatioS = p.maxHp > 0 ? p.hp / p.maxHp : 0;
+    if (hpRatioS < 0) hpRatioS = 0;
+    if (hpRatioS > 1) hpRatioS = 1;
 
-    traceTailPath(c, v, tailDir, tailSway);
-    c.strokeStyle = v.INNER_STROKE;
-    c.lineWidth = v.TAIL_WIDTH + v.INNER_STROKE_WIDTH;
-    c.stroke();
+    var bxs = screenX - hurtShakeX - hpBarS.WIDTH * 0.5;
+    var bys = screenY + hpBarS.OFFSET_Y;
+    c.fillStyle = hpBarS.BG_COLOR;
+    c.fillRect(bxs - 1, bys - 1, hpBarS.WIDTH + 2, hpBarS.HEIGHT + 2);
 
-    traceTailPath(c, v, tailDir, tailSway);
-    c.strokeStyle = v.FUR_PRIMARY;
-    c.lineWidth = v.TAIL_WIDTH;
-    c.stroke();
-
-    var tailBaseX = tailDir * Math.abs(v.TAIL_BASE_X);
-    var tailTipX = tailBaseX + tailDir * (v.TAIL_LENGTH * (0.9 + Math.cos(tailSway) * 0.14));
-    var tailTipY = v.TAIL_BASE_Y - v.TAIL_LENGTH * 0.62 + Math.sin(tailSway) * 6.5;
-    c.fillStyle = v.FUR_CREAM;
-    c.beginPath();
-    c.arc(tailTipX, tailTipY, v.TAIL_WIDTH * 0.48, 0, TWO_PI);
-    c.fill();
-
-    c.fillStyle = v.FUR_CREAM;
-    c.strokeStyle = v.INNER_STROKE;
-    c.lineWidth = v.INNER_STROKE_WIDTH;
-
-    c.beginPath();
-    c.ellipse(-v.PAW_OFFSET_X, pawLeftY, v.PAW_RX, v.PAW_RY, 0, 0, TWO_PI);
-    c.fill();
-    c.stroke();
-
-    c.beginPath();
-    c.ellipse(v.PAW_OFFSET_X, pawRightY, v.PAW_RX, v.PAW_RY, 0, 0, TWO_PI);
-    c.fill();
-    c.stroke();
-
-    c.fillStyle = bodyFurGradient;
-    c.strokeStyle = v.INNER_STROKE;
-    c.lineWidth = v.INNER_STROKE_WIDTH;
-    c.beginPath();
-    c.ellipse(0, v.BODY_OFFSET_Y, v.BODY_RX, v.BODY_RY, 0, 0, TWO_PI);
-    c.fill();
-    c.stroke();
-
-    c.fillStyle = v.FUR_CREAM;
-    c.beginPath();
-    c.ellipse(0, v.BELLY_OFFSET_Y, v.BELLY_RX, v.BELLY_RY, 0, 0, TWO_PI);
-    c.fill();
-
-    c.strokeStyle = v.STRIPE_COLOR;
-    c.lineWidth = 2.4;
-    c.beginPath();
-    c.moveTo(-v.BODY_RX + 1.5, v.BODY_OFFSET_Y - 1);
-    c.lineTo(-v.BODY_RX + 6.5, v.BODY_OFFSET_Y);
-    c.moveTo(-v.BODY_RX + 2.5, v.BODY_OFFSET_Y + 3.5);
-    c.lineTo(-v.BODY_RX + 6.5, v.BODY_OFFSET_Y + 4);
-    c.moveTo(v.BODY_RX - 1.5, v.BODY_OFFSET_Y - 1);
-    c.lineTo(v.BODY_RX - 6.5, v.BODY_OFFSET_Y);
-    c.moveTo(v.BODY_RX - 2.5, v.BODY_OFFSET_Y + 3.5);
-    c.lineTo(v.BODY_RX - 6.5, v.BODY_OFFSET_Y + 4);
-    c.stroke();
-
-    for (var earSide = -1; earSide <= 1; earSide += 2) {
-      traceEarPath(c, v, earSide);
-      c.fillStyle = v.FUR_PRIMARY;
-      c.fill();
-      c.strokeStyle = v.INNER_STROKE;
-      c.lineWidth = v.INNER_STROKE_WIDTH;
-      c.stroke();
-
-      c.beginPath();
-      c.moveTo(earSide * (v.EAR_OUTER_X - 3.6), v.EAR_BASE_Y + 0.5);
-      c.lineTo(earSide * (v.EAR_TIP_X - 1.0), v.EAR_TIP_Y + 5.2);
-      c.lineTo(earSide * (v.EAR_INNER_X + 2.6), v.EAR_BASE_Y - 2.4);
-      c.closePath();
-      c.fillStyle = v.EAR_INNER_COLOR;
-      c.fill();
+    var fillColS = hpBarS.HIGH_COLOR;
+    if (hpRatioS <= hpBarS.LOW_THRESHOLD) {
+      fillColS = hpBarS.LOW_COLOR;
+    } else if (hpRatioS <= hpBarS.MID_THRESHOLD) {
+      fillColS = hpBarS.MID_COLOR;
+    }
+    if (hpRatioS > 0) {
+      c.fillStyle = fillColS;
+      c.fillRect(bxs, bys, hpBarS.WIDTH * hpRatioS, hpBarS.HEIGHT);
     }
 
-    c.fillStyle = headFurGradient;
-    c.strokeStyle = v.INNER_STROKE;
-    c.lineWidth = v.INNER_STROKE_WIDTH;
-    c.beginPath();
-    c.ellipse(0, v.HEAD_OFFSET_Y, v.HEAD_RX, v.HEAD_RY, 0, 0, TWO_PI);
-    c.fill();
-    c.stroke();
-
-    c.strokeStyle = v.STRIPE_COLOR;
-    c.lineWidth = 2.6;
-    c.beginPath();
-    c.moveTo(0, v.HEAD_OFFSET_Y - v.HEAD_RY + 2.0);
-    c.lineTo(0, v.HEAD_OFFSET_Y - 7.5);
-    c.moveTo(-5.2, v.HEAD_OFFSET_Y - v.HEAD_RY + 3.0);
-    c.lineTo(-4.0, v.HEAD_OFFSET_Y - 9.2);
-    c.moveTo(5.2, v.HEAD_OFFSET_Y - v.HEAD_RY + 3.0);
-    c.lineTo(4.0, v.HEAD_OFFSET_Y - 9.2);
-    c.stroke();
-
-    c.lineWidth = 2.2;
-    c.beginPath();
-    c.moveTo(-v.HEAD_RX + 1.4, v.HEAD_OFFSET_Y + 0.5);
-    c.lineTo(-v.HEAD_RX + 6.0, v.HEAD_OFFSET_Y + 1.2);
-    c.moveTo(-v.HEAD_RX + 2.2, v.HEAD_OFFSET_Y + 4.4);
-    c.lineTo(-v.HEAD_RX + 6.4, v.HEAD_OFFSET_Y + 4.2);
-
-    c.moveTo(v.HEAD_RX - 1.4, v.HEAD_OFFSET_Y + 0.5);
-    c.lineTo(v.HEAD_RX - 6.0, v.HEAD_OFFSET_Y + 1.2);
-    c.moveTo(v.HEAD_RX - 2.2, v.HEAD_OFFSET_Y + 4.4);
-    c.lineTo(v.HEAD_RX - 6.4, v.HEAD_OFFSET_Y + 4.2);
-    c.stroke();
-
-    var lookX = p.lookX;
-    var lookY = p.lookY;
-
-    c.fillStyle = v.FUR_CREAM;
-    c.beginPath();
-    c.ellipse(lookX * 0.75, v.MUZZLE_OFFSET_Y + lookY * 0.55, v.MUZZLE_RX, v.MUZZLE_RY, 0, 0, TWO_PI);
-    c.fill();
-
-    c.fillStyle = v.CHEEK_COLOR;
-    c.beginPath();
-    c.ellipse(-v.CHEEK_OFFSET_X + lookX * 0.7, v.CHEEK_OFFSET_Y + lookY * 0.6, v.CHEEK_RX, v.CHEEK_RY, 0, 0, TWO_PI);
-    c.ellipse(v.CHEEK_OFFSET_X + lookX * 0.7, v.CHEEK_OFFSET_Y + lookY * 0.6, v.CHEEK_RX, v.CHEEK_RY, 0, 0, TWO_PI);
-    c.fill();
-
-    var eyeLeftX = -v.EYE_OFFSET_X + lookX;
-    var eyeRightX = v.EYE_OFFSET_X + lookX;
-    var eyeY = v.EYE_OFFSET_Y + lookY;
-
-    c.fillStyle = v.EYE_COLOR;
-    c.beginPath();
-    c.arc(eyeLeftX, eyeY, v.EYE_RADIUS, 0, TWO_PI);
-    c.arc(eyeRightX, eyeY, v.EYE_RADIUS, 0, TWO_PI);
-    c.fill();
-
-    c.fillStyle = v.EYE_SHINE_COLOR;
-    c.beginPath();
-    c.arc(eyeLeftX - 1.0, eyeY - 1.1, v.EYE_SHINE_RADIUS, 0, TWO_PI);
-    c.arc(eyeRightX - 1.0, eyeY - 1.1, v.EYE_SHINE_RADIUS, 0, TWO_PI);
-    c.arc(eyeLeftX + 1.0, eyeY + 0.9, v.EYE_SHINE_RADIUS * 0.48, 0, TWO_PI);
-    c.arc(eyeRightX + 1.0, eyeY + 0.9, v.EYE_SHINE_RADIUS * 0.48, 0, TWO_PI);
-    c.fill();
-
-    var noseX = lookX * 0.9;
-    var noseY = v.NOSE_OFFSET_Y + lookY * 0.7;
-    var ns = v.NOSE_SIZE;
-    c.fillStyle = v.NOSE_COLOR;
-    c.beginPath();
-    c.moveTo(noseX - ns, noseY - ns * 0.45);
-    c.lineTo(noseX + ns, noseY - ns * 0.45);
-    c.lineTo(noseX, noseY + ns * 0.75);
-    c.closePath();
-    c.fill();
-
-    var mouthY = v.MOUTH_OFFSET_Y + lookY * 0.7;
-    var mw = v.MOUTH_WIDTH;
-    c.strokeStyle = v.INNER_STROKE;
-    c.lineWidth = 1.5;
-    c.beginPath();
-    c.moveTo(noseX, noseY + ns * 0.65);
-    c.lineTo(noseX, mouthY);
-    c.moveTo(noseX - mw, mouthY + 0.6);
-    c.quadraticCurveTo(noseX - mw * 0.5, mouthY + 3.0, noseX, mouthY);
-    c.quadraticCurveTo(noseX + mw * 0.5, mouthY + 3.0, noseX + mw, mouthY + 0.6);
-    c.stroke();
-
-    c.strokeStyle = v.WHISKER_COLOR;
-    c.lineWidth = 1.25;
-    c.beginPath();
-    c.moveTo(-v.WHISKER_START_X + lookX * 0.35, v.WHISKER_Y_TOP + lookY * 0.4);
-    c.lineTo(-v.WHISKER_START_X - v.WHISKER_LEN + lookX * 0.35, v.WHISKER_Y_TOP - 1.4 + lookY * 0.4);
-    c.moveTo(-v.WHISKER_START_X + lookX * 0.35, v.WHISKER_Y_BOT + lookY * 0.4);
-    c.lineTo(-v.WHISKER_START_X - v.WHISKER_LEN + lookX * 0.35, v.WHISKER_Y_BOT + 1.0 + lookY * 0.4);
-
-    c.moveTo(v.WHISKER_START_X + lookX * 0.35, v.WHISKER_Y_TOP + lookY * 0.4);
-    c.lineTo(v.WHISKER_START_X + v.WHISKER_LEN + lookX * 0.35, v.WHISKER_Y_TOP - 1.4 + lookY * 0.4);
-    c.moveTo(v.WHISKER_START_X + lookX * 0.35, v.WHISKER_Y_BOT + lookY * 0.4);
-    c.lineTo(v.WHISKER_START_X + v.WHISKER_LEN + lookX * 0.35, v.WHISKER_Y_BOT + 1.0 + lookY * 0.4);
-    c.stroke();
-
-    // 受击瞬间叠加短暂红闪高光遮罩
-    if (isHurtFlash) {
-      c.fillStyle = pCfg.HIT_TINT_COLOR;
-      c.beginPath();
-      c.ellipse(0, v.BODY_OFFSET_Y, v.BODY_RX, v.BODY_RY, 0, 0, TWO_PI);
-      c.ellipse(0, v.HEAD_OFFSET_Y, v.HEAD_RX, v.HEAD_RY, 0, 0, TWO_PI);
-      c.fill();
-    }
-
-    c.restore();
-
-    // 5d. 橘猫脚底简洁血条
-    var hpBar = pCfg.HP_BAR;
-    var hpRatio = p.maxHp > 0 ? p.hp / p.maxHp : 0;
-    if (hpRatio < 0) hpRatio = 0;
-    if (hpRatio > 1) hpRatio = 1;
-
-    var bx = screenX - hurtShakeX - hpBar.WIDTH * 0.5;
-    var by = screenY + hpBar.OFFSET_Y;
-    c.fillStyle = hpBar.BG_COLOR;
-    c.fillRect(bx - 1, by - 1, hpBar.WIDTH + 2, hpBar.HEIGHT + 2);
-
-    var fillCol = hpBar.HIGH_COLOR;
-    if (hpRatio <= hpBar.LOW_THRESHOLD) {
-      fillCol = hpBar.LOW_COLOR;
-    } else if (hpRatio <= hpBar.MID_THRESHOLD) {
-      fillCol = hpBar.MID_COLOR;
-    }
-    if (hpRatio > 0) {
-      c.fillStyle = fillCol;
-      c.fillRect(bx, by, hpBar.WIDTH * hpRatio, hpBar.HEIGHT);
-    }
-
-    c.strokeStyle = hpBar.BORDER_COLOR;
+    c.strokeStyle = hpBarS.BORDER_COLOR;
     c.lineWidth = 1;
-    c.strokeRect(bx - 0.5, by - 0.5, hpBar.WIDTH + 1, hpBar.HEIGHT + 1);
+    c.strokeRect(bxs - 0.5, bys - 0.5, hpBarS.WIDTH + 1, hpBarS.HEIGHT + 1);
   }
 
-  // ---- 辅助：绘制径向朝外仙侠光剑阵（剑柄向内、剑尖径向朝外：local -Y 旋转角 = angle + Math.PI / 2；lighter 叠光彗星尾） ----
+  // ---- 辅助：绘制径向放射状环绕飞剑阵（剑柄在 -X 指向主角中心，剑尖在 +X 垂直圆周朝外刺出，旋转角严格等于 angle） ----
   function drawCometArcRibbon(c, cx, cy, rOuter, rInnerBase, headAngle, arcSpan, segs, fillStyle) {
     // 绘制沿公转反方向由宽到尖收束的彗星弧形流光带（零内存分配）
     c.fillStyle = fillStyle;
     c.beginPath();
     for (var i = 0; i <= segs; i++) {
-      var u = i / segs; // 0 = 剑尖前沿, 1 = 尖尾末端
+      var u = i / segs; // 0 = 剑刃后缘起点, 1 = 尖尾末端
       var a = headAngle - arcSpan * u;
-      var outerR = rOuter - (rOuter - rInnerBase) * 0.18 * u * u;
+      var outerR = rOuter - (rOuter - rInnerBase) * 0.14 * u * u;
       var px = cx + Math.cos(a) * outerR;
       var py = cy + Math.sin(a) * outerR;
       if (i === 0) c.moveTo(px, py);
@@ -2916,8 +2133,8 @@
     for (var j = segs - 1; j >= 0; j--) {
       var u2 = j / segs;
       var a2 = headAngle - arcSpan * u2;
-      var widthFrac = (1 - u2) * (1 - u2 * 0.45);
-      var outerR2 = rOuter - (rOuter - rInnerBase) * 0.18 * u2 * u2;
+      var widthFrac = (1 - u2) * (1 - u2 * 0.42);
+      var outerR2 = rOuter - (rOuter - rInnerBase) * 0.14 * u2 * u2;
       var innerR2 = outerR2 - (rOuter - rInnerBase) * widthFrac;
       c.lineTo(cx + Math.cos(a2) * innerR2, cy + Math.sin(a2) * innerR2);
     }
@@ -2944,6 +2161,7 @@
     var pScreenY = p.y - viewTop;
     var swordCfg = cfg.WEAPONS.orbitSword;
     var swords = Game.Combat.getOrbitSwords();
+    var lenMult = swordCfg.bladeVisualLengthMult || 1.20;
 
     c.save();
     c.lineCap = 'round';
@@ -2951,66 +2169,92 @@
 
     for (var s = 0; s < swordCount; s++) {
       var sw = swords[s];
-      var sinA = Math.sin(sw.angle);
+      var angle = sw.angle;
+      var sinA = Math.sin(angle);
       var swordIsBack = sinA < 0;
       if (swordIsBack !== isBackHalf) {
         continue;
       }
 
-      var sx = sw.x - viewLeft;
-      var sy = sw.y - viewTop;
+      var orbitR = sw.orbitRadius || swordCfg.orbitRadiusBase;
+      var sx = pScreenX + Math.cos(angle) * orbitR;
+      var sy = pScreenY + sinA * orbitR;
       var sc = sw.scale || swordCfg.visualScaleBase;
       var isMax = !!sw.isMax;
-      var halfLen = sw.length * 0.5;
+
+      // 纯视觉长度放大 20%（适配新序列帧角色尺寸，不改变碰撞数值）
+      var visHalfLen = (sw.length * 0.5) * lenMult;
       var trailArc = isMax ? swordCfg.maxTrailArcRad : swordCfg.trailArcRad;
       var trailSegs = isMax ? swordCfg.maxTrailSegments : swordCfg.trailSegments;
-      var trailW = swordCfg.trailWidthBase * (sc / swordCfg.visualScaleBase) * (isMax ? swordCfg.maxTrailWidthMult : 1);
+      var trailWMult = isMax ? swordCfg.maxTrailWidthMult : 1;
 
-      // 1. 沿剑刃外缘逆公转方向拖出由亮到暗渐隐的尖尾彗星流光带（lighter 三层叠光）
-      var tipOrbitR = sw.orbitRadius + halfLen * 0.92;
+      // 局部坐标系尺寸（严格规范：剑柄在 -X、护手在 -X 近原点、剑身与剑尖沿 +X 朝外刺出）
+      var hiltEndX = -visHalfLen * 0.56;
+      var guardX = -visHalfLen * 0.16;
+      var bladeMidX = visHalfLen * 0.36;
+      var bladeTipX = visHalfLen * 0.96;
+      var bladeHalfW = 3.4 * sc;
+      var baseHalfW = 2.2 * sc;
+      var guardHalfW = 5.6 * sc;
+
+      // 1. 剑气弧形拖尾：紧贴剑刃中后段（护手外侧到剑身约 72% 处），沿公转反方向拖出，
+      //    露锋利外端剑尖，同时叠加深色底边对比+高光白芯，确保压在冰环上也清晰锐利
+      var trailInnerR = Math.max(18, orbitR + guardX + visHalfLen * 0.10);
+      var trailOuterR = orbitR + bladeTipX * 0.78;
+      var trailBand = Math.max(10, (trailOuterR - trailInnerR) * (isMax ? 1.08 : 0.96));
+      var trailMidR = (trailInnerR + trailOuterR) * 0.5;
+      var trailHeadAngle = angle - 0.025;
+
       c.save();
+      // 1a. 极浅深蓝/暗棕轮廓垫底（防止在亮青冰环上发灰看不清）
+      c.globalCompositeOperation = 'source-over';
+      drawCometArcRibbon(
+        c, pScreenX, pScreenY,
+        trailMidR + trailBand * 0.52,
+        trailMidR - trailBand * 0.52,
+        trailHeadAngle,
+        trailArc * 0.72,
+        Math.max(6, trailSegs - 2),
+        isMax ? 'rgba(60, 20, 4, 0.32)' : 'rgba(6, 22, 54, 0.34)'
+      );
+
+      // 1b. 三层 lighter 发光剑气扫带（外晕 -> 高饱和主带 -> 亮白锋芒芯）
       c.globalCompositeOperation = 'lighter';
       drawCometArcRibbon(
         c, pScreenX, pScreenY,
-        tipOrbitR + trailW * 0.16,
-        tipOrbitR - trailW * 1.45,
-        sw.angle,
+        trailMidR + trailBand * 0.58 * trailWMult,
+        trailMidR - trailBand * 0.52 * trailWMult,
+        trailHeadAngle,
         trailArc,
         trailSegs,
         isMax ? swordCfg.maxTrailGlowColor : swordCfg.trailGlowColor
       );
       drawCometArcRibbon(
         c, pScreenX, pScreenY,
-        tipOrbitR,
-        tipOrbitR - trailW * 0.85,
-        sw.angle,
-        trailArc * 0.78,
+        trailMidR + trailBand * 0.38,
+        trailMidR - trailBand * 0.34,
+        trailHeadAngle,
+        trailArc * 0.80,
         trailSegs,
         isMax ? swordCfg.maxTrailMidColor : swordCfg.trailMidColor
       );
       drawCometArcRibbon(
         c, pScreenX, pScreenY,
-        tipOrbitR,
-        tipOrbitR - trailW * 0.34,
-        sw.angle,
-        trailArc * 0.46,
-        Math.max(6, trailSegs - 4),
+        trailMidR + trailBand * 0.16,
+        trailMidR - trailBand * 0.14,
+        trailHeadAngle,
+        trailArc * 0.54,
+        Math.max(6, trailSegs - 3),
         isMax ? swordCfg.maxTrailCoreColor : swordCfg.trailCoreColor
       );
       c.restore();
 
-      // 2. 修长锐利仙侠光剑：局部坐标系剑尖朝 -Y、剑柄朝 +Y，旋转角严格等于 sw.angle + Math.PI / 2
-      //    确保 4 个象限中剑柄永远指向主角中心、剑尖永远径向朝外：
-      //    rotate(angle + PI/2) 将局部 (0, -1) 映射至 (cos(angle), sin(angle))
-      var bladeTipY = -halfLen * 1.12;
-      var bladeMidY = -halfLen * 0.16;
-      var guardY = halfLen * 0.56;
-      var hiltEndY = halfLen * 0.96;
-      var bladeHalfW = 3.2 * sc;
-      var baseHalfW = 2.0 * sc;
-      var guardHalfW = 5.4 * sc;
-
+      // 2. 径向放射状飞剑本体：
+      //    先平移到轨道点 (player.x + cos(angle)*r, player.y + sin(angle)*r)，
+      //    旋转角严格只写 c.rotate(angle)（严禁再加减 Math.PI/2），
+      //    局部 -X 为剑柄（永远指向主角中心），局部 +X 为剑身与剑尖（永远垂直圆周朝外刺出）
       var glowCol = isMax ? swordCfg.maxBladeGlowColor : swordCfg.bladeGlowColor;
+      var outlineCol = isMax ? swordCfg.maxBladeOutlineColor : swordCfg.bladeOutlineColor;
       var bladeFill = isMax ? swordCfg.maxBladeColor : swordCfg.bladeColor;
       var bladeEdge = isMax ? swordCfg.maxBladeEdgeColor : swordCfg.bladeEdgeColor;
       var bladeCore = isMax ? swordCfg.maxBladeCoreColor : swordCfg.bladeCoreColor;
@@ -3018,61 +2262,77 @@
 
       c.save();
       c.translate(sx, sy);
-      c.rotate(sw.angle + Math.PI * 0.5);
+      c.rotate(angle);
 
-      // 2a. 外层宽光晕（lighter 叠光）
-      c.globalCompositeOperation = 'lighter';
+      // 2a. 深色赛璐璐外描边垫底（压在冰环/亮光效上依然层次分明）
+      c.globalCompositeOperation = 'source-over';
       c.beginPath();
-      c.moveTo(0, bladeTipY);
-      c.lineTo(bladeHalfW, bladeMidY);
-      c.lineTo(baseHalfW, guardY);
-      c.lineTo(-baseHalfW, guardY);
-      c.lineTo(-bladeHalfW, bladeMidY);
+      c.moveTo(bladeTipX, 0);
+      c.lineTo(bladeMidX, bladeHalfW);
+      c.lineTo(guardX, baseHalfW);
+      c.lineTo(guardX, -baseHalfW);
+      c.lineTo(bladeMidX, -bladeHalfW);
       c.closePath();
 
-      c.strokeStyle = glowCol;
-      c.lineWidth = isMax ? 8.8 : 6.4;
+      c.strokeStyle = outlineCol;
+      c.lineWidth = isMax ? 4.4 : 3.8;
       c.stroke();
 
-      // 2b. 中层高饱和剑身与锋利亮边
+      // 2b. 外层宽光晕（lighter 叠光）
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = glowCol;
+      c.lineWidth = isMax ? 9.4 : 6.8;
+      c.stroke();
+
+      // 2c. 中层高饱和剑身与锋利亮边
       c.fillStyle = bladeFill;
       c.strokeStyle = bladeEdge;
-      c.lineWidth = isMax ? 2.0 : 1.6;
+      c.lineWidth = isMax ? 2.1 : 1.7;
       c.fill();
       c.stroke();
 
-      // 2c. 内层纯白细芯（修长针形白热剑脊）
+      // 2d. 内层纯白细芯（沿 +X 延伸至剑尖的白热剑脊）
       c.fillStyle = bladeCore;
       c.beginPath();
-      c.moveTo(0, bladeTipY * 0.94);
-      c.lineTo(bladeHalfW * 0.42, bladeMidY);
-      c.lineTo(baseHalfW * 0.38, guardY * 0.92);
-      c.lineTo(-baseHalfW * 0.38, guardY * 0.92);
-      c.lineTo(-bladeHalfW * 0.42, bladeMidY);
+      c.moveTo(bladeTipX * 0.94, 0);
+      c.lineTo(bladeMidX, bladeHalfW * 0.42);
+      c.lineTo(guardX + 1.5, baseHalfW * 0.36);
+      c.lineTo(guardX + 1.5, -baseHalfW * 0.36);
+      c.lineTo(bladeMidX, -bladeHalfW * 0.42);
       c.closePath();
       c.fill();
 
-      // 2d. 仙侠飞翼剑格与剑柄（指向圆心内侧）
+      // 2e. 护手（位于 guardX ≈ -4 附近）与剑柄（沿 -X 指向主角中心）
       c.globalCompositeOperation = 'source-over';
-      c.strokeStyle = hiltCol;
-      c.lineWidth = isMax ? 2.8 : 2.3;
+      c.strokeStyle = outlineCol;
+      c.lineWidth = isMax ? 5.0 : 4.2;
       c.beginPath();
-      c.moveTo(-guardHalfW, guardY - 2.2 * sc);
-      c.lineTo(0, guardY + 1.4 * sc);
-      c.lineTo(guardHalfW, guardY - 2.2 * sc);
-      c.moveTo(0, guardY + 0.6 * sc);
-      c.lineTo(0, hiltEndY);
+      c.moveTo(guardX + 2.2 * sc, -guardHalfW);
+      c.lineTo(guardX - 1.2 * sc, 0);
+      c.lineTo(guardX + 2.2 * sc, guardHalfW);
+      c.moveTo(guardX - 0.5 * sc, 0);
+      c.lineTo(hiltEndX, 0);
       c.stroke();
 
-      // 剑格中心高亮宝石菱晶
+      c.strokeStyle = hiltCol;
+      c.lineWidth = isMax ? 2.9 : 2.4;
+      c.stroke();
+
+      // 剑柄尾端配重小圆珠（-X 端）
+      c.fillStyle = hiltCol;
+      c.beginPath();
+      c.arc(hiltEndX, 0, isMax ? 2.6 : 2.1, 0, TWO_PI);
+      c.fill();
+
+      // 护手中心高亮宝石菱晶
       c.globalCompositeOperation = 'lighter';
       c.fillStyle = '#FFFFFF';
-      var gemR = isMax ? 3.8 : 2.6;
+      var gemR = isMax ? 4.0 : 2.8;
       c.beginPath();
-      c.moveTo(0, guardY - gemR);
-      c.lineTo(gemR * 0.85, guardY);
-      c.lineTo(0, guardY + gemR);
-      c.lineTo(-gemR * 0.85, guardY);
+      c.moveTo(guardX + gemR, 0);
+      c.lineTo(guardX, gemR * 0.85);
+      c.lineTo(guardX - gemR, 0);
+      c.lineTo(guardX, -gemR * 0.85);
       c.closePath();
       c.fill();
 

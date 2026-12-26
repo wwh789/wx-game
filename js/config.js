@@ -379,145 +379,110 @@
       }
     },
 
-    // 4 阶橘猫形态进化配置（v1.6 全矢量分部件骨骼实时绘制，弃用静态 PNG；Hurtbox 始终锁死在 PLAYER.RADIUS 不随体型放大）
+    // 4 阶橘猫形态进化配置（v1.6 接入 1×4 动漫赛璐璐横向序列帧；Hurtbox 始终锁死在 PLAYER.RADIUS = 22px）
     EVOLUTION_STAGES: [
       {
         stage: 1,
         level: 1,
         name: '灵猫',
-        renderHeight: 54,
+        spriteKey: 'cat_lv1',
+        renderHeight: 68,
         bannerSubtitle: '灵巧身姿，初入暗影战场'
       },
       {
         stage: 2,
         level: 5,
         name: '剑侠猫',
-        renderHeight: 66,
+        spriteKey: 'cat_lv5',
+        renderHeight: 80,
         bannerSubtitle: '形态跃升！红巾飘扬，拳剑生风'
       },
       {
         stage: 3,
         level: 10,
         name: '霸王猫',
-        renderHeight: 84,
+        spriteKey: 'cat_lv10',
+        renderHeight: 102,
         bannerSubtitle: '王者觉醒！披风猎猎，横扫影潮'
       },
       {
         stage: 4,
         level: 15,
         name: '圣尊橘神',
-        renderHeight: 98,
+        spriteKey: 'cat_lv15',
+        renderHeight: 126,
         bannerSubtitle: '终极形态降临！金翼神光震慑全场'
       }
     ],
 
-    // v1.6 统一粗描边赛璐璐卡通风矢量骨骼与小怪 6 帧离屏预烘焙配置
-    CHARACTER_RIG: {
-      OUTLINE_COLOR: '#1B1218',
-      OUTLINE_WIDTH: 2.2,
-      OUTLINE_THICK_WIDTH: 2.5,
-      HIT_FLASH_COLOR: '#FFF6E8',
-      BLINK_PERIOD: 3.6,
-      BLINK_DURATION: 0.13,
-      HERO_PALETTE: {
-        FUR_MAIN: '#F59A32',
-        FUR_LIGHT: '#FFC266',
-        FUR_SHADOW: '#CF6B18',
-        CREAM_MAIN: '#FFF1D2',
-        CREAM_SHADOW: '#E7CFA4',
-        STRIPE: '#B84D10',
-        EAR_INNER: '#FF9E98',
-        EYE_DARK: '#22130D',
-        EYE_GOLD: '#FFE96E',
-        NOSE: '#F06A78',
-        CHEEK: 'rgba(255, 114, 114, 0.42)',
-        COLLAR_RED: '#C92B34',
-        COLLAR_DARK: '#8A1822',
-        GOLD_MAIN: '#FFD24C',
-        GOLD_LIGHT: '#FFF4AE',
-        GOLD_SHADOW: '#BA7616',
-        HEADBAND_RED: '#D9323B',
-        HEADBAND_SHADOW: '#961A24',
-        BANDAGE_MAIN: '#F5EFE2',
-        BANDAGE_SHADOW: '#CBBFA9',
-        BELT_BROWN: '#7A4726',
-        BELT_SHADOW: '#4F2B14',
-        CAPE_RED: '#B82230',
-        CAPE_SHADOW: '#73111E',
-        CAPE_TRIM: '#F7C95C',
-        BRONZE_MAIN: '#A46534',
-        BRONZE_LIGHT: '#D49254',
-        BRONZE_SHADOW: '#66381A',
-        DIVINE_WHITE: '#FAF5E8',
-        DIVINE_SHADOW: '#D8CBB0',
-        DIVINE_GOLD: '#FFCF48',
-        DIVINE_GLOW: 'rgba(255, 224, 108, 0.52)',
-        WING_OUTER: '#FFE588',
-        WING_MID: '#FFBC42',
-        WING_INNER: '#FFF9D6'
-      },
-      MONSTER_PALETTE: {
-        // 小怪 · 影魔小兽
-        IMP_BODY: '#3E3356',
-        IMP_LIGHT: '#5E5080',
-        IMP_SHADOW: '#261E38',
-        IMP_HORN: '#6B5A8C',
-        IMP_WING: '#2B2240',
-        IMP_EYE: '#FFF066',
-        IMP_MOUTH: '#190E1E',
-        // 冲锋怪 · 狂暴红角魔
-        HOUND_BODY: '#2E2A3A',
-        HOUND_LIGHT: '#49425C',
-        HOUND_SHADOW: '#1B1824',
-        HOUND_MANE: '#6E1E32',
-        HOUND_HORN: '#FF3852',
-        HOUND_HORN_TIP: '#FF9EAA',
-        HOUND_RUNE: '#FF3B5C',
-        HOUND_EYE: '#FF526E',
-        HOUND_WINDUP_EYE: '#FFF0F4',
-        // 坦克怪 · 重铠影魔
-        GOLEM_STONE: '#56596B',
-        GOLEM_LIGHT: '#7A7F96',
-        GOLEM_SHADOW: '#343645',
-        GOLEM_TRIM: '#262733',
-        GOLEM_SPIKE: '#8A8FA6',
-        GOLEM_VISOR: '#14111C',
-        GOLEM_EYE: '#FFA842',
-        GOLEM_GLOW: '#A966FF',
-        // 关底 BOSS · 暗影猫王
-        BOSS_FUR: '#2B243A',
-        BOSS_FUR_LIGHT: '#44395C',
-        BOSS_FUR_SHADOW: '#181324',
-        BOSS_ARMOR: '#444154',
-        BOSS_ARMOR_LIGHT: '#67637E',
-        BOSS_ARMOR_SHADOW: '#252330',
-        BOSS_GOLD: '#D89B34',
-        BOSS_GOLD_LIGHT: '#FFDC76',
-        BOSS_GOLD_SHADOW: '#8A5812',
-        BOSS_CAPE: '#8C1B30',
-        BOSS_CAPE_SHADOW: '#520C1B',
-        BOSS_EYE_P1: '#FFAE38',
-        BOSS_EYE_P2: '#FF3A5C',
-        BOSS_AURA_P1: 'rgba(182, 54, 138, 0.36)',
-        BOSS_AURA_P2: 'rgba(255, 42, 92, 0.56)',
-        BOSS_RIM_P1: '#FF5C77',
-        BOSS_RIM_P2: '#FF244C',
-        BOSS_RIM_GOLD: '#FFD65C'
-      },
-      // 3 类小怪离屏预烘焙动画图集配置（每类 6 帧跑动循环 + 1 套受击闪白；冲锋怪额外含 1 帧低伏蓄力冲锋姿态）
-      MONSTER_ATLAS: {
-        PIXEL_SCALE: 2, // 离屏 2x 超采样烘焙，边缘锐利清晰
-        FRAMES: 6,
-        ANIM_FPS: {
-          swarm: 11,
-          charger: 12,
-          tank: 6.5
+    // v1.6 8 张 1×4 横向序列帧资产集中配置（加载后自动缩样预缓存至紧凑离屏条带 + 受击闪光条带，保 200+ 怪 60 FPS）
+    SPRITE_SHEETS: {
+      FRAME_COUNT: 4,
+      HERO_WALK_PHASE_TO_FRAME: 0.92, // walkPhase 驱动 0->1->2->3->0 平滑步频系数
+      HERO_FLY_IDLE_FPS: 5.2, // Lv.15 圣尊橘神待机羽翼扇动帧率
+      HERO_HIT_FLASH_TINT: 'rgba(255, 72, 92, 0.56)',
+      MONSTER_HIT_FLASH_TINT: 'rgba(255, 248, 236, 0.76)',
+      ASSETS: {
+        cat_lv1: {
+          path: 'assets/sprites/cat_lv1.png',
+          drawSize: 68,
+          anchorY: 0.92,
+          bakeFrameSize: 160,
+          idleFrame: 3,
+          isHero: true
         },
-        // 每类单帧逻辑画布尺寸（宽×高），实际像素 = 逻辑尺寸 × PIXEL_SCALE
-        FRAME_SIZE: {
-          swarm: { w: 48, h: 50, anchorY: 0.82 },
-          charger: { w: 74, h: 56, anchorY: 0.80 },
-          tank: { w: 78, h: 78, anchorY: 0.84 }
+        cat_lv5: {
+          path: 'assets/sprites/cat_lv5.png',
+          drawSize: 80,
+          anchorY: 0.92,
+          bakeFrameSize: 192,
+          idleFrame: 3,
+          isHero: true
+        },
+        cat_lv10: {
+          path: 'assets/sprites/cat_lv10.png',
+          drawSize: 102,
+          anchorY: 0.93,
+          bakeFrameSize: 224,
+          idleFrame: 0,
+          isHero: true
+        },
+        cat_lv15: {
+          path: 'assets/sprites/cat_lv15.png',
+          drawSize: 126,
+          anchorY: 0.92,
+          bakeFrameSize: 256,
+          idleFrame: 0,
+          alwaysAnimate: true,
+          isHero: true
+        },
+        swarm: {
+          path: 'assets/sprites/mob_swarm.png',
+          drawSize: 44, // 对应碰撞半径 11px（~3.0x 视觉实高）
+          anchorY: 0.88,
+          bakeFrameSize: 96,
+          phaseScale: 1.05
+        },
+        charger: {
+          path: 'assets/sprites/mob_charger.png',
+          drawSize: 76, // 对应碰撞半径 15px（修长四足恶兽）
+          anchorY: 0.80,
+          bakeFrameSize: 128,
+          phaseScale: 1.25
+        },
+        tank: {
+          path: 'assets/sprites/mob_tank.png',
+          drawSize: 78, // 对应碰撞半径 23px（厚重魁梧石魔）
+          anchorY: 0.93,
+          bakeFrameSize: 160,
+          phaseScale: 0.85
+        },
+        boss: {
+          path: 'assets/sprites/boss_cat.png',
+          drawSize: 138, // 对应 Boss 碰撞半径 42px（威严放大并附带脚底危险红环）
+          anchorY: 0.94,
+          bakeFrameSize: 256,
+          phaseScale: 0.95
         }
       }
     },
@@ -752,7 +717,8 @@
         // 护身安全输出轨道半径（70px 确保绕圈 70~95px 稳定命中；高阶形态平滑外扩）
         orbitRadiusBase: 70,
         stageRadiusOffsets: [0, 6, 14, 22], // 主角 1~4 阶体型变大时的轨道小幅自适应外扩
-        visualScaleBase: 1.45, // 修长锐利仙侠光剑基准缩放
+        visualScaleBase: 1.45, // 修长锐利仙侠光剑基准缩放（保持原碰撞口径不变）
+        bladeVisualLengthMult: 1.20, // 纯视觉长度放大 20%，匹配新序列帧角色尺寸，不影响判定半径
         levelScaleStep: 0.08, // 每升 1 级尺寸递增 8%
         bladeVisualRadius: 18, // 基准视觉判定半径（配合宽幅彗星流光带消除剑间漏怪空隙）
         knockbackSpeed: 135,
@@ -760,31 +726,33 @@
         trailArcRad: (46 * Math.PI) / 180, // 普通级尖尾彗星弧形流光带（46°）
         trailSegments: 10,
         trailWidthBase: 13,
-        bladeGlowColor: 'rgba(42, 218, 255, 0.34)',
+        bladeGlowColor: 'rgba(42, 218, 255, 0.42)',
+        bladeOutlineColor: 'rgba(8, 24, 52, 0.86)',
         bladeColor: '#5EEBFF',
-        bladeEdgeColor: '#B8FBFF',
+        bladeEdgeColor: '#D4FCFF',
         bladeCoreColor: '#FFFFFF',
         hiltColor: '#FFD670',
-        trailGlowColor: 'rgba(34, 198, 255, 0.24)',
-        trailMidColor: 'rgba(92, 236, 255, 0.56)',
-        trailCoreColor: 'rgba(232, 253, 255, 0.85)',
+        trailGlowColor: 'rgba(28, 172, 255, 0.34)',
+        trailMidColor: 'rgba(110, 242, 255, 0.68)',
+        trailCoreColor: 'rgba(246, 254, 255, 0.94)',
         sparkColor: '#8DF7FF',
         // 满级（Lv.5）万剑金轮：炽金白芯流光飞剑 + 65° 彗星金色光轮 + 细长十字星芒斩击火花
-        maxBladeGlowColor: 'rgba(255, 168, 36, 0.42)',
+        maxBladeGlowColor: 'rgba(255, 168, 36, 0.48)',
+        maxBladeOutlineColor: 'rgba(54, 18, 4, 0.88)',
         maxBladeColor: '#FFCE45',
-        maxBladeEdgeColor: '#FFF3AE',
+        maxBladeEdgeColor: '#FFF6BF',
         maxBladeCoreColor: '#FFFFFF',
         maxHiltColor: '#66F6FF',
         maxTrailArcRad: (65 * Math.PI) / 180, // 满级拖尾拉长至 65° 形成锐利高速金色光轮
         maxTrailSegments: 14,
         maxTrailWidthMult: 1.32,
-        maxTrailGlowColor: 'rgba(255, 138, 24, 0.30)',
-        maxTrailMidColor: 'rgba(255, 212, 72, 0.68)',
-        maxTrailCoreColor: 'rgba(255, 252, 224, 0.94)',
+        maxTrailGlowColor: 'rgba(255, 138, 24, 0.36)',
+        maxTrailMidColor: 'rgba(255, 218, 78, 0.74)',
+        maxTrailCoreColor: 'rgba(255, 253, 232, 0.96)',
         maxStarSparkCount: 2,
         maxStarSparkColor: '#FFE066',
         levels: [
-          { count: 2, damage: 20, radiusOffset: 0, angularSpeed: 3.15, bladeLength: 32, hitInterval: 0.27, upgradeDesc: '召唤 2 把仙侠光剑剑尖朝外护体击退' },
+          { count: 2, damage: 20, radiusOffset: 0, angularSpeed: 3.15, bladeLength: 32, hitInterval: 0.27, upgradeDesc: '召唤 2 把径向仙侠光剑剑尖朝外护体击退' },
           { count: 3, damage: 25, radiusOffset: 2, angularSpeed: 3.45, bladeLength: 33, hitInterval: 0.25, upgradeDesc: '飞剑 +1（共 3 把），剑身更修长、伤害提升' },
           { count: 4, damage: 31, radiusOffset: 4, angularSpeed: 3.75, bladeLength: 34, hitInterval: 0.23, upgradeDesc: '飞剑 +1（共 4 把），彗星剑气提速横扫' },
           { count: 5, damage: 39, radiusOffset: 6, angularSpeed: 4.10, bladeLength: 35, hitInterval: 0.21, upgradeDesc: '飞剑 +1（共 5 把），高速流光护体剑阵' },
