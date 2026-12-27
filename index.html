@@ -110,6 +110,9 @@
       <!-- 一次性极简新手引导：2) 首次激光扫射期间屏幕顶部极淡提示 -->
       <div id="onboarding-laser-hint" class="onboarding-laser-hint is-hidden" aria-live="polite">拖动摇杆旋转扫射</div>
 
+      <!-- 重开/进下一关 1 秒温和开局缓冲提示条（不阻塞操作） -->
+      <div id="stage-buffer-banner" class="stage-buffer-banner is-hidden" aria-live="polite">第 1 关 · 准备迎战！</div>
+
       <!-- 底部左侧技能栏（武器与被动构筑状态） -->
       <div id="skill-bar-wrap">
         <div id="passive-bar" aria-label="已获得被动增益"></div>
@@ -121,9 +124,13 @@
         <span>点此释放激光 · 边走位边扫射击退！</span>
       </div>
 
-      <!-- 右下角手动大招按钮「哈气清波」（支持点击/触屏/空格键） -->
+      <!-- 右下角手动大招按钮「哈气清波」（支持点击/触屏/空格键；冷却期间隐藏中文标题，仅显示大号秒数 + 环形进度圈） -->
       <button id="btn-ultimate" class="is-ready" type="button" aria-label="哈气清波">
         <span class="ult-ring"></span>
+        <svg class="ult-cd-svg" viewBox="0 0 72 72" aria-hidden="true">
+          <circle class="ult-cd-ring-bg" cx="36" cy="36" r="32"></circle>
+          <circle id="ult-cd-ring-fg" class="ult-cd-ring-fg" cx="36" cy="36" r="32"></circle>
+        </svg>
         <span class="ult-content">
           <span class="ult-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
@@ -139,9 +146,30 @@
         <span id="ult-cd-text" class="ult-cd-text"></span>
       </button>
 
-      <!-- 三选一升级 / 奇遇宝箱抽卡弹窗（弹出时自动暂停战斗；宝箱支持每局 1 次模拟激励刷新） -->
+      <!-- 轻量关卡准备确认层（零毛玻璃纯静态半透明遮罩；加载完暂停等待玩家点击开战） -->
+      <div id="ready-modal" class="modal-backdrop ready-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="ready-title">
+        <div class="modal-panel ready-panel">
+          <span class="ready-kicker">ORANGE CAT SURVIVOR</span>
+          <h1 id="ready-title" class="ready-game-title">橘猫割草</h1>
+          <div class="ready-stage-switcher">
+            <button id="btn-ready-prev" class="ready-stage-nav" type="button" aria-label="上一关">◀</button>
+            <div class="ready-stage-info">
+              <div id="ready-stage-name" class="ready-stage-name">第 1 关 · 暗影竞技场</div>
+              <div id="ready-stage-stars" class="ready-stage-stars">历史最高：尚未通关</div>
+            </div>
+            <button id="btn-ready-next" class="ready-stage-nav" type="button" aria-label="下一关">▶</button>
+          </div>
+          <div id="ready-atk-bonus" class="ready-meta-pill">永久攻击加成：+0%（已首通 0 关）</div>
+          <div id="ready-blessing-badge" class="ready-blessing-badge is-hidden">下局开局赐福已激活：进场免费三选一</div>
+          <button id="btn-ready-start" class="primary-btn ready-start-btn" type="button">开始第 1 关</button>
+          <div class="ready-hint">拖动屏幕移动走位 · 活到 02:30 斩杀关底 Boss 通关</div>
+        </div>
+      </div>
+
+      <!-- 三选一升级 / 奇遇宝箱抽卡弹窗（统一队列管理，顶部角落显示待领奖励 +N；宝箱支持每局 1 次模拟激励刷新） -->
       <div id="upgrade-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
         <div class="modal-panel upgrade-panel">
+          <span id="upgrade-queue-badge" class="upgrade-queue-badge is-hidden">待领奖励 +1</span>
           <div class="upgrade-header">
             <span id="upgrade-kicker" class="upgrade-kicker">LEVEL UP!</span>
             <h2 id="upgrade-title">升级至 Lv.2 · 选择一项强化</h2>

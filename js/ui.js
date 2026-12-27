@@ -39,15 +39,27 @@
   var onboardingMoveEl = null;
   var onboardingUltEl = null;
   var onboardingLaserEl = null;
+  var stageBufferBannerEl = null;
+
+  var readyModalEl = null;
+  var readyPrevBtnEl = null;
+  var readyNextBtnEl = null;
+  var readyStageNameEl = null;
+  var readyStageStarsEl = null;
+  var readyAtkBonusEl = null;
+  var readyBlessingBadgeEl = null;
+  var readyStartBtnEl = null;
 
   var skillBarEl = null;
   var passiveBarEl = null;
   var ultBtnEl = null;
   var ultMaskEl = null;
+  var ultCdRingFgEl = null;
   var ultCdTextEl = null;
   var ultHintEl = null;
 
   var upgradeModalEl = null;
+  var upgradeQueueBadgeEl = null;
   var upgradeKickerEl = null;
   var upgradeTitleEl = null;
   var upgradeCardsEl = null;
@@ -86,12 +98,17 @@
   var onSelectUpgradeCb = null;
   var onChestRerollCb = null;
   var onClaimBlessingCb = null;
+  var onReadyStartCb = null;
+  var onReadySwitchStageCb = null;
   var reviveLoading = false;
   var reviveTimerId = 0;
   var rerollLoading = false;
   var rerollTimerId = 0;
   var blessingLoading = false;
   var blessingTimerId = 0;
+  var upgradeInputGuardUntil = 0;
+  var upgradeInputGuardTimerId = 0;
+  var ULT_RING_CIRCUMFERENCE = 201.06;
 
   // 脏检查缓存，避免无变化时频繁操作 DOM
   var lastExpPct = -1;
@@ -123,6 +140,8 @@
   var lastOnbMoveVisible = null;
   var lastOnbUltVisible = null;
   var lastOnbLaserVisible = null;
+  var lastStageBufferVisible = null;
+  var lastStageBufferText = '';
   var hudRefreshTimer = 0;
 
   // 武器与被动极简矢量图标 SVG（零外部依赖）
@@ -250,6 +269,8 @@
     lastOnbMoveVisible = null;
     lastOnbUltVisible = null;
     lastOnbLaserVisible = null;
+    lastStageBufferVisible = null;
+    lastStageBufferText = '';
     hudRefreshTimer = 0;
   }
 
@@ -565,6 +586,12 @@
       if (ultMaskEl) {
         ultMaskEl.style.height = pct + '%';
       }
+      if (ultCdRingFgEl) {
+        // 环形冷却进度圈：随着冷却流逝顺时针逐步充满，就绪前完整可视化
+        var progress = 1 - ratio;
+        var dashOffset = ULT_RING_CIRCUMFERENCE * (1 - progress);
+        ultCdRingFgEl.style.strokeDashoffset = dashOffset.toFixed(2);
+      }
     }
 
     var cdText = '';
@@ -580,6 +607,25 @@
 
     if (ultHintEl) {
       ultHintEl.style.opacity = isReady ? '1' : '0';
+    }
+  }
+
+  function renderStageBuffer(state) {
+    if (!stageBufferBannerEl) {
+      return;
+    }
+    var show = !!(state && state.stageBufferTimer > 0 && !state.paused);
+    if (show !== lastStageBufferVisible) {
+      lastStageBufferVisible = show;
+      stageBufferBannerEl.classList.toggle('is-hidden', !show);
+    }
+    if (show) {
+      var stageInfo = getStageMetaInfo(state);
+      var txt = '第 ' + stageInfo.stage + ' 关 · ' + stageInfo.arenaName + ' · 准备迎战！';
+      if (txt !== lastStageBufferText) {
+        lastStageBufferText = txt;
+        stageBufferBannerEl.textContent = txt;
+      }
     }
   }
 
@@ -615,12 +661,27 @@
     }
   }
 
+  function clearUpgradeInputGuard() {
+    if (upgradeInputGuardTimerId) {
+      window.clearTimeout(upgradeInputGuardTimerId);
+      upgradeInputGuardTimerId = 0;
+    }
+    upgradeInputGuardUntil = 0;
+    if (upgradeModalEl) {
+      upgradeModalEl.classList.remove('is-input-guard');
+    }
+  }
+
   function selectUpgradeByIndex(index) {
+    if (upgradeInputGuardUntil > 0 && performance.now() < upgradeInputGuardUntil) {
+      return;
+    }
     if (!activeChoices || index < 0 || index >= activeChoices.length) {
       return;
     }
     var chosen = activeChoices[index];
     activeChoices = null;
+    clearUpgradeInputGuard();
     if (onSelectUpgradeCb) {
       onSelectUpgradeCb(chosen);
     }
@@ -632,6 +693,8 @@
       onSelectUpgradeCb = cbs.onSelectUpgrade || null;
       onChestRerollCb = cbs.onChestReroll || null;
       onClaimBlessingCb = cbs.onClaimBlessing || null;
+      onReadyStartCb = cbs.onReadyStart || null;
+      onReadySwitchStageCb = cbs.onReadySwitchStage || null;
       showFps = Game.CONFIG.HUD.DEFAULT_SHOW_FPS;
 
       expFillEl = document.getElementById('exp-bar-fill');
@@ -662,6 +725,7 @@
       onboardingMoveEl = document.getElementById('onboarding-move-tip');
       onboardingUltEl = document.getElementById('onboarding-ult-bubble');
       onboardingLaserEl = document.getElementById('onboarding-laser-hint');
+      stageBufferBannerEl = document.getElementById('stage-buffer-banner');
       var onbCfg = Game.CONFIG.ONBOARDING;
       if (onbCfg) {
         if (onboardingMoveEl && onbCfg.MOVE_TIP_TEXT) {
@@ -683,14 +747,25 @@
         }
       }
 
+      readyModalEl = document.getElementById('ready-modal');
+      readyPrevBtnEl = document.getElementById('btn-ready-prev');
+      readyNextBtnEl = document.getElementById('btn-ready-next');
+      readyStageNameEl = document.getElementById('ready-stage-name');
+      readyStageStarsEl = document.getElementById('ready-stage-stars');
+      readyAtkBonusEl = document.getElementById('ready-atk-bonus');
+      readyBlessingBadgeEl = document.getElementById('ready-blessing-badge');
+      readyStartBtnEl = document.getElementById('btn-ready-start');
+
       skillBarEl = document.getElementById('skill-bar');
       passiveBarEl = document.getElementById('passive-bar');
       ultBtnEl = document.getElementById('btn-ultimate');
       ultMaskEl = document.getElementById('ult-cd-mask');
+      ultCdRingFgEl = document.getElementById('ult-cd-ring-fg');
       ultCdTextEl = document.getElementById('ult-cd-text');
       ultHintEl = document.getElementById('ult-key-hint');
 
       upgradeModalEl = document.getElementById('upgrade-modal');
+      upgradeQueueBadgeEl = document.getElementById('upgrade-queue-badge');
       upgradeKickerEl = document.getElementById('upgrade-kicker');
       upgradeTitleEl = document.getElementById('upgrade-title');
       upgradeCardsEl = document.getElementById('upgrade-cards');
@@ -731,10 +806,50 @@
       blockHudPassthrough(bossHudEl, true);
       blockHudPassthrough(skillBarEl, true);
       blockHudPassthrough(passiveBarEl, true);
+      blockHudPassthrough(readyModalEl, false);
       blockHudPassthrough(upgradeModalEl, false);
       blockHudPassthrough(pauseModalEl, false);
       blockHudPassthrough(reviveModalEl, false);
       blockHudPassthrough(resultModalEl, false);
+
+      if (readyPrevBtnEl) {
+        readyPrevBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        readyPrevBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        readyPrevBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        readyPrevBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          readyPrevBtnEl.blur();
+          if (onReadySwitchStageCb) {
+            onReadySwitchStageCb(-1);
+          }
+        });
+      }
+
+      if (readyNextBtnEl) {
+        readyNextBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        readyNextBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        readyNextBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        readyNextBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          readyNextBtnEl.blur();
+          if (onReadySwitchStageCb) {
+            onReadySwitchStageCb(1);
+          }
+        });
+      }
+
+      if (readyStartBtnEl) {
+        readyStartBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        readyStartBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        readyStartBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        readyStartBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          readyStartBtnEl.blur();
+          if (onReadyStartCb) {
+            onReadyStartCb();
+          }
+        });
+      }
 
       function syncMuteButton() {
         if (!muteBtnEl) {
@@ -973,23 +1088,21 @@
     },
 
     update: function (dt, state) {
+      // 击杀数、等级、当前血量、经验条与倒计时全部走轻量脏检查实时同步，杜绝慢轮询滞后
+      renderTopHud(state);
       renderBossHud(state);
       renderEvolutionBanner(state);
+      renderStageBuffer(state);
       renderOnboarding(state);
       renderSkillBar(state);
       renderUltimateButton(state);
-
-      hudRefreshTimer += dt;
-      if (hudRefreshTimer >= Game.CONFIG.HUD.UI_REFRESH_INTERVAL) {
-        hudRefreshTimer = 0;
-        renderTopHud(state);
-      }
     },
 
     forceRefresh: function (state) {
       renderTopHud(state);
       renderBossHud(state);
       renderEvolutionBanner(state);
+      renderStageBuffer(state);
       renderOnboarding(state);
       renderSkillBar(state);
       renderUltimateButton(state);
@@ -999,6 +1112,7 @@
       activeChoices = null;
       activeUpgradeSource = 'levelup';
       cancelReviveTimer();
+      clearUpgradeInputGuard();
       if (rerollTimerId) {
         window.clearTimeout(rerollTimerId);
         rerollTimerId = 0;
@@ -1009,6 +1123,7 @@
         blessingTimerId = 0;
       }
       blessingLoading = false;
+      this.hideReadyModal();
       this.hideUpgradeModal();
       this.hidePauseModal();
       this.hideReviveModal();
@@ -1017,9 +1132,57 @@
       this.forceRefresh(state);
     },
 
-    showUpgradeModal: function (state, choices, source) {
+    showReadyModal: function (state) {
+      if (!readyModalEl) {
+        return;
+      }
+      var stageInfo = getStageMetaInfo(state);
+      var meta = state && state.meta ? state.meta : {};
+      var curStage = stageInfo.stage;
+      var maxUnlocked = Math.min(Game.CONFIG.STAGES.length, Math.max(1, meta.maxUnlockedStage || 1));
+      var starsMap = meta.stageStars || {};
+      var bestStars = starsMap[String(curStage)] || 0;
+      var atkPct = getAtkBonusPct(state);
+      var clears = meta.clearedStageCount || 0;
+      var hasBlessing = !!(meta.pendingNextRunBlessing || (state && state.chest && state.chest.blessingPendingOpens > 0));
+
+      if (readyStageNameEl) {
+        readyStageNameEl.textContent = '第 ' + curStage + ' 关 · ' + stageInfo.arenaName;
+      }
+      if (readyStageStarsEl) {
+        readyStageStarsEl.textContent = bestStars > 0
+          ? '历史最高：' + '★'.repeat(bestStars) + '☆'.repeat(Math.max(0, 3 - bestStars))
+          : '历史最高：尚未通关';
+      }
+      if (readyPrevBtnEl) {
+        readyPrevBtnEl.disabled = curStage <= 1;
+      }
+      if (readyNextBtnEl) {
+        readyNextBtnEl.disabled = curStage >= maxUnlocked;
+      }
+      if (readyAtkBonusEl) {
+        readyAtkBonusEl.textContent = '永久攻击加成：+' + atkPct + '%（已首通 ' + clears + ' 关）';
+      }
+      if (readyBlessingBadgeEl) {
+        readyBlessingBadgeEl.classList.toggle('is-hidden', !hasBlessing);
+      }
+      if (readyStartBtnEl) {
+        readyStartBtnEl.textContent = '开始第 ' + curStage + ' 关';
+      }
+      readyModalEl.classList.remove('is-hidden');
+    },
+
+    hideReadyModal: function () {
+      if (readyModalEl) {
+        readyModalEl.classList.add('is-hidden');
+      }
+    },
+
+    showUpgradeModal: function (state, choices, source, options) {
+      var opts = options || {};
       activeChoices = choices;
       activeUpgradeSource = source || 'levelup';
+      clearUpgradeInputGuard();
       if (rerollTimerId) {
         window.clearTimeout(rerollTimerId);
         rerollTimerId = 0;
@@ -1028,8 +1191,18 @@
 
       var isChest = activeUpgradeSource === 'chest';
       var isBlessing = activeUpgradeSource === 'blessing';
+      var remainingQueue = opts.remainingQueue || 0;
+      var inputGuardSec = opts.inputGuardSeconds || 0;
+
       if (upgradeModalEl) {
         upgradeModalEl.classList.toggle('is-chest', isChest || isBlessing);
+      }
+      if (upgradeQueueBadgeEl) {
+        var showQueue = remainingQueue > 0;
+        upgradeQueueBadgeEl.classList.toggle('is-hidden', !showQueue);
+        if (showQueue) {
+          upgradeQueueBadgeEl.textContent = '待领奖励 +' + remainingQueue;
+        }
       }
       if (upgradeKickerEl) {
         upgradeKickerEl.textContent = isBlessing
@@ -1080,17 +1253,29 @@
 
       if (upgradeModalEl) {
         upgradeModalEl.classList.remove('is-hidden');
+        if (inputGuardSec > 0) {
+          var guardMs = Math.round(inputGuardSec * 1000);
+          upgradeInputGuardUntil = performance.now() + guardMs;
+          upgradeModalEl.classList.add('is-input-guard');
+          upgradeInputGuardTimerId = window.setTimeout(function () {
+            clearUpgradeInputGuard();
+          }, guardMs);
+        }
       }
     },
 
     hideUpgradeModal: function () {
       activeChoices = null;
       activeUpgradeSource = 'levelup';
+      clearUpgradeInputGuard();
       if (rerollTimerId) {
         window.clearTimeout(rerollTimerId);
         rerollTimerId = 0;
       }
       rerollLoading = false;
+      if (upgradeQueueBadgeEl) {
+        upgradeQueueBadgeEl.classList.add('is-hidden');
+      }
       if (chestRerollBtnEl) {
         chestRerollBtnEl.classList.add('is-hidden');
         chestRerollBtnEl.classList.remove('is-loading');

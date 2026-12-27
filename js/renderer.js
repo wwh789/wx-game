@@ -1450,11 +1450,14 @@
     var count = pool.activeCount;
     var bossToDraw = null;
 
-    // Pass 4a：合并所有可见怪物阴影为单次填充
+    // Pass 4a：合并所有可见普通小怪阴影为单次填充（Boss 在第 6 层单独绘制以压过全部技能特效）
     c.fillStyle = enemyCfg.SHADOW_COLOR;
     c.beginPath();
     for (var s = 0; s < count; s++) {
       var se = items[s];
+      if (se.type === 'boss') {
+        continue;
+      }
       var ssx = se.x - viewLeft;
       var ssy = se.y - viewTop;
       var sr = se.radius;
@@ -1467,12 +1470,11 @@
     }
     c.fill();
 
-    // Pass 4b：先绘普通 3 种 1×4 序列帧小怪，Boss 延迟到本层最后绘制（压过小怪但绝不遮挡第 5 层主角）
+    // Pass 4b：绘制普通 3 种 1×4 序列帧小怪
     var rig = Game.CharacterRig;
     for (var i = 0; i < count; i++) {
       var e = items[i];
       if (e.type === 'boss') {
-        bossToDraw = e;
         continue;
       }
       var sx = e.x - viewLeft;
@@ -1552,23 +1554,37 @@
         drawEnemyStatusVfx(c, drawX, drawY, r, e);
       }
     }
+  }
 
-    if (bossToDraw) {
-      var bsx = bossToDraw.x - viewLeft;
-      var bsy = bossToDraw.y - viewTop;
-      var br = bossToDraw.radius;
-      var bossPad = cullPad + br + 32;
-      if (bsx >= -bossPad && bsx <= w + bossPad && bsy >= -bossPad && bsy <= h + bossPad) {
-        if (rig && rig.drawBoss) {
-          rig.drawBoss(c, bossToDraw, bsx, bsy, state);
-        }
-        if (bossToDraw.slowTimer > 0 || bossToDraw.frostbiteTimer > 0) {
-          drawFrozenCrystalShell(c, bsx, bsy, br * 0.96, bossToDraw.id, bossToDraw.slowIsMax || bossToDraw.frostbiteTimer > 0);
-        }
-        if (bossToDraw.burnTimer > 0 || bossToDraw.shockTimer > 0) {
-          drawEnemyStatusVfx(c, bsx, bsy, br * 0.96, bossToDraw);
-        }
-      }
+  // ---- 第 6 层：关底 Boss「暗影猫王」（严格压过所有地面 DoT、普通怪物与技能特效层，且位于主角之下） ----
+  function renderLayer6Boss(c, state) {
+    if (!state || !state.boss || !state.boss.active || !state.boss.entity || !state.boss.entity.active) {
+      return;
+    }
+    var bossToDraw = state.boss.entity;
+    var cfg = Game.CONFIG;
+    var w = cfg.CANVAS.DESIGN_WIDTH;
+    var h = cfg.CANVAS.DESIGN_HEIGHT;
+    var viewLeft = state.camera.x - w * 0.5;
+    var viewTop = state.camera.y - h * 0.5;
+    var cullPad = cfg.ENEMIES.SEPARATION.VIEW_CULL_PADDING;
+    var bsx = bossToDraw.x - viewLeft;
+    var bsy = bossToDraw.y - viewTop;
+    var br = bossToDraw.radius;
+    var bossPad = cullPad + br + 32;
+    if (bsx < -bossPad || bsx > w + bossPad || bsy < -bossPad || bsy > h + bossPad) {
+      return;
+    }
+
+    var rig = Game.CharacterRig;
+    if (rig && rig.drawBoss) {
+      rig.drawBoss(c, bossToDraw, bsx, bsy, state);
+    }
+    if (bossToDraw.slowTimer > 0 || bossToDraw.frostbiteTimer > 0) {
+      drawFrozenCrystalShell(c, bsx, bsy, br * 0.96, bossToDraw.id, bossToDraw.slowIsMax || bossToDraw.frostbiteTimer > 0);
+    }
+    if (bossToDraw.burnTimer > 0 || bossToDraw.shockTimer > 0) {
+      drawEnemyStatusVfx(c, bsx, bsy, br * 0.96, bossToDraw);
     }
   }
 
@@ -1907,6 +1923,34 @@
     c.beginPath();
     c.ellipse(0, 1.0, shadowRx * shadowScale * 0.78, shadowRy * shadowScale * 0.78, 0, 0, TWO_PI);
     c.fill();
+
+    // v1.9 高对比度亮金/暖白识别光环（暗描边垫底 + 暖白亮金细环，满级冰雷火海下始终一眼锁定主角位置）
+    if (sa.LOCATOR_HALO_ENABLED) {
+      var haloMult = sa.LOCATOR_HALO_RADIUS_MULT || 1.18;
+      var haloRx = Math.max(24, shadowRx * haloMult);
+      var haloRy = Math.max(10.5, shadowRy * haloMult * 1.08);
+      var haloLw = sa.LOCATOR_HALO_LINE_WIDTH || 1.9;
+      var pulseH = 0.94 + Math.sin(p.idleTime * 5.2) * 0.06;
+
+      c.globalAlpha = 0.95;
+      c.strokeStyle = sa.LOCATOR_HALO_OUTER_STROKE || 'rgba(10, 12, 22, 0.80)';
+      c.lineWidth = haloLw + 2.2;
+      c.beginPath();
+      c.ellipse(0, 0.5, haloRx * pulseH, haloRy * pulseH, 0, 0, TWO_PI);
+      c.stroke();
+
+      c.strokeStyle = sa.LOCATOR_HALO_GOLD_COLOR || 'rgba(255, 214, 78, 0.90)';
+      c.lineWidth = haloLw + 0.5;
+      c.beginPath();
+      c.ellipse(0, 0.5, haloRx * pulseH, haloRy * pulseH, 0, 0, TWO_PI);
+      c.stroke();
+
+      c.strokeStyle = sa.LOCATOR_HALO_RING_COLOR || 'rgba(255, 248, 214, 0.96)';
+      c.lineWidth = Math.max(1.1, haloLw * 0.62);
+      c.beginPath();
+      c.ellipse(0, 0.5, haloRx * pulseH * 0.92, haloRy * pulseH * 0.92, 0, 0, TWO_PI);
+      c.stroke();
+    }
     c.restore();
 
     // 5b. 动漫赛璐璐 1×4 序列帧 4 阶橘猫绘制（脚底中心对齐锚点，向左移动水平镜像，受击使用同轮廓红光条带）
@@ -3192,8 +3236,20 @@
       }
       c.restore();
     }
+  }
 
-    // 6e. 对象池偏移伤害飘字（普通 / 暴击 / 大招 / 回血绿字，斜上方轻飘渐隐，绝不遮主角）
+  // ---- 第 9 层：精简伤害飘字（24 上限，优先暴击/Boss/大招/回血）与屏外宝箱箭头 ----
+  function renderLayer9FloatingTextAndArrows(c, state) {
+    if (!Game.Combat) {
+      return;
+    }
+
+    var cfg = Game.CONFIG;
+    var w = cfg.CANVAS.DESIGN_WIDTH;
+    var h = cfg.CANVAS.DESIGN_HEIGHT;
+    var viewLeft = state.camera.x - w * 0.5;
+    var viewTop = state.camera.y - h * 0.5;
+
     var ftPool = Game.Combat.getFloatingTextPool ? Game.Combat.getFloatingTextPool() : null;
     if (ftPool && ftPool.activeCount > 0) {
       var dtCfg = cfg.DAMAGE_TEXT;
@@ -3231,6 +3287,9 @@
         } else if (ft.kind === 'crit') {
           style = dtCfg.CRIT;
           popScale = progress < 0.15 ? 0.82 + (progress / 0.15) * 0.34 : (progress < 0.30 ? 1.16 - ((progress - 0.15) / 0.15) * 0.16 : 1);
+        } else if (ft.kind === 'boss') {
+          style = dtCfg.BOSS_NORMAL || dtCfg.NORMAL;
+          popScale = progress < 0.14 ? 0.90 + (progress / 0.14) * 0.16 : 1;
         } else if (ft.kind === 'heal') {
           style = dtCfg.HEAL;
           popScale = progress < 0.16 ? 0.86 + (progress / 0.16) * 0.22 : 1;
@@ -3264,11 +3323,11 @@
       c.restore();
     }
 
-    // 6f. 屏外奇遇宝箱边缘金色指向箭头（防漏捡宝箱）
+    // 屏外奇遇宝箱边缘金色指向箭头（防漏捡宝箱）
     renderOffscreenChestArrows(c, state);
   }
 
-  // ---- 第 7 层：动态虚拟摇杆（最顶层） ----
+  // ---- 第 10 层：动态虚拟摇杆（半透明外环 + 实心拖动手柄 + 单一方向指示小箭头，彻底消除双三角残影） ----
   function renderLayer7Joystick(c) {
     var joy = Game.Input.getJoystickState();
     if (joy.alpha <= 0.005) {
@@ -3279,6 +3338,7 @@
     c.save();
     c.globalAlpha = joy.alpha;
 
+    // 1. 干净简洁的半透明外环
     c.fillStyle = cfg.BASE_FILL;
     c.strokeStyle = cfg.BASE_STROKE;
     c.lineWidth = cfg.BASE_STROKE_WIDTH;
@@ -3287,24 +3347,7 @@
     c.fill();
     c.stroke();
 
-    var td = cfg.TICK_DISTANCE;
-    var tr = cfg.TICK_RADIUS;
-    c.fillStyle = cfg.TICK_COLOR;
-    c.beginPath();
-    c.arc(joy.originX, joy.originY - td, tr, 0, TWO_PI);
-    c.arc(joy.originX, joy.originY + td, tr, 0, TWO_PI);
-    c.arc(joy.originX - td, joy.originY, tr, 0, TWO_PI);
-    c.arc(joy.originX + td, joy.originY, tr, 0, TWO_PI);
-    c.fill();
-
-    c.strokeStyle = cfg.LINK_COLOR;
-    c.lineWidth = cfg.LINK_WIDTH;
-    c.lineCap = 'round';
-    c.beginPath();
-    c.moveTo(joy.originX, joy.originY);
-    c.lineTo(joy.knobX, joy.knobY);
-    c.stroke();
-
+    // 2. 实心拖动手柄（无多余中心连线/残影）
     c.fillStyle = cfg.KNOB_FILL;
     c.strokeStyle = cfg.KNOB_STROKE;
     c.lineWidth = cfg.KNOB_STROKE_WIDTH;
@@ -3318,11 +3361,39 @@
     c.arc(
       joy.knobX - cfg.KNOB_RADIUS * 0.24,
       joy.knobY - cfg.KNOB_RADIUS * 0.24,
-      cfg.KNOB_RADIUS * 0.34,
+      cfg.KNOB_RADIUS * 0.32,
       0,
       TWO_PI
     );
     c.fill();
+
+    // 3. 指向当前移动方向的单一清晰小箭头（位于外环与手柄外缘，绝无叠加双三角残影或被手柄遮挡）
+    var dx = joy.knobX - joy.originX;
+    var dy = joy.knobY - joy.originY;
+    var dragDist = Math.hypot(dx, dy);
+    if (dragDist > cfg.DEADZONE) {
+      var dirAngle = Math.atan2(dy, dx);
+      var arrowTipR = cfg.BASE_RADIUS + (cfg.ARROW_OFFSET || 22);
+      var arrowLen = cfg.ARROW_LENGTH || 11;
+      var arrowHalfW = cfg.ARROW_HALF_WIDTH || 7;
+
+      c.save();
+      c.translate(joy.originX, joy.originY);
+      c.rotate(dirAngle);
+      c.fillStyle = cfg.ARROW_COLOR || 'rgba(255, 240, 186, 0.94)';
+      c.strokeStyle = cfg.ARROW_STROKE || 'rgba(22, 16, 10, 0.72)';
+      c.lineWidth = 1.6;
+      c.lineJoin = 'round';
+      c.beginPath();
+      c.moveTo(arrowTipR, 0);
+      c.lineTo(arrowTipR - arrowLen, -arrowHalfW);
+      c.lineTo(arrowTipR - arrowLen * 0.72, 0);
+      c.lineTo(arrowTipR - arrowLen, arrowHalfW);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.restore();
+    }
 
     c.restore();
   }
@@ -3578,23 +3649,26 @@
       renderLayer1Background(ctx, state);
       // (2) 地面掉落物（经验豆 + 回血药 + 奇遇宝箱）
       renderLayer2GroundAndDrops(ctx, state);
-      // (3) 持久地面阵地（冰霜法阵+冰锥簇 / 熔岩焦坑+火海 / 雷击焦坑+感电电网，Lv.4~5 透明度 0.35~0.42）与底层范围特效
+      // (3) 地面 DoT 区（冰霜法阵+冰锥簇 / 熔岩焦坑+火海 / 雷击焦坑+感电电网）与底层范围特效
       renderLayer3BottomEffects(ctx, state);
-      // (4) 怪物层（含冻伤冰晶、灼伤火光、感电跳动电弧、Boss 二阶段减伤护盾）
+      // (4) 普通怪物层（3 类 1×4 序列帧小怪及异常状态）
       renderLayer4Enemies(ctx, state);
-      // (4.5) 后半环径向飞剑 + 龟派气功扫射激光（压过怪物但绝不遮挡第 5 层主角本体）
+      // (5) 技能特效层（完整径向飞剑阵 + 扫射激光 + 天雷 + 天降陨石 + 连锁闪电 + 火球 + 粒子，全部置于 Boss 与主角之下）
       renderOrbitSwordsHalf(ctx, state, true);
       renderUltimateLaserBeam(ctx, state);
-      // (5) 主角脚底法阵 + 橘猫本体 + 动态融合与残影
-      renderLayer5Player(ctx, state);
-      // (6) 前半环径向飞剑 / 天雷 / 天降陨石 / 闪电 / 火球 / 粒子 / 偏移飘字 / 屏外宝箱箭头
       renderLayer6TopEffects(ctx, state);
-      // (6.5) 最高战斗预警层：冲锋怪红框预警带 / Boss 冲锋红框预警带 / Boss 脚底危险红圈（严格压过全部武器特效）
+      // (6) 关底 Boss「暗影猫王」（压过全部技能特效层，避免被满级冰雷火海遮蔽）
+      renderLayer6Boss(ctx, state);
+      // (7) 主角橘猫层（脚底法阵 + 高对比亮金/暖白识别光环 + 橘猫本体 + 残影 + 血条，永不被特效或怪物遮挡）
+      renderLayer5Player(ctx, state);
+      // (8) 最高战斗危险预警层（敌方冲锋红框危险带 + Boss 冲锋预警带 + Boss 脚底脉冲危险红圈）
       renderLayer6bEnemyDangerTelegraphs(ctx, state);
+      // (9) 精简伤害飘字（24 上限，优先暴击/Boss/大招）与屏外宝箱箭头
+      renderLayer9FloatingTextAndArrows(ctx, state);
 
       ctx.restore();
 
-      // (7) 虚拟摇杆
+      // (10) 干净简洁的虚拟摇杆（半透明外环 + 实心手柄 + 单一方向指示小箭头）
       renderLayer7Joystick(ctx, state);
     }
   };

@@ -10,16 +10,19 @@
   var rafId = 0;
   var lastTimestamp = 0;
   var running = false;
-  var fpsWindowSize = (Game.CONFIG.PERF_GUARD && Game.CONFIG.PERF_GUARD.SLIDING_WINDOW_SIZE) || 24;
-  var fpsWindowBuf = new Float32Array(fpsWindowSize);
-  var fpsWindowIdx = 0;
-  var fpsWindowCount = 0;
-  var fpsWindowSum = 0;
+  var canvasNeedsRedraw = true;
+  var renderFrameAccum = 0;
+  var fpsRingCap = 64;
+  var fpsRingBuf = new Float32Array(fpsRingCap);
+  var fpsRingHead = 0;
+  var fpsRingCount = 0;
+  var fpsRingSum = 0;
 
   function resetFpsWindow() {
-    fpsWindowIdx = 0;
-    fpsWindowCount = 0;
-    fpsWindowSum = 0;
+    fpsRingHead = 0;
+    fpsRingCount = 0;
+    fpsRingSum = 0;
+    renderFrameAccum = 0;
   }
 
   function sanitizeStageStars(rawStars) {
@@ -174,8 +177,9 @@
 
     return {
       elapsedTime: 0,
+      stageBufferTimer: 0,
       paused: false,
-      pauseReason: '', // '' | 'manual' | 'levelup' | 'revive' | 'result'
+      pauseReason: '', // '' | 'ready' | 'manual' | 'levelup' | 'revive' | 'result'
       meta: {
         currentStage: curStage,
         maxUnlockedStage: maxUnlocked,
@@ -366,6 +370,7 @@
     var fresh = createInitialState(keepMeta, nextStage, keepOnb);
 
     target.elapsedTime = fresh.elapsedTime;
+    target.stageBufferTimer = fresh.stageBufferTimer;
     target.paused = fresh.paused;
     target.pauseReason = fresh.pauseReason;
     target.meta = fresh.meta;
@@ -405,11 +410,13 @@
   function setPauseState(isPaused, reason) {
     state.paused = isPaused;
     state.pauseReason = isPaused ? reason : '';
+    canvasNeedsRedraw = true;
     if (Game.Input) {
       Game.Input.setPaused(isPaused);
     }
     if (!isPaused) {
       lastTimestamp = 0;
+      renderFrameAccum = 0;
     }
   }
 
@@ -477,10 +484,20 @@
     }
   }
 
-  function openNextUpgradeIfPending() {
+  function getTotalPendingRewards() {
+    var bless = (state.chest && state.chest.blessingPendingOpens) || 0;
+    var chest = (state.chest && state.chest.pendingOpens) || 0;
+    var lvup = (state.progression && state.progression.pendingLevelUps) || 0;
+    return bless + chest + lvup;
+  }
+
+  function openNextUpgradeIfPending(isChained) {
     if (state.result.finished) {
       return false;
     }
+
+    var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
+    var guardSec = isChained ? (uiQueueCfg.CHAIN_INPUT_GUARD_SECONDS || 0.35) : 0;
 
     // 0. 开局赐福免费三选一（来自上局结算页领取的下局赐福激励）
     if (state.chest && state.chest.blessingPendingOpens > 0) {
@@ -489,7 +506,10 @@
       var blessingChoices = Game.Combat.rollUpgradeChoices(state);
       if (Game.UI) {
         Game.UI.forceRefresh(state);
-        Game.UI.showUpgradeModal(state, blessingChoices, 'blessing');
+        Game.UI.showUpgradeModal(state, blessingChoices, 'blessing', {
+          remainingQueue: getTotalPendingRewards(),
+          inputGuardSeconds: guardSec
+        });
       }
       return true;
     }
@@ -501,7 +521,10 @@
       var chestChoices = Game.Combat.rollUpgradeChoices(state);
       if (Game.UI) {
         Game.UI.forceRefresh(state);
-        Game.UI.showUpgradeModal(state, chestChoices, 'chest');
+        Game.UI.showUpgradeModal(state, chestChoices, 'chest', {
+          remainingQueue: getTotalPendingRewards(),
+          inputGuardSeconds: guardSec
+        });
       }
       return true;
     }
@@ -516,7 +539,10 @@
       var choices = Game.Combat.rollUpgradeChoices(state);
       if (Game.UI) {
         Game.UI.forceRefresh(state);
-        Game.UI.showUpgradeModal(state, choices, 'levelup');
+        Game.UI.showUpgradeModal(state, choices, 'levelup', {
+          remainingQueue: getTotalPendingRewards(),
+          inputGuardSeconds: guardSec
+        });
       }
       return true;
     }
@@ -546,7 +572,10 @@
       preferHighTier: true
     });
     if (Game.UI) {
-      Game.UI.showUpgradeModal(state, nextChoices, 'chest');
+      Game.UI.showUpgradeModal(state, nextChoices, 'chest', {
+        remainingQueue: getTotalPendingRewards(),
+        inputGuardSeconds: 0
+      });
     }
     return nextChoices;
   }
@@ -581,7 +610,16 @@
       Game.UI.hideUpgradeModal();
       Game.UI.forceRefresh(state);
     }
-    if (!openNextUpgradeIfPending()) {
+    // 连环弹窗：下一张选卡自动启用 0.35s 防误触；全部选完回归战斗时给予 0.5s 短暂无敌保护并清空残留触摸
+    if (!openNextUpgradeIfPending(true)) {
+      var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
+      var resumeInvuln = uiQueueCfg.RESUME_INVULN_SECONDS || 0.50;
+      if (state.player) {
+        state.player.invulnTimer = Math.max(state.player.invulnTimer, resumeInvuln);
+      }
+      if (Game.Input) {
+        Game.Input.reset();
+      }
       setPauseState(false, '');
     }
   }
@@ -597,7 +635,7 @@
       Game.UI.hideReviveModal();
       Game.UI.forceRefresh(state);
     }
-    if (!openNextUpgradeIfPending()) {
+    if (!openNextUpgradeIfPending(false)) {
       setPauseState(false, '');
     }
   }
@@ -612,8 +650,65 @@
     enterResult(false, 'defeat');
   }
 
-  function startStage(stageNum) {
+  function handleReadySwitchStage(delta) {
+    if (state.pauseReason !== 'ready' || !state.meta) {
+      return;
+    }
+    var totalStages = Game.CONFIG.STAGES.length;
+    var maxUnlocked = Math.min(totalStages, Math.max(1, state.meta.maxUnlockedStage || 1));
+    var nextStage = state.meta.currentStage + (delta || 0);
+    if (nextStage < 1) nextStage = 1;
+    if (nextStage > maxUnlocked) nextStage = maxUnlocked;
+    if (nextStage === state.meta.currentStage) {
+      return;
+    }
+    state.meta.currentStage = nextStage;
+    if (Game.Combat) {
+      Game.Combat.reset(state);
+      state.progression.expToNext = Game.Combat.getExpForLevel(state.progression.level);
+      Game.Combat.recalcPlayerStats(state, 0);
+    }
+    canvasNeedsRedraw = true;
+    if (Game.Renderer) {
+      Game.Renderer.render(state);
+      canvasNeedsRedraw = false;
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+      Game.UI.showReadyModal(state);
+    }
+  }
+
+  function handleReadyStart() {
+    if (state.pauseReason !== 'ready') {
+      return;
+    }
+    if (Game.Audio && Game.Audio.unlock) {
+      Game.Audio.unlock();
+    }
+    if (Game.UI) {
+      Game.UI.hideReadyModal();
+    }
+    consumePendingBlessingIfAny();
+    resetFpsWindow();
+    if (Game.Input) {
+      Game.Input.reset();
+    }
+    if (!openNextUpgradeIfPending(false)) {
+      setPauseState(false, '');
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+    }
+  }
+
+  function startStage(stageNum, options) {
+    var opts = options || {};
+    var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
     resetStateInPlace(state, stageNum);
+    if (opts.withBuffer) {
+      state.stageBufferTimer = uiQueueCfg.STAGE_ENTRY_BUFFER_SECONDS || 1.0;
+    }
     resetFpsWindow();
     if (Game.Renderer && Game.Renderer.setDprCap) {
       Game.Renderer.setDprCap(Game.CONFIG.CANVAS.MAX_DPR);
@@ -633,23 +728,25 @@
     }
     if (Game.Renderer) {
       Game.Renderer.render(state);
+      canvasNeedsRedraw = false;
     }
   }
 
   function handleRestart() {
-    startStage(state.meta ? state.meta.currentStage : 1);
+    startStage(state.meta ? state.meta.currentStage : 1, { withBuffer: true });
   }
 
   function handleNextStage() {
     var totalStages = Game.CONFIG.STAGES.length;
     var curStage = state.meta ? state.meta.currentStage : 1;
     var targetStage = curStage < totalStages ? curStage + 1 : 1;
-    startStage(targetStage);
+    startStage(targetStage, { withBuffer: true });
   }
 
   function handleTogglePause() {
-    // 升级选卡、复活确认、局终结算期间不允许用手动暂停覆盖
+    // 准备确认层、升级选卡、复活确认、局终结算期间不允许用手动暂停覆盖
     if (
+      state.pauseReason === 'ready' ||
       state.pauseReason === 'levelup' ||
       state.pauseReason === 'revive' ||
       state.pauseReason === 'result'
@@ -731,73 +828,86 @@
     }
   }
 
-  function updateFps(rawDt) {
-    if (rawDt <= 0) {
+  function updateFps(stepDt) {
+    if (stepDt <= 0) {
       return;
     }
     var cfg = Game.CONFIG;
     var loopCfg = cfg.LOOP;
     var guardCfg = cfg.PERF_GUARD;
     var dbg = state.debug;
+    var windowSec = loopCfg.FPS_WINDOW_SECONDS || 0.5;
+    var minWindowSec = loopCfg.FPS_MIN_WINDOW_SECONDS || 0.25;
+    var displayCap = loopCfg.FPS_DISPLAY_CAP || loopCfg.TARGET_FPS || 60;
 
-    // 滑动平均帧率窗口（零 GC 环形缓冲），忽略首帧 0ms 抖动
-    if (fpsWindowCount < fpsWindowSize) {
-      fpsWindowBuf[fpsWindowIdx] = rawDt;
-      fpsWindowSum += rawDt;
-      fpsWindowCount += 1;
-    } else {
-      fpsWindowSum -= fpsWindowBuf[fpsWindowIdx];
-      fpsWindowBuf[fpsWindowIdx] = rawDt;
-      fpsWindowSum += rawDt;
+    // 0.5 秒时间窗滑动平均帧率（零 GC 环形缓冲），与实际画面渲染帧步进 1:1 严格一致
+    if (fpsRingCount >= fpsRingCap) {
+      fpsRingSum -= fpsRingBuf[fpsRingHead];
+      fpsRingHead = (fpsRingHead + 1) % fpsRingCap;
+      fpsRingCount -= 1;
     }
-    fpsWindowIdx = (fpsWindowIdx + 1) % fpsWindowSize;
+    var tailIdx = (fpsRingHead + fpsRingCount) % fpsRingCap;
+    fpsRingBuf[tailIdx] = stepDt;
+    fpsRingSum += stepDt;
+    fpsRingCount += 1;
 
-    var slidingFps = fpsWindowSum > 0.0001 ? fpsWindowCount / fpsWindowSum : loopCfg.INITIAL_FPS;
+    while (fpsRingCount > 2 && fpsRingSum - fpsRingBuf[fpsRingHead] >= windowSec) {
+      fpsRingSum -= fpsRingBuf[fpsRingHead];
+      fpsRingHead = (fpsRingHead + 1) % fpsRingCap;
+      fpsRingCount -= 1;
+    }
+
+    var rawSlidingFps = fpsRingSum > 0.0001 ? fpsRingCount / fpsRingSum : loopCfg.INITIAL_FPS;
+    var clampedDisplayFps = rawSlidingFps > displayCap ? displayCap : rawSlidingFps;
 
     dbg.frameCount += 1;
-    dbg.sampleTimer += rawDt;
+    dbg.sampleTimer += stepDt;
 
-    if (dbg.sampleTimer >= loopCfg.FPS_SAMPLE_INTERVAL) {
-      dbg.fps = Math.round(slidingFps);
+    if (dbg.sampleTimer >= loopCfg.FPS_SAMPLE_INTERVAL && fpsRingSum >= minWindowSec && fpsRingCount >= 4) {
+      dbg.fps = Math.round(clampedDisplayFps);
       dbg.fpsText = 'FPS: ' + dbg.fps + (state.perf && state.perf.lowPerfMode ? ' [LP]' : '');
       dbg.frameCount = 0;
       dbg.sampleTimer = 0;
     }
 
     // 动态降质保护：滑动平均 FPS 连续 1.0s < 28 自动降 DPR 至 1.0、跳过多余 lighter 外晕发光、关残影与装饰微粒减量
-    if (guardCfg && state.perf && !state.paused && fpsWindowCount >= 6) {
-      if (slidingFps < guardCfg.LOW_FPS_THRESHOLD) {
-        state.perf.lowFpsAccum += rawDt;
+    if (guardCfg && state.perf && !state.paused && fpsRingSum >= minWindowSec && fpsRingCount >= 6) {
+      if (rawSlidingFps < guardCfg.LOW_FPS_THRESHOLD) {
+        state.perf.lowFpsAccum += stepDt;
         state.perf.recoverFpsAccum = 0;
         if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= guardCfg.LOW_FPS_TRIGGER_DURATION) {
           state.perf.lowPerfMode = true;
           dbg.lowPerfMode = true;
+          dbg.fps = Math.round(clampedDisplayFps);
+          dbg.fpsText = 'FPS: ' + dbg.fps + ' [LP]';
           if (Game.Renderer && Game.Renderer.setDprCap) {
             Game.Renderer.setDprCap(cfg.CANVAS.LOW_PERF_DPR || 1.0);
           }
           if (typeof console !== 'undefined' && console.info) {
-            console.info('[PerfGuard] lowPerfMode ON (slidingFps=' + Math.round(slidingFps) + ', threshold=' + guardCfg.LOW_FPS_THRESHOLD + ')');
+            console.info('[PerfGuard] lowPerfMode ON (slidingFps=' + Math.round(rawSlidingFps) + ', threshold=' + guardCfg.LOW_FPS_THRESHOLD + ')');
           }
         }
-      } else if (slidingFps >= guardCfg.RECOVER_FPS_THRESHOLD) {
+      } else if (rawSlidingFps >= guardCfg.RECOVER_FPS_THRESHOLD) {
         state.perf.lowFpsAccum = 0;
         if (state.perf.lowPerfMode) {
-          state.perf.recoverFpsAccum += rawDt;
+          state.perf.recoverFpsAccum += stepDt;
           var recoverDur = guardCfg.RECOVER_DURATION || 4.0;
           if (state.perf.recoverFpsAccum >= recoverDur) {
             state.perf.lowPerfMode = false;
             dbg.lowPerfMode = false;
             state.perf.recoverFpsAccum = 0;
+            dbg.fps = Math.round(clampedDisplayFps);
+            dbg.fpsText = 'FPS: ' + dbg.fps;
             if (Game.Renderer && Game.Renderer.setDprCap) {
               Game.Renderer.setDprCap(cfg.CANVAS.MAX_DPR);
             }
             if (typeof console !== 'undefined' && console.info) {
-              console.info('[PerfGuard] lowPerfMode OFF (slidingFps=' + Math.round(slidingFps) + ')');
+              console.info('[PerfGuard] lowPerfMode OFF (slidingFps=' + Math.round(rawSlidingFps) + ')');
             }
           }
         }
       } else {
-        state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - rawDt * 0.5);
+        state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - stepDt * 0.5);
       }
       dbg.lowPerfMode = !!state.perf.lowPerfMode;
     }
@@ -973,14 +1083,22 @@
       return;
     }
 
-    // 开局顶部悬浮小横条提示（<=48px 不挡走位，拖动摇杆或满 4s 自动淡出；0~5s 温和刷怪同时进行）
-    if (state.onboarding && state.onboarding.moveTipActive) {
-      state.onboarding.moveTipTimer -= dt;
-      if (state.onboarding.moveTipTimer <= 0) {
-        dismissMoveOnboarding();
+    // 重开/进下一关 1 秒非阻塞缓冲：主角可自由热身走位，倒计时与刷怪 1 秒后启动
+    if (state.stageBufferTimer > 0) {
+      state.stageBufferTimer -= dt;
+      if (state.stageBufferTimer < 0) {
+        state.stageBufferTimer = 0;
       }
+    } else {
+      // 开局顶部悬浮小横条提示（<=48px 不挡走位，拖动摇杆或满 4s 自动淡出；0~5s 温和刷怪同时进行）
+      if (state.onboarding && state.onboarding.moveTipActive) {
+        state.onboarding.moveTipTimer -= dt;
+        if (state.onboarding.moveTipTimer <= 0) {
+          dismissMoveOnboarding();
+        }
+      }
+      state.elapsedTime += dt;
     }
-    state.elapsedTime += dt;
 
     Game.Input.update(dt);
     updatePlayer(dt);
@@ -1040,7 +1158,7 @@
       (state.chest && (state.chest.blessingPendingOpens > 0 || state.chest.pendingOpens > 0)) ||
       state.progression.pendingLevelUps > 0
     ) {
-      openNextUpgradeIfPending();
+      openNextUpgradeIfPending(false);
       return;
     }
 
@@ -1060,27 +1178,72 @@
 
     var rawDt = (timestamp - lastTimestamp) / 1000;
     lastTimestamp = timestamp;
-
     if (rawDt < 0) {
       rawDt = 0;
     }
-    var maxDt = Game.CONFIG.LOOP.MAX_DT;
-    var dt = rawDt > maxDt ? maxDt : rawDt;
+    if (rawDt > 1) {
+      rawDt = 1;
+    }
 
-    updateFps(rawDt > 0 ? Math.min(rawDt, 1) : 0);
+    // 暂停/准备/选卡/宝箱/复活/结算期间：底层 Canvas 停在静止帧，杜绝每帧重复全量重绘（保弹窗 60 FPS 与省电）
+    if (state.paused) {
+      if (canvasNeedsRedraw) {
+        Game.Renderer.render(state);
+        canvasNeedsRedraw = false;
+      }
+      renderFrameAccum = 0;
+      rafId = window.requestAnimationFrame(frameLoop);
+      return;
+    }
+
+    // 60 FPS 稳步渲染步进：60Hz 全帧同步，90/120Hz 高刷屏精准步进至 60 FPS，渲染与 FPS 统计口径 1:1 一致
+    var loopCfg = Game.CONFIG.LOOP;
+    var targetFps = loopCfg.TARGET_FPS || 60;
+    var frameBudget = 1 / targetFps;
+    var tol = loopCfg.FRAME_PACING_TOLERANCE !== undefined ? loopCfg.FRAME_PACING_TOLERANCE : 0.0015;
+
+    renderFrameAccum += rawDt;
+    if (renderFrameAccum < frameBudget - tol) {
+      rafId = window.requestAnimationFrame(frameLoop);
+      return;
+    }
+
+    var stepRawDt;
+    if (renderFrameAccum >= frameBudget * 1.95) {
+      stepRawDt = renderFrameAccum;
+      renderFrameAccum = 0;
+    } else if (renderFrameAccum > frameBudget) {
+      stepRawDt = frameBudget;
+      renderFrameAccum -= frameBudget;
+    } else {
+      stepRawDt = renderFrameAccum;
+      renderFrameAccum = 0;
+    }
+
+    var maxDt = loopCfg.MAX_DT;
+    var dt = stepRawDt > maxDt ? maxDt : stepRawDt;
+
+    updateFps(stepRawDt);
     update(dt);
     Game.Renderer.render(state);
+    canvasNeedsRedraw = false;
 
     rafId = window.requestAnimationFrame(frameLoop);
   }
 
   function onResize() {
     Game.Renderer.resize();
+    canvasNeedsRedraw = true;
+    if (state.paused && Game.Renderer) {
+      Game.Renderer.render(state);
+      canvasNeedsRedraw = false;
+    }
   }
 
   function onVisibilityChange() {
     if (!document.hidden) {
       lastTimestamp = 0;
+      renderFrameAccum = 0;
     }
   }
 
@@ -1109,7 +1272,6 @@
       state.progression.expToNext = Game.Combat.getExpForLevel(state.progression.level);
       Game.Combat.recalcPlayerStats(state, 0);
     }
-    consumePendingBlessingIfAny();
     if (Game.UI) {
       Game.UI.init(state, {
         onUltimate: handleUltimate,
@@ -1118,6 +1280,8 @@
         onSelectUpgrade: handleSelectUpgrade,
         onChestReroll: handleChestReroll,
         onClaimBlessing: handleClaimNextRunBlessing,
+        onReadyStart: handleReadyStart,
+        onReadySwitchStage: handleReadySwitchStage,
         onConfirmRevive: handleConfirmRevive,
         onDeclineRevive: handleDeclineRevive,
         onNextStage: handleNextStage,
@@ -1133,7 +1297,15 @@
       ro.observe(document.documentElement);
     }
 
+    // 页面加载完成后先停在轻量「关卡准备确认层」，不提前刷怪也不开始倒计时，玩家点击「开始第 X 关」再正式开战
+    setPauseState(true, 'ready');
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+      Game.UI.showReadyModal(state);
+    }
+
     Game.Renderer.render(state);
+    canvasNeedsRedraw = false;
     running = true;
     lastTimestamp = 0;
     rafId = window.requestAnimationFrame(frameLoop);
@@ -1158,7 +1330,9 @@
     stop: stop,
     restart: handleRestart,
     nextStage: handleNextStage,
-    startStage: startStage
+    startStage: startStage,
+    confirmReady: handleReadyStart,
+    switchReadyStage: handleReadySwitchStage
   };
 
   if (document.readyState === 'loading') {

@@ -22,11 +22,23 @@
       LOW_PERF_DPR: 1.0
     },
 
-    // 主循环与帧率采样配置
+    // 主循环与帧率采样配置（v1.9：60 FPS 稳步渲染步进 + 0.5s 滑动平均帧率统计，杜绝高刷屏早期 90~108 虚高）
     LOOP: {
       MAX_DT: 0.05, // 最大帧间隔 50ms，防止切后台瞬移
-      FPS_SAMPLE_INTERVAL: 0.25, // FPS 文本刷新周期（秒）
+      TARGET_FPS: 60, // 统一逻辑与渲染帧步进上限（60Hz 全帧同步，90/120Hz 稳控 60 FPS）
+      FRAME_PACING_TOLERANCE: 0.0015, // 1.5ms 容差，保证 60Hz 屏幕不因微小抖动漏帧
+      FPS_WINDOW_SECONDS: 0.5, // 0.5 秒真实滑动平均帧率窗口
+      FPS_MIN_WINDOW_SECONDS: 0.25, // 冷启动最小累计时长，消除开局前几帧虚高尖峰
+      FPS_SAMPLE_INTERVAL: 0.5, // FPS 文本刷新周期（秒）
+      FPS_DISPLAY_CAP: 60,
       INITIAL_FPS: 60
+    },
+
+    // 关卡开局缓冲与连环三选一弹窗队列参数（v1.9）
+    UI_QUEUE: {
+      STAGE_ENTRY_BUFFER_SECONDS: 1.0, // 重开或进入下一关时的 1 秒非阻塞开局缓冲
+      CHAIN_INPUT_GUARD_SECONDS: 0.35, // 连续弹窗切入下一张选卡时前 0.35s 禁误触
+      RESUME_INVULN_SECONDS: 0.50 // 关闭升级/宝箱弹窗回归战斗时的 0.5s 短暂无敌保护
     },
 
     // 镜头跟随与震屏配置
@@ -82,8 +94,8 @@
       EXP_GEM_INITIAL_CAPACITY: 130,
       POTION_INITIAL_CAPACITY: 20,
       CHEST_INITIAL_CAPACITY: 4,
-      FLOATING_TEXT_INITIAL_CAPACITY: 35,
-      FLOATING_TEXT_HARD_CAP: 35
+      FLOATING_TEXT_INITIAL_CAPACITY: 24,
+      FLOATING_TEXT_HARD_CAP: 24
     },
 
     // 动态帧率保护配置：滑动平均 FPS 连续 1.0s < 28 自动降 DPR 至 1.0、跳过多余 lighter 外晕发光、关残影与装饰微粒减量
@@ -336,6 +348,13 @@
         WARM_AURA_MID: 'rgba(255, 148, 52, 0.09)',
         WARM_AURA_OUTER: 'rgba(255, 130, 40, 0)',
         AURA_TILT_Y: 0.48, // 脚底法阵透视压扁比例
+        // v1.9 主角高对比亮金/暖白脚底与轮廓识别光环（满级冰雷火海下始终一眼看清主角）
+        LOCATOR_HALO_ENABLED: true,
+        LOCATOR_HALO_OUTER_STROKE: 'rgba(10, 12, 22, 0.80)',
+        LOCATOR_HALO_RING_COLOR: 'rgba(255, 248, 214, 0.96)',
+        LOCATOR_HALO_GOLD_COLOR: 'rgba(255, 214, 78, 0.90)',
+        LOCATOR_HALO_LINE_WIDTH: 1.9,
+        LOCATOR_HALO_RADIUS_MULT: 1.18,
         TIERS: [
           // 1阶：白金单圈
           {
@@ -841,6 +860,7 @@
         maxSigilMidColor: 'rgba(116, 242, 255, 0.88)',
         maxSigilCoreColor: '#FFFFFF',
         maxSparkColor: '#A8EEFF',
+        maxNormalMobDamageMult: 0.90, // v1.9 满级天雷对普通小怪溢出伤害收紧 10%（Boss 伤害不变）
         levels: [
           { cooldown: 2.1, damage: 24, chainCount: 3, searchRange: 250, jumpRange: 135, strikeCount: 0, zoneRadius: 0, zoneDuration: 0, shockDuration: 0, shockDamage: 0, upgradeDesc: '落雷连锁 3 名敌人' },
           { cooldown: 1.85, damage: 32, chainCount: 4, searchRange: 270, jumpRange: 145, strikeCount: 0, zoneRadius: 0, zoneDuration: 0, shockDuration: 0, shockDamage: 0, upgradeDesc: '弹射增至 4 目标，伤害与频率提升' },
@@ -902,6 +922,7 @@
         maxFrozenBevelColor: 'rgba(255, 255, 255, 0.52)',
         knockbackSpeed: 95,
         sparkColor: '#A6E6FF',
+        maxNormalMobDamageMult: 0.90, // v1.9 满级极寒法阵对普通小怪溢出伤害收紧 10%（Boss 伤害不变）
         levels: [
           { cooldown: 3.8, damage: 14, radius: 120, slowFactor: 0.55, slowDuration: 2.2, iceSpikeCount: 0, spikeScale: 0, zoneDuration: 0, frostbiteDuration: 0, frostbiteDamage: 0, upgradeDesc: '爆发极寒雪花冰环并减速敌人 45%' },
           { cooldown: 3.4, damage: 20, radius: 138, slowFactor: 0.50, slowDuration: 2.6, iceSpikeCount: 0, spikeScale: 0, zoneDuration: 0, frostbiteDuration: 0, frostbiteDamage: 0, upgradeDesc: '冰环扩大并绽放外缘碎冰颗粒，减速 50%' },
@@ -1063,14 +1084,14 @@
       DEATH_SPARK_COLOR: '#FF84B2',
       DEATH_GOLD_SPARK_COLOR: '#FFE678',
 
-      // Boss 周期性蓄力充能红框危险带高速冲锋
+      // Boss 周期性蓄力充能红框危险带高速冲锋（v1.9：二阶段冲锋频率降 15%，蓄力预警增加 0.15s 提升手动走位容错）
       CHARGE: {
         INITIAL_COOLDOWN: 2.0,
         COOLDOWN_P1: 4.0,
-        COOLDOWN_P2: 2.85,
+        COOLDOWN_P2: 3.35, // 原 2.85s -> 3.35s（二阶段连续冲锋频率下调约 15%）
         MIN_TRIGGER_RANGE: 55,
         TRIGGER_RANGE: 440,
-        WINDUP_DURATION: 0.95,
+        WINDUP_DURATION: 1.10, // 原 0.95s -> 1.10s（红线冲锋蓄力预警时长 +0.15s）
         DASH_SPEED: 545,
         DASH_DURATION: 0.62,
         WINDUP_SHAKE_AMP: 3.6,
@@ -1088,14 +1109,15 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
       },
 
-      // 血量降至 50% 以下触发二阶段：激活 20% 全体减伤暗影护盾并召唤伴生小怪（受 25 只上限约束）
+      // 血量降至 50% 以下触发二阶段：激活 20% 全体减伤暗影护盾并召唤伴生影卫（v1.9：召唤数量与上限下调 ~15%~20%）
       PHASE2: {
         HP_RATIO_THRESHOLD: 0.5,
         DAMAGE_REDUCTION: 0.20, // 二阶段全体减伤 20% 护盾
         SHIELD_COLOR: 'rgba(182, 54, 148, 0.34)',
         SHIELD_RIM_COLOR: 'rgba(255, 92, 168, 0.80)',
         SHIELD_CORE_COLOR: 'rgba(255, 184, 224, 0.56)',
-        SUMMON_COUNT: 10,
+        SUMMON_COUNT: 8, // 原 10 -> 8（二阶段单次召唤影卫下调）
+        MAX_NORMAL_MOBS: 21, // 原 25 -> 21（二阶段场上影卫上限下调 16%）
         SUMMON_RADIUS_MIN: 76,
         SUMMON_RADIUS_MAX: 132,
         CHARGER_RATIO: 0.25,
@@ -1217,9 +1239,11 @@
       OFFSET_Y: -16,
       SAFE_PLAYER_OFFSET_X: 28,
       SAFE_PLAYER_OFFSET_Y: -36,
-      MAX_ULT_TEXTS_PER_CAST: 24,
+      MAX_ULT_TEXTS_PER_CAST: 18,
+      NORMAL_TEXT_SOFT_CAP: 14, // 普通小额飘字软上限，池内预留至少 10 槽给暴击/Boss/大招/回血
       FONT_FAMILY: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       NORMAL: { size: 15, color: '#FFF7E6', stroke: '#191426', strokeWidth: 3.2 },
+      BOSS_NORMAL: { size: 17, color: '#FFE8B6', stroke: '#3B1018', strokeWidth: 3.6 },
       CRIT: { size: 22, color: '#FFD84D', stroke: '#4A1908', strokeWidth: 4.2 },
       ULTIMATE: { size: 24, color: '#FF9F45', stroke: '#3D0F10', strokeWidth: 4.6 },
       HEAL: { size: 19, color: '#6EFFA8', stroke: '#0C3B22', strokeWidth: 3.8 }
@@ -1313,7 +1337,7 @@
       PLAYER_HURT_SPARK_COLOR: '#FF6B7B'
     },
 
-    // v1.7 动态等级难度系数（延迟至 Lv.6 起平滑生效：每级怪物血量 +8%、伤害 +3%，避免前期越升级怪越硬）
+    // v1.9 动态等级难度系数 + 跨关前 45s 平滑过渡（第 2 关及以后开局从上一关温和水平起步，0~45s 线性升至本关完整倍率）
     DYNAMIC_DIFFICULTY: {
       HP_START_LEVEL: 5, // Lv.6 起生效：1 + Math.max(0, playerLevel - 5) * 0.08
       HP_PER_LEVEL: 0.08,
@@ -1323,6 +1347,12 @@
       SPEED_START_LEVEL: 7, // Lv.8 起生效：1 + Math.min(0.18, Math.max(0, playerLevel - 7) * 0.015)
       SPEED_PER_LEVEL: 0.015,
       SPEED_MAX_BONUS: 0.18,
+      // 跨关开局平滑曲线（第 2~10 关前 30s 温和构筑，0~45s 线性过渡到本关完整难度）
+      CROSS_STAGE_RAMP_ENABLED: true,
+      CROSS_STAGE_RAMP_DURATION: 45, // 0~45 秒线性平滑过渡到本关完整倍率
+      CROSS_STAGE_OPENING_DENSITY_FACTOR: 0.90, // 开局刷怪密度起跳：max(1.0, prevStage.spawnDensityMult * 0.90)
+      CROSS_STAGE_OPENING_DAMAGE_FACTOR: 0.85, // 开局怪物伤害起跳：max(1.0, prevStageDmgMult * 0.85)
+      CROSS_STAGE_OPENING_HP_FACTOR: 0.85, // 开局怪物血量起跳：max(1.0, prevStage.enemyHpMult * 0.85)
       // 随时间波次增长的基础血量倍率（前 60s 温和递增，保前期清怪爽感）
       TIME_HP_TIMELINE: [
         { time: 0, hpMult: 1.00 },
@@ -1673,7 +1703,7 @@
       }
     ],
 
-    // 第 7 层：动态虚拟摇杆配置
+    // 第 10 层：动态虚拟摇杆配置（半透明外环 + 实心手柄 + 单一方向指示小箭头，零双三角残影）
     JOYSTICK: {
       BASE_RADIUS: 58,
       KNOB_RADIUS: 24,
@@ -1681,17 +1711,17 @@
       DEADZONE: 6,
       FADE_OUT_DURATION: 0.16,
       BASE_FILL: 'rgba(255, 255, 255, 0.08)',
-      BASE_STROKE: 'rgba(255, 240, 190, 0.44)',
-      BASE_STROKE_WIDTH: 2.5,
-      TICK_DISTANCE: 42,
-      TICK_RADIUS: 2.5,
-      TICK_COLOR: 'rgba(255, 240, 190, 0.28)',
-      LINK_COLOR: 'rgba(255, 232, 165, 0.34)',
-      LINK_WIDTH: 3,
-      KNOB_FILL: 'rgba(255, 224, 145, 0.78)',
+      BASE_STROKE: 'rgba(255, 240, 190, 0.48)',
+      BASE_STROKE_WIDTH: 2.4,
+      KNOB_FILL: 'rgba(255, 224, 145, 0.84)',
       KNOB_INNER_HIGHLIGHT: 'rgba(255, 252, 235, 0.45)',
       KNOB_STROKE: 'rgba(255, 252, 235, 0.95)',
-      KNOB_STROKE_WIDTH: 2.4
+      KNOB_STROKE_WIDTH: 2.4,
+      ARROW_OFFSET: 22,
+      ARROW_LENGTH: 11,
+      ARROW_HALF_WIDTH: 7,
+      ARROW_COLOR: 'rgba(255, 240, 186, 0.94)',
+      ARROW_STROKE: 'rgba(22, 16, 10, 0.72)'
     },
 
     // 局内基础 HUD 与可开关小巧 FPS 提示配置

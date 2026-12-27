@@ -349,9 +349,7 @@ body {
   padding: 3.5px 5.5px 3.5px 4.5px;
   border-radius: 7px;
   border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(14, 20, 34, 0.86);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(14, 20, 34, 0.90);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
   flex-shrink: 0;
   pointer-events: auto;
@@ -442,10 +440,20 @@ body {
 }
 
 #btn-ultimate.is-cooldown {
-  border-color: rgba(168, 182, 214, 0.45);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
-  filter: saturate(0.45);
+  border-color: rgba(132, 152, 194, 0.52);
+  background: radial-gradient(circle at 50% 45%, rgba(26, 34, 56, 0.94) 0%, rgba(12, 16, 28, 0.98) 100%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.62);
+  filter: none;
   cursor: default;
+}
+
+#btn-ultimate.is-cooldown .ult-ring {
+  opacity: 0;
+}
+
+#btn-ultimate.is-cooldown .ult-content {
+  opacity: 0;
+  visibility: hidden;
 }
 
 .ult-ring {
@@ -454,6 +462,37 @@ body {
   border-radius: 50%;
   border: 1px solid rgba(255, 246, 206, 0.45);
   pointer-events: none;
+}
+
+.ult-cd-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+#btn-ultimate.is-cooldown .ult-cd-svg {
+  opacity: 1;
+}
+
+.ult-cd-ring-bg {
+  fill: none;
+  stroke: rgba(148, 170, 212, 0.22);
+  stroke-width: 4.5;
+}
+
+.ult-cd-ring-fg {
+  fill: none;
+  stroke: #76c9ff;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-dasharray: 201.06;
+  stroke-dashoffset: 0;
 }
 
 .ult-content {
@@ -496,14 +535,7 @@ body {
 }
 
 .ult-cd-mask {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 0%;
-  background: rgba(7, 10, 18, 0.74);
-  z-index: 3;
-  pointer-events: none;
+  display: none;
 }
 
 .ult-cd-text {
@@ -513,19 +545,23 @@ body {
   align-items: center;
   justify-content: center;
   z-index: 4;
-  color: #ffffff;
-  font: 800 20px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+  color: #eef6ff;
+  font: 900 22px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: -0.5px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92);
   pointer-events: none;
+  opacity: 0;
 }
 
-/* ---- 通用遮罩与三选一升级弹窗 / 暂停弹窗 ---- */
+#btn-ultimate.is-cooldown .ult-cd-text {
+  opacity: 1;
+}
+
+/* ---- 通用遮罩与三选一升级弹窗 / 暂停弹窗（零毛玻璃纯静态遮罩，保真机弹窗 60 FPS） ---- */
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(5, 8, 16, 0.74);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: rgba(8, 10, 18, 0.86);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -542,9 +578,9 @@ body {
   width: 100%;
   max-width: 340px;
   border-radius: 14px;
-  background: linear-gradient(180deg, rgba(22, 29, 50, 0.96) 0%, rgba(12, 16, 29, 0.98) 100%);
-  border: 1.5px solid rgba(255, 224, 138, 0.36);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  background: linear-gradient(180deg, rgba(24, 31, 54, 0.98) 0%, rgba(12, 16, 29, 0.99) 100%);
+  border: 1.5px solid rgba(255, 224, 138, 0.42);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: #f6f8ff;
 }
 
@@ -1508,4 +1544,181 @@ body {
 .result-blessing-status.is-hidden {
   display: none;
 }
+
+/* ---- v1.9 轻量关卡准备确认层（零毛玻璃纯静态遮罩） ---- */
+.ready-backdrop {
+  background: rgba(8, 10, 18, 0.78);
+  z-index: 32;
+}
+
+.ready-panel {
+  padding: 20px 16px 16px;
+  text-align: center;
+  border-color: rgba(255, 214, 112, 0.52);
+  background: linear-gradient(180deg, rgba(24, 32, 56, 0.97) 0%, rgba(12, 16, 30, 0.99) 100%);
+}
+
+.ready-kicker {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 204, 88, 0.16);
+  border: 1px solid rgba(255, 218, 118, 0.52);
+  color: #ffe28c;
+  font: 800 10px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.9px;
+}
+
+.ready-game-title {
+  margin: 8px 0 12px;
+  font: 900 26px/1.15 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #fff6dc;
+  letter-spacing: 1px;
+  text-shadow: 0 3px 12px rgba(255, 168, 48, 0.35);
+}
+
+.ready-stage-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: rgba(10, 14, 26, 0.84);
+  border: 1px solid rgba(154, 186, 232, 0.28);
+}
+
+.ready-stage-nav {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 224, 146, 0.42);
+  background: rgba(32, 42, 72, 0.92);
+  color: #ffe8a8;
+  font: 800 14px/1 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.1s ease, opacity 0.14s ease;
+}
+
+.ready-stage-nav:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.ready-stage-nav:disabled {
+  opacity: 0.28;
+  cursor: default;
+  border-color: rgba(148, 166, 202, 0.2);
+}
+
+.ready-stage-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.ready-stage-name {
+  font: 800 14.5px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f6f8ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ready-stage-stars {
+  margin-top: 3px;
+  font: 700 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #ffd85c;
+  letter-spacing: 0.4px;
+}
+
+.ready-meta-pill {
+  margin-top: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 198, 78, 0.12);
+  border: 1px solid rgba(255, 208, 98, 0.36);
+  color: #ffe4a2;
+  font: 700 11.5px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.ready-blessing-badge {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(54, 214, 144, 0.16);
+  border: 1px solid rgba(98, 240, 174, 0.56);
+  color: #96fad0;
+  font: 700 11.5px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.ready-blessing-badge.is-hidden {
+  display: none;
+}
+
+.ready-start-btn {
+  margin-top: 14px;
+  width: 100%;
+  min-height: 46px;
+  font-size: 16px;
+  letter-spacing: 0.6px;
+}
+
+.ready-hint {
+  margin-top: 10px;
+  font: 600 11px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: rgba(212, 224, 248, 0.72);
+}
+
+/* ---- 重开/进下一关 1 秒非阻塞开局缓冲提示条 ---- */
+.stage-buffer-banner {
+  position: absolute;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(14, 20, 36, 0.90);
+  border: 1.5px solid rgba(255, 218, 118, 0.68);
+  color: #ffebaa;
+  font: 800 12.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.48);
+}
+
+.stage-buffer-banner.is-hidden {
+  display: none;
+}
+
+/* ---- 升级/宝箱统一队列角标与连环弹窗 0.35s 防误触态 ---- */
+.upgrade-panel {
+  position: relative;
+}
+
+.upgrade-queue-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 198, 66, 0.28) 0%, rgba(255, 132, 48, 0.34) 100%);
+  border: 1px solid rgba(255, 218, 112, 0.72);
+  color: #ffe99e;
+  font: 800 10.5px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+}
+
+.upgrade-queue-badge.is-hidden {
+  display: none;
+}
+
+#upgrade-modal.is-input-guard .upgrade-card {
+  opacity: 0.78;
+  cursor: wait;
+  transform: scale(0.99);
+}
+
 

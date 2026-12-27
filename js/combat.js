@@ -138,6 +138,8 @@
     return chance;
   }
 
+  var stageScalerSample = { hpMult: 1, dmgMult: 1, densityMult: 1, rampProgress: 1 };
+
   function getStageConfig(state) {
     var stages = Game.CONFIG.STAGES;
     var stageNum = state && state.meta ? state.meta.currentStage : 1;
@@ -145,6 +147,56 @@
     if (idx < 0) idx = 0;
     if (idx >= stages.length) idx = stages.length - 1;
     return stages[idx];
+  }
+
+  /**
+   * 跨关开局平滑倍率：第 2 关及以后开局前 30s 保持上一关温和起步水平，在 0~45s 内线性平滑过渡至本关完整难度倍率
+   */
+  function getEffectiveStageScalers(state, out) {
+    var target = out || stageScalerSample;
+    var cfg = Game.CONFIG;
+    var stages = cfg.STAGES;
+    var dynCfg = cfg.DYNAMIC_DIFFICULTY;
+    var stageNum = state && state.meta ? state.meta.currentStage : 1;
+    var idx = stageNum - 1;
+    if (idx < 0) idx = 0;
+    if (idx >= stages.length) idx = stages.length - 1;
+    var stageCfg = stages[idx];
+
+    var fullHp = stageCfg ? stageCfg.enemyHpMult : 1;
+    var fullDensity = stageCfg ? stageCfg.spawnDensityMult : 1;
+    var dmgStep = dynCfg ? (dynCfg.STAGE_DAMAGE_STEP || 0) : 0;
+    var fullDmg = 1 + Math.max(0, stageNum - 1) * dmgStep;
+
+    if (stageNum <= 1 || !dynCfg || !dynCfg.CROSS_STAGE_RAMP_ENABLED) {
+      target.hpMult = fullHp;
+      target.dmgMult = fullDmg;
+      target.densityMult = fullDensity;
+      target.rampProgress = 1;
+      return target;
+    }
+
+    var prevStageCfg = stages[Math.max(0, idx - 1)];
+    var prevDmg = 1 + Math.max(0, stageNum - 2) * dmgStep;
+    var densityFactor = dynCfg.CROSS_STAGE_OPENING_DENSITY_FACTOR || 0.90;
+    var damageFactor = dynCfg.CROSS_STAGE_OPENING_DAMAGE_FACTOR || 0.85;
+    var hpFactor = dynCfg.CROSS_STAGE_OPENING_HP_FACTOR || 0.85;
+
+    var startDensity = Math.max(1.0, (prevStageCfg ? prevStageCfg.spawnDensityMult : 1) * densityFactor);
+    var startDmg = Math.max(1.0, prevDmg * damageFactor);
+    var startHp = Math.max(1.0, (prevStageCfg ? prevStageCfg.enemyHpMult : 1) * hpFactor);
+
+    var rampDur = dynCfg.CROSS_STAGE_RAMP_DURATION || 45;
+    var elapsed = state ? (state.elapsedTime || 0) : 0;
+    var t = rampDur > 0 ? elapsed / rampDur : 1;
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+
+    target.hpMult = startHp + (fullHp - startHp) * t;
+    target.dmgMult = startDmg + (fullDmg - startDmg) * t;
+    target.densityMult = startDensity + (fullDensity - startDensity) * t;
+    target.rampProgress = t;
+    return target;
   }
 
   function getPlayerAtkMult(state) {
@@ -582,13 +634,28 @@
     }
     var dtCfg = Game.CONFIG.DAMAGE_TEXT;
     var maxCap = Game.CONFIG.POOL.FLOATING_TEXT_HARD_CAP || Game.CONFIG.POOL.FLOATING_TEXT_INITIAL_CAPACITY;
+    var normalSoftCap = dtCfg.NORMAL_TEXT_SOFT_CAP || 14;
     var k = kind || 'normal';
+    var isNormal = k === 'normal';
+
+    // 普通小额伤害飘字超过软上限即让位，优先保留暴击 / Boss 伤害 / 大招激光 / 回血数字
+    if (isNormal && floatingTextPool.activeCount >= normalSoftCap) {
+      return null;
+    }
+
     if (floatingTextPool.activeCount >= maxCap) {
-      // 普通伤害在满池时优先让位给暴击/大招/回血，重要飘字则回收最旧一条
-      if (k === 'normal') {
+      if (isNormal) {
         return null;
       }
-      floatingTextPool.release(floatingTextPool.items[0]);
+      // 重要飘字满池时，优先淘汰最旧的普通小额飘字，避免挤掉暴击/Boss/大招数字
+      var evictTarget = floatingTextPool.items[0];
+      for (var ei = 0; ei < floatingTextPool.activeCount; ei++) {
+        if (floatingTextPool.items[ei].kind === 'normal') {
+          evictTarget = floatingTextPool.items[ei];
+          break;
+        }
+      }
+      floatingTextPool.release(evictTarget);
     }
 
     var ft = floatingTextPool.acquire();
@@ -1487,7 +1554,7 @@
     var bossCfg = Game.CONFIG.BOSS;
     var p2 = bossCfg.PHASE2;
     var spawnCfg = Game.CONFIG.SPAWN;
-    var maxNormal = bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25;
+    var maxNormal = (p2 && p2.MAX_NORMAL_MOBS) || bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 21;
     var count = p2.SUMMON_COUNT;
     var rMin = p2.SUMMON_RADIUS_MIN;
     var rMax = p2.SUMMON_RADIUS_MAX;
@@ -1621,6 +1688,9 @@
       textKind = 'crit';
     } else {
       finalDamage = Math.round(effectiveDamage);
+      if (enemy.type === 'boss') {
+        textKind = 'boss';
+      }
     }
 
     if (finalDamage < 1 && effectiveDamage > 0) {
@@ -1822,9 +1892,9 @@
     var stageCfg = getStageConfig(state);
 
     var playerLevel = state && state.progression ? state.progression.level : 1;
-    var stageNum = state && state.meta ? state.meta.currentStage : 1;
-    var stageHpMult = stageCfg ? stageCfg.enemyHpMult : 1;
-    var stageDmgMult = 1 + Math.max(0, stageNum - 1) * (dynCfg ? dynCfg.STAGE_DAMAGE_STEP : 0);
+    var scalers = getEffectiveStageScalers(state, stageScalerSample);
+    var stageHpMult = scalers.hpMult;
+    var stageDmgMult = scalers.dmgMult;
 
     var hpStartLv = dynCfg && dynCfg.HP_START_LEVEL !== undefined ? dynCfg.HP_START_LEVEL : 3;
     var dmgStartLv = dynCfg && dynCfg.DAMAGE_START_LEVEL !== undefined ? dynCfg.DAMAGE_START_LEVEL : 5;
@@ -1895,8 +1965,8 @@
     var stageCfg = getStageConfig(state);
     var stageBossName = (state.boss && state.boss.name) || (stageCfg && stageCfg.bossName) || bossCfg.NAME;
 
-    // Boss 已击杀进入 0.6s 庆祝演出时停止继续刷怪
-    if (state.boss && state.boss.defeated) {
+    // Boss 已击杀进入 0.6s 庆祝演出，或重开/进下一关 1s 开局缓冲期内暂停刷怪
+    if ((state.boss && state.boss.defeated) || (state.stageBufferTimer && state.stageBufferTimer > 0)) {
       spawnAccumulator = 0;
       return;
     }
@@ -1940,16 +2010,21 @@
 
     sampleSpawnWave(state.elapsedTime, waveSample);
 
-    var densityMult = stageCfg ? stageCfg.spawnDensityMult : 1;
+    var stageScalers = getEffectiveStageScalers(state, stageScalerSample);
+    var densityMult = stageScalers.densityMult;
     var target = Math.round(waveSample.targetCount * densityMult);
     var baseRate = waveSample.spawnRate * densityMult;
     var bossActive = !!(state.boss && state.boss.active && !state.boss.defeated);
     var inDuel = !!(state.boss && state.boss.duelMode);
-    var maxNormalDuringBoss = bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25;
+    var isBossP2 = !!(state.boss && state.boss.phase >= 2);
+    var maxNormalDuringBoss = isBossP2
+      ? ((bossCfg.PHASE2 && bossCfg.PHASE2.MAX_NORMAL_MOBS) || 21)
+      : (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25);
 
     if (bossActive) {
-      // Boss 战期间（自 02:30 登场起直至击败）存量普通小怪硬上限压低至 25 只
-      var bossCap = inDuel ? Math.min(maxNormalDuringBoss, bossCfg.DUEL_TARGET_COUNT_CAP || 25) : maxNormalDuringBoss;
+      // Boss 战期间存量普通小怪硬上限压低（一阶段 25 / 二阶段 21），防止怪海淹没
+      var duelCap = bossCfg.DUEL_TARGET_COUNT_CAP || 25;
+      var bossCap = inDuel ? Math.min(maxNormalDuringBoss, duelCap) : maxNormalDuringBoss;
       if (target > bossCap) {
         target = bossCap;
       }
@@ -2315,10 +2390,11 @@
       var outX = dist > 0.001 ? dx / dist : 1;
       var outY = dist > 0.001 ? dy / dist : 0;
 
+      var mobTrim = (isMax && cur.type !== 'boss') ? (lightCfg.maxNormalMobDamageMult || 1) : 1;
       if (applyShockStatus && lvSpec.shockDuration > 0) {
-        applyShock(cur, lvSpec.shockDuration, shockDot);
+        applyShock(cur, lvSpec.shockDuration, shockDot * mobTrim);
       }
-      damageEnemy(cur, scaledDamage, outX, outY, kb, sparkColor, state);
+      damageEnemy(cur, scaledDamage * mobTrim, outX, outY, kb, sparkColor, state);
       cur = nextTarget;
     }
   }
@@ -2438,8 +2514,11 @@
         firstChainTarget = e;
       }
       var dist = dSq > 0.0001 ? Math.sqrt(dSq) : 1;
-      applyShock(e, ts.shockDuration, ts.shockDamage);
-      damageEnemy(e, ts.damage, dx / dist, dy / dist, lightCfg.knockbackSpeed * 1.2, lightCfg.maxSparkColor, state);
+      var tsMobTrim = ((ts.level || 0) >= wCfg.MAX_LEVEL && e.type !== 'boss')
+        ? (lightCfg.maxNormalMobDamageMult || 1)
+        : 1;
+      applyShock(e, ts.shockDuration, ts.shockDamage * tsMobTrim);
+      damageEnemy(e, ts.damage * tsMobTrim, dx / dist, dy / dist, lightCfg.knockbackSpeed * 1.2, lightCfg.maxSparkColor, state);
     }
 
     // 4. 同时从落雷点向周围产生连锁弹射电弧
@@ -2579,8 +2658,9 @@
         continue;
       }
 
+      var frostMobTrim = (isMax && e.type !== 'boss') ? (frostCfg.maxNormalMobDamageMult || 1) : 1;
       if (lv >= 3) {
-        applyFrostbite(e, lvSpec.frostbiteDuration, frostDotDmg, lvSpec.slowFactor, isMax);
+        applyFrostbite(e, lvSpec.frostbiteDuration, frostDotDmg * frostMobTrim, lvSpec.slowFactor, isMax);
       } else {
         if (lvSpec.slowDuration > e.slowTimer) {
           e.slowTimer = lvSpec.slowDuration;
@@ -2596,7 +2676,7 @@
       var outX = dist > 0.001 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
       var outY = dist > 0.001 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
 
-      damageEnemy(e, scaledDamage, outX, outY, kb, sparkColor, state);
+      damageEnemy(e, scaledDamage * frostMobTrim, outX, outY, kb, sparkColor, state);
     }
   }
 
@@ -2906,16 +2986,22 @@
       var hits = enemyGrid.queryRadius(z.x, z.y, z.radius, aoeQueryBuf);
       var len = hits.length;
       if (z.kind === 'frost') {
+        var fZoneTrim = z.isMax ? (frostCfg.maxNormalMobDamageMult || 1) : 1;
         for (var f = 0; f < len; f++) {
-          applyFrostbite(hits[f], z.statusDuration, z.dotDamage, z.slowFactor, z.isMax);
+          var fe = hits[f];
+          var fDmg = fe.type !== 'boss' ? z.dotDamage * fZoneTrim : z.dotDamage;
+          applyFrostbite(fe, z.statusDuration, fDmg, z.slowFactor, z.isMax);
         }
       } else if (z.kind === 'fire') {
         for (var fi = 0; fi < len; fi++) {
           applyBurn(hits[fi], z.statusDuration, z.dotDamage);
         }
       } else if (z.kind === 'electric') {
+        var eZoneTrim = z.isMax ? (lightCfg.maxNormalMobDamageMult || 1) : 1;
         for (var ei = 0; ei < len; ei++) {
-          applyShock(hits[ei], z.statusDuration, z.dotDamage);
+          var ee = hits[ei];
+          var eDmg = ee.type !== 'boss' ? z.dotDamage * eZoneTrim : z.dotDamage;
+          applyShock(ee, z.statusDuration, eDmg);
         }
       }
     }
@@ -4236,6 +4322,7 @@
     spawnBoss: spawnBoss,
     damageEnemy: damageEnemy,
     getStageConfig: getStageConfig,
+    getEffectiveStageScalers: getEffectiveStageScalers,
     getPlayerAtkMult: getPlayerAtkMult,
     getExpForLevel: getExpForLevel,
     grantPlayerExp: grantPlayerExp,
