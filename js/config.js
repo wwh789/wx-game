@@ -86,35 +86,43 @@
       FLOATING_TEXT_HARD_CAP: 35
     },
 
-    // 动态帧率保护配置：滑动平均 FPS 连续 1.0s < 24 自动降 DPR 至 1.0、关残影与脚下尘土、装饰粒子减半
+    // 动态帧率保护配置：滑动平均 FPS 连续 1.0s < 28 自动降 DPR 至 1.0、跳过多余 lighter 外晕发光、关残影与装饰微粒减量
     PERF_GUARD: {
       SLIDING_WINDOW_SIZE: 24,
-      LOW_FPS_THRESHOLD: 24,
+      LOW_FPS_THRESHOLD: 28,
       LOW_FPS_TRIGGER_DURATION: 1.0,
-      RECOVER_FPS_THRESHOLD: 42,
+      RECOVER_FPS_THRESHOLD: 44,
       RECOVER_DURATION: 4.0,
-      DECOR_PARTICLE_KEEP_RATIO: 0.50,
+      DECOR_PARTICLE_KEEP_RATIO: 0.40,
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true
     },
 
-    // 地面 DoT 区域降噪透明度配置（0.45~0.55，防止满屏过曝糊成一团）
+    // 地面 DoT 区域降噪透明度配置（Lv.3 约 0.42~0.46；Lv.4~5 进一步压低至 0.35~0.42，杜绝满级糊屏）
     GROUND_ZONE_VISUAL: {
-      BASE_ALPHA: 0.50,
-      FROST_ARRAY_ALPHA: 0.48,
-      FROST_SPIKE_ALPHA: 0.55,
-      LAVA_CRATER_ALPHA: 0.52,
-      FIRE_BLAZE_ALPHA: 0.46,
-      LIGHTNING_CRATER_ALPHA: 0.52,
-      ELECTRIC_RING_ALPHA: 0.50
+      BASE_ALPHA: 0.42,
+      FROST_ARRAY_ALPHA: 0.42,
+      FROST_SPIKE_ALPHA: 0.45,
+      LAVA_CRATER_ALPHA: 0.44,
+      FIRE_BLAZE_ALPHA: 0.41,
+      LIGHTNING_CRATER_ALPHA: 0.44,
+      ELECTRIC_RING_ALPHA: 0.42,
+      // Lv.4~5 高阶地面 DoT 贴图透明度（严格控制在 0.35~0.42）
+      HIGH_LV_FROST_ARRAY_ALPHA: 0.37,
+      HIGH_LV_FROST_SPIKE_ALPHA: 0.42,
+      HIGH_LV_LAVA_CRATER_ALPHA: 0.40,
+      HIGH_LV_FIRE_BLAZE_ALPHA: 0.36,
+      HIGH_LV_LIGHTNING_CRATER_ALPHA: 0.40,
+      HIGH_LV_ELECTRIC_RING_ALPHA: 0.38
     },
 
-    // 一次性新手引导配置（localStorage 持久化，顶部偏下 <=48px 小横条，4s 或拖动自动淡出）
+    // 一次性新手引导配置（localStorage 持久化，顶部偏下 <=48px 小横条；大招提示气泡 8s 自动淡出销毁）
     ONBOARDING: {
       STORAGE_KEY: 'orange_cat_survivor_onboarding_v15',
       MOVE_TIP_DURATION: 4.0,
       MOVE_TIP_TEXT: '拖动屏幕移动 · 活到 02:30 击败暗影猫王通关',
+      ULT_READY_TIP_DURATION: 8.0, // 首次大招就绪弹出气泡后 8 秒自动淡出并永久关闭
       ULT_READY_TIP_TEXT: '点此释放激光 · 边走位边扫射击退！',
       LASER_SWEEP_TIP_TEXT: '边走位边扫射，推开周围怪群！'
     },
@@ -513,20 +521,20 @@
       BANNER_DURATION: 2.4
     },
 
-    // 经验豆掉落、磁吸拾取、自动回吸与升级曲线配置（v1.7 砍半重校：50s Lv.5 → 100s Lv.10 → 145s Lv.15）
+    // 经验豆掉落、磁吸拾取、超 40 颗批量 15 合 1 飞吸与升级曲线配置（v1.8：保留 0~30s 爽感，Lv.4 起上调约 23%，终局稳定 Lv.15~17）
     EXP: {
       START_LEVEL: 1,
-      // Lv.1→18 每级所需经验（前 14 项 Lv.1→15 累计 2500 经验，较旧版 6066 砍半以上）
-      LEVEL_THRESHOLDS: [10, 22, 38, 58, 82, 108, 138, 172, 210, 248, 288, 330, 374, 422, 474, 530, 590],
-      GROWTH_BASE_INCREMENT: 65,
-      GROWTH_EXTRA_PER_LEVEL: 8,
+      // Lv.1→18 每级所需经验（保留 Lv.1→2=10 / Lv.2→3=22 / Lv.3→4=38；Lv.4 起上调约 24%，前 14 项 Lv.1→15 累计 3088，前 15 项 Lv.1→16 累计 3676）
+      LEVEL_THRESHOLDS: [10, 22, 38, 72, 102, 134, 172, 214, 260, 308, 358, 410, 464, 524, 588, 656, 730],
+      GROWTH_BASE_INCREMENT: 80,
+      GROWTH_EXTRA_PER_LEVEL: 10,
 
-      // 地面经验豆硬上限、超 55 颗自动远端飞吸回收与兜底合豆参数
+      // 地面经验豆硬上限、超 40 颗批量合并最远 15 颗为高价值金晶飞吸向主角（彻底消除 70 颗满地堆积）
       MAX_GROUND_GEMS: 120,
-      AUTO_VACUUM_TRIGGER_COUNT: 55, // 地面豆子超 55 颗时自动触发一轮远端豆向主角飞吸
-      AUTO_VACUUM_TARGET_IDLE: 28, // 单轮飞吸将远处静置豆压至约 28 颗，防滞留卡顿并稳步升级
-      AUTO_VACUUM_COOLDOWN: 0.65,
-      MERGE_TRIGGER_COUNT: 90,
+      AUTO_VACUUM_TRIGGER_COUNT: 40, // 地面豆子超 40 颗即触发远端批量合豆飞吸
+      AUTO_VACUUM_MERGE_BATCH: 15, // 单次将最远的 15 颗经验豆合并为 1 颗高价值大金晶直接飞向主角
+      AUTO_VACUUM_COOLDOWN: 0.25,
+      MERGE_TRIGGER_COUNT: 75,
       MERGE_BATCH_SIZE: 5,
       DROP_SCATTER_RADIUS: 10,
 
@@ -579,10 +587,12 @@
       ]
     },
 
-    // 周期性掉落奇遇宝箱（每 DROP_INTERVAL 秒就绪，击杀下一只怪原地掉落，靠近拾取免费三选一）
+    // 周期性掉落奇遇宝箱（每 DROP_INTERVAL 秒就绪，击杀下一只怪原地掉落，靠近拾取免费三选一；支持每局 1 次模拟广告刷新）
     CHEST: {
       DROP_INTERVAL: 35, // 宝箱就绪间隔（秒）
       MAX_ACTIVE_CHESTS: 2, // 同屏最多同时存在 2 个未拾取宝箱
+      MAX_REROLLS_PER_RUN: 1, // 每局限 1 次模拟激励刷新宝箱三选一
+      REROLL_AD_DURATION: 0.5, // 模拟广告加载耗时（秒）
       MAGNET_RADIUS: 118, // 靠近自动吸取半径（实际取 Math.max(player.pickupRadius, MAGNET_RADIUS)）
       COLLECT_RADIUS: 28,
       RECOIL_DURATION: 0.10,
@@ -694,7 +704,7 @@
         shortName: '生命',
         accentColor: '#FF7B8E',
         badgeBg: 'rgba(255, 123, 142, 0.18)',
-        perLevelFlat: 25,
+        perLevelFlat: 15,
         descTemplate: '生命上限 +{val} 并回复等量生命'
       },
       attackSpeed: {
@@ -749,8 +759,8 @@
         trailMidColor: 'rgba(110, 242, 255, 0.68)',
         trailCoreColor: 'rgba(246, 254, 255, 0.94)',
         sparkColor: '#8DF7FF',
-        // 满级（Lv.5）万剑金轮：炽金白芯流光飞剑 + 65° 彗星金色光轮 + 细长十字星芒斩击火花
-        maxBladeGlowColor: 'rgba(255, 168, 36, 0.48)',
+        // 满级（Lv.5）万剑金轮：炽金白芯流光飞剑 + 65° 彗星金色光轮（辉光半径收敛约 15% 防糊屏）
+        maxBladeGlowColor: 'rgba(255, 168, 36, 0.42)',
         maxBladeOutlineColor: 'rgba(54, 18, 4, 0.88)',
         maxBladeColor: '#FFCE45',
         maxBladeEdgeColor: '#FFF6BF',
@@ -758,10 +768,11 @@
         maxHiltColor: '#66F6FF',
         maxTrailArcRad: (65 * Math.PI) / 180, // 满级拖尾拉长至 65° 形成锐利高速金色光轮
         maxTrailSegments: 14,
-        maxTrailWidthMult: 1.32,
-        maxTrailGlowColor: 'rgba(255, 138, 24, 0.36)',
-        maxTrailMidColor: 'rgba(255, 218, 78, 0.74)',
-        maxTrailCoreColor: 'rgba(255, 253, 232, 0.96)',
+        maxTrailWidthMult: 1.12, // 较旧版 1.32 收敛约 15%
+        maxGlowWidthMult: 0.85, // 外层辉光描边同步收敛 15%
+        maxTrailGlowColor: 'rgba(255, 138, 24, 0.30)',
+        maxTrailMidColor: 'rgba(255, 218, 78, 0.68)',
+        maxTrailCoreColor: 'rgba(255, 253, 232, 0.92)',
         maxStarSparkCount: 2,
         maxStarSparkColor: '#FFE066',
         levels: [
@@ -1017,7 +1028,7 @@
       BURST_PARTICLE_COUNT: 32
     },
 
-    // 关底 Boss 基础配置（v1.7 校准：第 1 关基础血量 3200 / 接触伤害 20 / 超 Lv.15 每级 +10% / Boss 战期间普通小怪上限 25 / 登场前 10s 暗红预警）
+    // 关底 Boss 基础配置（v1.8 校准：第 1 关基础血量 4400 / 接触伤害 20 / 二阶段 20% 全体减伤护盾 / 超 Lv.15 每级 +10% / Boss 战普通小怪上限 25）
     BOSS: {
       NAME: '暗影猫王',
       WARNING_REMAINING_SECONDS: 40, // 02:20（倒计时剩 00:40，Boss 登场前 10 秒）弹出暗红预警横幅
@@ -1025,7 +1036,7 @@
       SPAWN_OFFSET_Y: -310,
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 340,
-      MAX_HP: 3200, // 第 1 关校准基础血量（目标 Lv.14~16 玩家 25~40 秒紧张击杀）
+      MAX_HP: 4400, // 第 1 关校准基础血量（目标 Lv.15~17 玩家 25~35 秒紧张击杀）
       DYNAMIC_HP_START_LEVEL: 15,
       DYNAMIC_HP_PER_LEVEL: 0.10, // 超过 Lv.15 每级额外 +10% 血量：1 + Math.max(0, playerLevel - 15) * 0.10
       GROUND_DOT_DAMAGE_RESIST: 0.25, // 对冰霜/火海/雷电网地面 DoT 具备 25% 减伤抗性
@@ -1077,9 +1088,13 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
       },
 
-      // 血量降至 50% 以下触发二阶段并一次性召唤一批伴生小怪（严格受 25 只上限约束）
+      // 血量降至 50% 以下触发二阶段：激活 20% 全体减伤暗影护盾并召唤伴生小怪（受 25 只上限约束）
       PHASE2: {
         HP_RATIO_THRESHOLD: 0.5,
+        DAMAGE_REDUCTION: 0.20, // 二阶段全体减伤 20% 护盾
+        SHIELD_COLOR: 'rgba(182, 54, 148, 0.34)',
+        SHIELD_RIM_COLOR: 'rgba(255, 92, 168, 0.80)',
+        SHIELD_CORE_COLOR: 'rgba(255, 184, 224, 0.56)',
         SUMMON_COUNT: 10,
         SUMMON_RADIUS_MIN: 76,
         SUMMON_RADIUS_MAX: 132,
@@ -1099,7 +1114,7 @@
         SPAWN_TITLE: '关底 Boss 降临',
         SPAWN_SUBTITLE: '「{bossName}」现身！亲手击败它方可通关！',
         PHASE2_TITLE: '{bossName} · 狂暴二阶段',
-        PHASE2_SUBTITLE: '影卫倾巢而出，小心高频红线冲锋！',
+        PHASE2_SUBTITLE: '暗影护盾开启（减伤 20%），小心高频红线冲锋！',
         DUEL_TITLE: 'BOSS 最终决战',
         DUEL_SUBTITLE: '倒计时归零，全力斩杀「{bossName}」赢取通关！'
       },
@@ -1133,6 +1148,13 @@
         AURA_P2: 'rgba(255, 42, 86, 0.56)',
         DASH_TRAIL: 'rgba(255, 58, 102, 0.34)'
       }
+    },
+
+    // 停顿点模拟激励与关卡通关三星评级配置（不打扰局内战斗心流）
+    RESULT_INCENTIVE: {
+      STAR_3_MIN_HP_RATIO: 0.40, // 3 星条件：通关 + 未使用复活 + 终局血量 >= 40%
+      MAX_BLESSING_PER_RUN: 1, // 结算页每局限领 1 次下局赐福（下局开局免费三选一）
+      BLESSING_AD_DURATION: 0.5
     },
 
     // 死亡模拟看广告复活配置（每局限 1 次）
@@ -1433,7 +1455,7 @@
         boss: {
           key: 'boss',
           name: '暗影猫王',
-          maxHp: 3200,
+          maxHp: 4400,
           speed: 90,
           radius: 42,
           contactDamage: 20,
@@ -1447,11 +1469,11 @@
       }
     },
 
-    // 3 分钟刷怪曲线配置（v1.7 减压曲线：0~5s 8 只 → 30s 24 只 → 60s 48 只 → 120s 105 只 → 180s 150 只；硬上限 240）
+    // 3 分钟刷怪曲线配置（v1.8：保留 0~30s 顺畅手感 8→24；仅微调中后期 60s: 56 → 120s: 120 → 180s: 165；硬上限 240）
     SPAWN: {
       MATCH_DURATION: 180,
       START_TARGET_COUNT: 8,
-      END_TARGET_COUNT: 150,
+      END_TARGET_COUNT: 165,
       HARD_CAP: 240,
       SPAWN_MARGIN_MIN: 46,
       SPAWN_MARGIN_MAX: 118,
@@ -1460,7 +1482,7 @@
       CATCHUP_RATIO_THRESHOLD: 0.55, // 场上存活数低于目标数 55% 时才触发缺怪提速
       CATCHUP_RATE_MULT: 1.8, // 缺怪补刷提速 1.8 倍（禁止开局成组堆怪）
       REPOSITION_DISTANCE: 860,
-      // 前 60 秒普通小怪经验豆掉率保持 100%，60 秒后温和降至 85% → 78%（确保配合砍半经验稳出 Lv.15）
+      // 前 60 秒普通小怪经验豆掉率保持 100%，60 秒后温和降至 85% → 78%
       SWARM_GEM_DROP_TIMELINE: [
         { time: 0, chance: 1.00 },
         { time: 60, chance: 0.85 },
@@ -1471,9 +1493,9 @@
         { time: 4.99, targetCount: 8, spawnRate: 2.0, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
         { time: 5, targetCount: 12, spawnRate: 2.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
         { time: 30, targetCount: 24, spawnRate: 5.0, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
-        { time: 60, targetCount: 48, spawnRate: 9.2, weights: { swarm: 0.68, tank: 0.18, charger: 0.14 } },
-        { time: 120, targetCount: 105, spawnRate: 17.5, weights: { swarm: 0.60, tank: 0.22, charger: 0.18 } },
-        { time: 180, targetCount: 150, spawnRate: 23.5, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
+        { time: 60, targetCount: 56, spawnRate: 10.6, weights: { swarm: 0.68, tank: 0.18, charger: 0.14 } },
+        { time: 120, targetCount: 120, spawnRate: 20.0, weights: { swarm: 0.60, tank: 0.22, charger: 0.18 } },
+        { time: 180, targetCount: 165, spawnRate: 26.0, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
       ]
     },
 

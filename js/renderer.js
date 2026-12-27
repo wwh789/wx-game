@@ -628,118 +628,9 @@
       }
       c.restore();
     }
-
-    // 2b. 冲锋怪与关底 Boss「充能红框危险带」（精确碰撞宽度矩形 + 由脚下向前充能填满 + 高亮红框）
-    var pool = Game.Combat.getEnemyPool();
-    if (!pool || pool.activeCount === 0) {
-      return;
-    }
-
-    var chargerCfg = cfg.ENEMIES.CHARGER;
-    var bossChargeCfg = cfg.BOSS.CHARGE;
-    var windupState = Game.Combat.AI_STATE.WINDUP;
-    var items = pool.items;
-    var count = pool.activeCount;
-
-    for (var i = 0; i < count; i++) {
-      var e = items[i];
-      if ((e.type !== 'charger' && e.type !== 'boss') || e.aiState !== windupState) {
-        continue;
-      }
-
-      var isBossLine = e.type === 'boss';
-      var lineCfg = isBossLine ? bossChargeCfg : chargerCfg;
-      var zoneW = lineCfg.TELEGRAPH_ZONE_WIDTH;
-      var halfW = zoneW * 0.5;
-
-      var sx = e.telegraphStartX - viewLeft;
-      var sy = e.telegraphStartY - viewTop;
-      var ex = e.telegraphEndX - viewLeft;
-      var ey = e.telegraphEndY - viewTop;
-
-      var minX = sx < ex ? sx : ex;
-      var maxX = sx > ex ? sx : ex;
-      var minY = sy < ey ? sy : ey;
-      var maxY = sy > ey ? sy : ey;
-      if (maxX < -zoneW || minX > w + zoneW || maxY < -zoneW || minY > h + zoneW) {
-        continue;
-      }
-
-      var prog = e.telegraphProgress;
-      if (prog < 0) prog = 0;
-      if (prog > 1) prog = 1;
-      var dx = ex - sx;
-      var dy = ey - sy;
-      var len = Math.hypot(dx, dy);
-      if (len < 1) {
-        continue;
-      }
-      var ang = Math.atan2(dy, dx);
-      var fillLen = len * prog;
-      var pulseFlash = prog > 0.78 && Math.sin(prog * 44) > 0;
-
-      c.save();
-      c.translate(sx, sy);
-      c.rotate(ang);
-
-      // 1. 危险带半透明红底（清晰标示完整冲锋碰撞矩形）
-      c.fillStyle = lineCfg.TELEGRAPH_BG_COLOR;
-      c.fillRect(0, -halfW, len, zoneW);
-
-      // 2. 蓄力内部充能红光：从怪物脚下按进度向前填满整条矩形带
-      if (fillLen > 0.5) {
-        c.fillStyle = lineCfg.TELEGRAPH_CHARGE_COLOR;
-        c.fillRect(0, -halfW, fillLen, zoneW);
-      }
-
-      // 3. 内部方向指引箭头刻度（提示冲刺走向）
-      var chevStep = isBossLine ? 66 : 48;
-      var chevSize = halfW * 0.52;
-      c.strokeStyle = 'rgba(255, 132, 152, 0.34)';
-      c.lineWidth = isBossLine ? 2.4 : 1.6;
-      c.lineCap = 'round';
-      c.lineJoin = 'round';
-      c.beginPath();
-      for (var cxPos = chevStep * 0.7; cxPos < len - chevSize; cxPos += chevStep) {
-        c.moveTo(cxPos - chevSize * 0.55, -chevSize * 0.65);
-        c.lineTo(cxPos + chevSize * 0.45, 0);
-        c.lineTo(cxPos - chevSize * 0.55, chevSize * 0.65);
-      }
-      c.stroke();
-
-      // 4. 外框高亮红线（lighter 叠光外晕 + 清晰内框线，临近满槽闪烁高亮）
-      c.globalCompositeOperation = 'lighter';
-      c.strokeStyle = lineCfg.TELEGRAPH_BORDER_GLOW;
-      c.lineWidth = lineCfg.TELEGRAPH_BORDER_WIDTH * 2.5;
-      c.strokeRect(0, -halfW, len, zoneW);
-
-      c.strokeStyle = pulseFlash ? lineCfg.TELEGRAPH_PULSE_COLOR : lineCfg.TELEGRAPH_BORDER_COLOR;
-      c.lineWidth = lineCfg.TELEGRAPH_BORDER_WIDTH;
-      c.strokeRect(0, -halfW, len, zoneW);
-
-      // 5. 蓄力推进前沿高亮充能线
-      if (fillLen > 1 && fillLen < len) {
-        c.strokeStyle = lineCfg.TELEGRAPH_FRONT_COLOR;
-        c.lineWidth = isBossLine ? 3.2 : 2.2;
-        c.beginPath();
-        c.moveTo(fillLen, -halfW);
-        c.lineTo(fillLen, halfW);
-        c.stroke();
-      }
-
-      c.restore();
-
-      // 6. 脚底蓄力收缩锁定环
-      var ringR = e.radius * (1.32 - prog * 0.32);
-      c.strokeStyle = lineCfg.TELEGRAPH_RING_COLOR;
-      c.lineWidth = isBossLine ? 3.0 : 2.0;
-      c.beginPath();
-      c.ellipse(sx, sy + e.radius * 0.55, ringR, ringR * 0.52, 0, 0, TWO_PI);
-      c.stroke();
-    }
   }
 
-  // ---- 辅助：第 3 层持久地面区域池渲染（v1.5 降噪透明度 0.45~0.55 + 靠近 Boss 自动降透明防遮挡） ----
+  // ---- 辅助：第 3 层持久地面区域池渲染（Lv.4~5 满级地面 DoT 压低至 0.35~0.42 + 靠近 Boss 自动降透明防遮挡） ----
   function renderGroundZones(c, state) {
     if (!Game.Combat || !Game.Combat.getGroundZonePool) {
       return;
@@ -760,12 +651,19 @@
     var spikeGrowDur = frostCfg.spikeGrowDuration || 0.22;
     var spikeBaseH = frostCfg.spikeBaseHeight || 74;
 
-    var frostArrAlpha = zoneVis.FROST_ARRAY_ALPHA || 0.48;
-    var frostSpikeAlpha = zoneVis.FROST_SPIKE_ALPHA || 0.55;
-    var lavaCraterAlpha = zoneVis.LAVA_CRATER_ALPHA || 0.52;
-    var fireBlazeAlpha = zoneVis.FIRE_BLAZE_ALPHA || 0.46;
-    var lightCraterAlpha = zoneVis.LIGHTNING_CRATER_ALPHA || 0.52;
-    var elecRingAlpha = zoneVis.ELECTRIC_RING_ALPHA || 0.50;
+    var baseFrostArrAlpha = zoneVis.FROST_ARRAY_ALPHA || 0.42;
+    var baseFrostSpikeAlpha = zoneVis.FROST_SPIKE_ALPHA || 0.45;
+    var baseLavaCraterAlpha = zoneVis.LAVA_CRATER_ALPHA || 0.44;
+    var baseFireBlazeAlpha = zoneVis.FIRE_BLAZE_ALPHA || 0.41;
+    var baseLightCraterAlpha = zoneVis.LIGHTNING_CRATER_ALPHA || 0.44;
+    var baseElecRingAlpha = zoneVis.ELECTRIC_RING_ALPHA || 0.42;
+
+    var highFrostArrAlpha = zoneVis.HIGH_LV_FROST_ARRAY_ALPHA || 0.37;
+    var highFrostSpikeAlpha = zoneVis.HIGH_LV_FROST_SPIKE_ALPHA || 0.42;
+    var highLavaCraterAlpha = zoneVis.HIGH_LV_LAVA_CRATER_ALPHA || 0.40;
+    var highFireBlazeAlpha = zoneVis.HIGH_LV_FIRE_BLAZE_ALPHA || 0.36;
+    var highLightCraterAlpha = zoneVis.HIGH_LV_LIGHTNING_CRATER_ALPHA || 0.40;
+    var highElecRingAlpha = zoneVis.HIGH_LV_ELECTRIC_RING_ALPHA || 0.38;
 
     var activeBoss = state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
       ? state.boss.entity
@@ -802,6 +700,14 @@
         continue;
       }
 
+      var isHighLv = (z.level || 3) >= 4;
+      var frostArrAlpha = isHighLv ? highFrostArrAlpha : baseFrostArrAlpha;
+      var frostSpikeAlpha = isHighLv ? highFrostSpikeAlpha : baseFrostSpikeAlpha;
+      var lavaCraterAlpha = isHighLv ? highLavaCraterAlpha : baseLavaCraterAlpha;
+      var fireBlazeAlpha = isHighLv ? highFireBlazeAlpha : baseFireBlazeAlpha;
+      var lightCraterAlpha = isHighLv ? highLightCraterAlpha : baseLightCraterAlpha;
+      var elecRingAlpha = isHighLv ? highElecRingAlpha : baseElecRingAlpha;
+
       // 地面特效位于 Boss 碰撞半径附近时进一步降低绘制透明度，保证 Boss 本体与冲锋动作清晰可见
       if (activeBoss) {
         var bdx = z.x - activeBoss.x;
@@ -813,7 +719,7 @@
       }
 
       if (z.kind === 'frost') {
-        // 1. 发光极寒霜裂法阵地表（vfx_frost_array.png，降噪透明度 ~0.48）
+        // 1. 发光极寒霜裂法阵地表（vfx_frost_array.png，Lv.4~5 透明度 0.37）
         var arrSize = r * 2.12;
         if (imgFrostArr) {
           c.save();
@@ -871,7 +777,7 @@
           c.restore();
         }
       } else if (z.kind === 'fire') {
-        // 1. 熔岩焦黑凹坑（vfx_lava_crater.png，降噪透明度 ~0.52）
+        // 1. 熔岩焦黑凹坑（vfx_lava_crater.png，Lv.4~5 透明度 0.40）
         var craterW = r * 2.10;
         var craterH = imgLavaCrater ? craterW * (imgLavaCrater.naturalHeight / imgLavaCrater.naturalWidth) : r * 1.60;
         c.save();
@@ -889,7 +795,7 @@
         }
         c.restore();
 
-        // 2. 烈焰灼烧火海（vfx_fire_blaze.png，降噪透明度 ~0.46，避免过曝糊成一团）
+        // 2. 烈焰灼烧火海（vfx_fire_blaze.png，Lv.4~5 透明度 0.36，避免过曝糊成一团）
         if (imgFireBlaze) {
           var flicker = 1 + Math.sin(z.timer * 16 + z.seed) * 0.065;
           var swayX = Math.sin(z.timer * 11 + z.seed * 0.7) * 3.2;
@@ -903,7 +809,7 @@
           c.restore();
         }
       } else if (z.kind === 'electric') {
-        // 1. 雷击焦黑凹坑（vfx_lightning_crater.png，降噪透明度 ~0.52）
+        // 1. 雷击焦黑凹坑（vfx_lightning_crater.png，Lv.4~5 透明度 0.40）
         var lCraterW = r * 1.98;
         var lCraterH = imgLightCrater ? lCraterW * (imgLightCrater.naturalHeight / imgLightCrater.naturalWidth) : r * 1.48;
         c.save();
@@ -915,7 +821,7 @@
         }
         c.restore();
 
-        // 2. 感电雷纹电网（vfx_electric_ring.png，降噪透明度 ~0.50）
+        // 2. 感电雷纹电网（vfx_electric_ring.png，Lv.4~5 透明度 0.38）
         if (imgElecRing) {
           var elecPulse = 0.85 + 0.15 * Math.sin(z.timer * 38 + z.seed);
           var ringW = r * 2.18 * (0.97 + 0.04 * elecPulse);
@@ -2162,6 +2068,8 @@
     var swordCfg = cfg.WEAPONS.orbitSword;
     var swords = Game.Combat.getOrbitSwords();
     var lenMult = swordCfg.bladeVisualLengthMult || 1.20;
+    var maxGlowMult = swordCfg.maxGlowWidthMult || 0.85;
+    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
 
     c.save();
     c.lineCap = 'round';
@@ -2186,7 +2094,7 @@
       var visHalfLen = (sw.length * 0.5) * lenMult;
       var trailArc = isMax ? swordCfg.maxTrailArcRad : swordCfg.trailArcRad;
       var trailSegs = isMax ? swordCfg.maxTrailSegments : swordCfg.trailSegments;
-      var trailWMult = isMax ? swordCfg.maxTrailWidthMult : 1;
+      var trailWMult = isMax ? (swordCfg.maxTrailWidthMult || 1.12) : 1;
 
       // 局部坐标系尺寸（严格规范：剑柄在 -X、护手在 -X 近原点、剑身与剑尖沿 +X 朝外刺出）
       var hiltEndX = -visHalfLen * 0.56;
@@ -2197,11 +2105,10 @@
       var baseHalfW = 2.2 * sc;
       var guardHalfW = 5.6 * sc;
 
-      // 1. 剑气弧形拖尾：紧贴剑刃中后段（护手外侧到剑身约 72% 处），沿公转反方向拖出，
-      //    露锋利外端剑尖，同时叠加深色底边对比+高光白芯，确保压在冰环上也清晰锐利
+      // 1. 剑气弧形拖尾：紧贴剑刃中后段，沿公转反方向拖出；满级辉光宽度收敛约 15% 防糊屏
       var trailInnerR = Math.max(18, orbitR + guardX + visHalfLen * 0.10);
       var trailOuterR = orbitR + bladeTipX * 0.78;
-      var trailBand = Math.max(10, (trailOuterR - trailInnerR) * (isMax ? 1.08 : 0.96));
+      var trailBand = Math.max(10, (trailOuterR - trailInnerR) * (isMax ? 0.94 : 0.96));
       var trailMidR = (trailInnerR + trailOuterR) * 0.5;
       var trailHeadAngle = angle - 0.025;
 
@@ -2210,29 +2117,31 @@
       c.globalCompositeOperation = 'source-over';
       drawCometArcRibbon(
         c, pScreenX, pScreenY,
-        trailMidR + trailBand * 0.52,
-        trailMidR - trailBand * 0.52,
+        trailMidR + trailBand * 0.48,
+        trailMidR - trailBand * 0.48,
         trailHeadAngle,
         trailArc * 0.72,
         Math.max(6, trailSegs - 2),
-        isMax ? 'rgba(60, 20, 4, 0.32)' : 'rgba(6, 22, 54, 0.34)'
+        isMax ? 'rgba(60, 20, 4, 0.30)' : 'rgba(6, 22, 54, 0.34)'
       );
 
-      // 1b. 三层 lighter 发光剑气扫带（外晕 -> 高饱和主带 -> 亮白锋芒芯）
+      // 1b. lighter 发光剑气扫带（lowPerfMode 跳过最外层多余宽辉光，保留清晰中层与亮白锋芒芯）
       c.globalCompositeOperation = 'lighter';
+      if (!skipOuterGlow) {
+        drawCometArcRibbon(
+          c, pScreenX, pScreenY,
+          trailMidR + trailBand * (isMax ? 0.50 : 0.56) * trailWMult,
+          trailMidR - trailBand * (isMax ? 0.44 : 0.50) * trailWMult,
+          trailHeadAngle,
+          trailArc,
+          trailSegs,
+          isMax ? swordCfg.maxTrailGlowColor : swordCfg.trailGlowColor
+        );
+      }
       drawCometArcRibbon(
         c, pScreenX, pScreenY,
-        trailMidR + trailBand * 0.58 * trailWMult,
-        trailMidR - trailBand * 0.52 * trailWMult,
-        trailHeadAngle,
-        trailArc,
-        trailSegs,
-        isMax ? swordCfg.maxTrailGlowColor : swordCfg.trailGlowColor
-      );
-      drawCometArcRibbon(
-        c, pScreenX, pScreenY,
-        trailMidR + trailBand * 0.38,
-        trailMidR - trailBand * 0.34,
+        trailMidR + trailBand * (isMax ? 0.34 : 0.38),
+        trailMidR - trailBand * (isMax ? 0.30 : 0.34),
         trailHeadAngle,
         trailArc * 0.80,
         trailSegs,
@@ -2240,8 +2149,8 @@
       );
       drawCometArcRibbon(
         c, pScreenX, pScreenY,
-        trailMidR + trailBand * 0.16,
-        trailMidR - trailBand * 0.14,
+        trailMidR + trailBand * 0.15,
+        trailMidR - trailBand * 0.13,
         trailHeadAngle,
         trailArc * 0.54,
         Math.max(6, trailSegs - 3),
@@ -2275,14 +2184,16 @@
       c.closePath();
 
       c.strokeStyle = outlineCol;
-      c.lineWidth = isMax ? 4.4 : 3.8;
+      c.lineWidth = isMax ? 4.2 : 3.8;
       c.stroke();
 
-      // 2b. 外层宽光晕（lighter 叠光）
+      // 2b. 外层宽光晕（lowPerfMode 下跳过多余 lighter 外晕；满级辉光收敛 15%）
       c.globalCompositeOperation = 'lighter';
-      c.strokeStyle = glowCol;
-      c.lineWidth = isMax ? 9.4 : 6.8;
-      c.stroke();
+      if (!skipOuterGlow) {
+        c.strokeStyle = glowCol;
+        c.lineWidth = isMax ? 9.4 * maxGlowMult : 6.8;
+        c.stroke();
+      }
 
       // 2c. 中层高饱和剑身与锋利亮边
       c.fillStyle = bladeFill;
@@ -3416,6 +3327,178 @@
     c.restore();
   }
 
+  // ---- 第 6.5 层（最高战斗预警层）：所有敌方危险预警严格绘制在全部武器特效之上（火海/冰阵/电网/飞剑/闪电/大招激光） ----
+  function renderLayer6bEnemyDangerTelegraphs(c, state) {
+    if (!Game.Combat) {
+      return;
+    }
+    var pool = Game.Combat.getEnemyPool();
+    if (!pool || pool.activeCount === 0) {
+      return;
+    }
+
+    var cfg = Game.CONFIG;
+    var w = cfg.CANVAS.DESIGN_WIDTH;
+    var h = cfg.CANVAS.DESIGN_HEIGHT;
+    var viewLeft = state.camera.x - w * 0.5;
+    var viewTop = state.camera.y - h * 0.5;
+    var chargerCfg = cfg.ENEMIES.CHARGER;
+    var bossCfg = cfg.BOSS;
+    var bossChargeCfg = bossCfg.CHARGE;
+    var bossVis = bossCfg.VISUAL;
+    var windupState = Game.Combat.AI_STATE.WINDUP;
+    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    var t = (state && state.elapsedTime) || 0;
+
+    var items = pool.items;
+    var count = pool.activeCount;
+
+    // 1. 关底 Boss 脚底常驻高对比脉冲危险红圈（严格置顶压过满级火海/冰阵/电网/飞剑，确保任何特效下位置与判定清晰）
+    var activeBoss = state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
+      ? state.boss.entity
+      : null;
+    if (activeBoss) {
+      var bsx = activeBoss.x - viewLeft;
+      var bsy = activeBoss.y - viewTop;
+      var br = activeBoss.radius;
+      if (bsx >= -br * 2.5 && bsx <= w + br * 2.5 && bsy >= -br * 2.5 && bsy <= h + br * 2.5) {
+        var isP2 = activeBoss.bossPhase >= 2 || state.boss.phase >= 2;
+        var ringPulse = 1 + Math.sin(t * bossVis.DANGER_RING_PULSE_FREQ) * 0.07;
+        var ringR = br * bossVis.DANGER_RING_RADIUS_MULT * ringPulse;
+        c.save();
+        c.translate(bsx, bsy + br * 0.68);
+        c.fillStyle = bossVis.DANGER_RING_FILL;
+        c.beginPath();
+        c.ellipse(0, 0, ringR, ringR * 0.44, 0, 0, TWO_PI);
+        c.fill();
+
+        if (!skipOuterGlow) {
+          c.save();
+          c.globalCompositeOperation = 'lighter';
+          c.strokeStyle = 'rgba(255, 42, 78, 0.44)';
+          c.lineWidth = isP2 ? 7.0 : 5.6;
+          c.beginPath();
+          c.ellipse(0, 0, ringR, ringR * 0.44, 0, 0, TWO_PI);
+          c.stroke();
+          c.restore();
+        }
+
+        c.strokeStyle = isP2 ? bossVis.OUTLINE_P2 : bossVis.OUTLINE_P1;
+        c.lineWidth = isP2 ? 3.8 : 3.2;
+        c.beginPath();
+        c.ellipse(0, 0, ringR, ringR * 0.44, 0, 0, TWO_PI);
+        c.stroke();
+
+        c.strokeStyle = bossVis.DANGER_RING_GOLD;
+        c.lineWidth = 1.6;
+        c.beginPath();
+        c.ellipse(0, 0, ringR * 0.82, ringR * 0.36, 0, 0, TWO_PI);
+        c.stroke();
+        c.restore();
+      }
+    }
+
+    // 2. 冲锋怪与关底 Boss「充能红框危险带」（精确碰撞宽度矩形 + 由脚下向前充能填满 + 高亮红框）
+    for (var i = 0; i < count; i++) {
+      var e = items[i];
+      if ((e.type !== 'charger' && e.type !== 'boss') || e.aiState !== windupState) {
+        continue;
+      }
+
+      var isBossLine = e.type === 'boss';
+      var lineCfg = isBossLine ? bossChargeCfg : chargerCfg;
+      var zoneW = lineCfg.TELEGRAPH_ZONE_WIDTH;
+      var halfW = zoneW * 0.5;
+
+      var sx = e.telegraphStartX - viewLeft;
+      var sy = e.telegraphStartY - viewTop;
+      var ex = e.telegraphEndX - viewLeft;
+      var ey = e.telegraphEndY - viewTop;
+
+      var minX = sx < ex ? sx : ex;
+      var maxX = sx > ex ? sx : ex;
+      var minY = sy < ey ? sy : ey;
+      var maxY = sy > ey ? sy : ey;
+      if (maxX < -zoneW || minX > w + zoneW || maxY < -zoneW || minY > h + zoneW) {
+        continue;
+      }
+
+      var prog = e.telegraphProgress;
+      if (prog < 0) prog = 0;
+      if (prog > 1) prog = 1;
+      var dx = ex - sx;
+      var dy = ey - sy;
+      var len = Math.hypot(dx, dy);
+      if (len < 1) {
+        continue;
+      }
+      var ang = Math.atan2(dy, dx);
+      var fillLen = len * prog;
+      var pulseFlash = prog > 0.78 && Math.sin(prog * 44) > 0;
+
+      c.save();
+      c.translate(sx, sy);
+      c.rotate(ang);
+
+      // 2a. 危险带半透明红底（清晰标示完整冲锋碰撞矩形）
+      c.fillStyle = lineCfg.TELEGRAPH_BG_COLOR;
+      c.fillRect(0, -halfW, len, zoneW);
+
+      // 2b. 蓄力内部充能红光：从怪物脚下按进度向前填满整条矩形带
+      if (fillLen > 0.5) {
+        c.fillStyle = lineCfg.TELEGRAPH_CHARGE_COLOR;
+        c.fillRect(0, -halfW, fillLen, zoneW);
+      }
+
+      // 2c. 内部方向指引箭头刻度（提示冲刺走向）
+      var chevStep = isBossLine ? 66 : 48;
+      var chevSize = halfW * 0.52;
+      c.strokeStyle = 'rgba(255, 132, 152, 0.42)';
+      c.lineWidth = isBossLine ? 2.4 : 1.6;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.beginPath();
+      for (var cxPos = chevStep * 0.7; cxPos < len - chevSize; cxPos += chevStep) {
+        c.moveTo(cxPos - chevSize * 0.55, -chevSize * 0.65);
+        c.lineTo(cxPos + chevSize * 0.45, 0);
+        c.lineTo(cxPos - chevSize * 0.55, chevSize * 0.65);
+      }
+      c.stroke();
+
+      // 2d. 外框高亮红线（lowPerfMode 跳过宽外晕，保留锐利主红框与冲锋充能前沿）
+      c.globalCompositeOperation = 'lighter';
+      if (!skipOuterGlow) {
+        c.strokeStyle = lineCfg.TELEGRAPH_BORDER_GLOW;
+        c.lineWidth = lineCfg.TELEGRAPH_BORDER_WIDTH * 2.5;
+        c.strokeRect(0, -halfW, len, zoneW);
+      }
+
+      c.strokeStyle = pulseFlash ? lineCfg.TELEGRAPH_PULSE_COLOR : lineCfg.TELEGRAPH_BORDER_COLOR;
+      c.lineWidth = lineCfg.TELEGRAPH_BORDER_WIDTH;
+      c.strokeRect(0, -halfW, len, zoneW);
+
+      // 2e. 蓄力推进前沿高亮充能线
+      if (fillLen > 1 && fillLen < len) {
+        c.strokeStyle = lineCfg.TELEGRAPH_FRONT_COLOR;
+        c.lineWidth = isBossLine ? 3.2 : 2.2;
+        c.beginPath();
+        c.moveTo(fillLen, -halfW);
+        c.lineTo(fillLen, halfW);
+        c.stroke();
+      }
+
+      c.restore();
+
+      // 2f. 脚底蓄力收缩锁定环
+      var ringR2 = e.radius * (1.32 - prog * 0.32);
+      c.strokeStyle = lineCfg.TELEGRAPH_RING_COLOR;
+      c.lineWidth = isBossLine ? 3.0 : 2.0;
+      c.beginPath();
+      c.ellipse(sx, sy + e.radius * 0.55, ringR2, ringR2 * 0.52, 0, 0, TWO_PI);
+      c.stroke();
+    }
+  }
+
   Game.Renderer = {
     init: function (targetCanvas, targetFrame) {
       canvas = targetCanvas;
@@ -3464,7 +3547,7 @@
     },
 
     /**
-     * 严格遵循 7 层渲染铁律从底到顶绘制（震屏仅作用于 1~6 世界层，不震动第 7 层摇杆；后半环飞剑与激光光束绘于主角下方杜绝遮挡）
+     * 严格遵循渲染层级规范：敌方危险预警（红线/红框/Boss危险红圈）独立置顶于全部武器特效之上
      */
     render: function (state) {
       if (!ctx) {
@@ -3493,11 +3576,11 @@
 
       // (1) 深色竞技场网格背景（随关卡切换配色）
       renderLayer1Background(ctx, state);
-      // (2) 地面掉落物（经验豆 + 回血药 + 奇遇宝箱）与充能红框危险带
+      // (2) 地面掉落物（经验豆 + 回血药 + 奇遇宝箱）
       renderLayer2GroundAndDrops(ctx, state);
-      // (3) 持久地面阵地（冰霜法阵+冰锥簇 / 熔岩焦坑+火海 / 雷击焦坑+感电电网）与底层范围特效
+      // (3) 持久地面阵地（冰霜法阵+冰锥簇 / 熔岩焦坑+火海 / 雷击焦坑+感电电网，Lv.4~5 透明度 0.35~0.42）与底层范围特效
       renderLayer3BottomEffects(ctx, state);
-      // (4) 怪物层（含冻伤冰晶、灼伤火光、感电跳动电弧）
+      // (4) 怪物层（含冻伤冰晶、灼伤火光、感电跳动电弧、Boss 二阶段减伤护盾）
       renderLayer4Enemies(ctx, state);
       // (4.5) 后半环径向飞剑 + 龟派气功扫射激光（压过怪物但绝不遮挡第 5 层主角本体）
       renderOrbitSwordsHalf(ctx, state, true);
@@ -3506,6 +3589,8 @@
       renderLayer5Player(ctx, state);
       // (6) 前半环径向飞剑 / 天雷 / 天降陨石 / 闪电 / 火球 / 粒子 / 偏移飘字 / 屏外宝箱箭头
       renderLayer6TopEffects(ctx, state);
+      // (6.5) 最高战斗预警层：冲锋怪红框预警带 / Boss 冲锋红框预警带 / Boss 脚底危险红圈（严格压过全部武器特效）
+      renderLayer6bEnemyDangerTelegraphs(ctx, state);
 
       ctx.restore();
 

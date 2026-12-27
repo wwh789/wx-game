@@ -22,13 +22,31 @@
     fpsWindowSum = 0;
   }
 
+  function sanitizeStageStars(rawStars) {
+    var out = {};
+    if (!rawStars || typeof rawStars !== 'object') {
+      return out;
+    }
+    var keys = Object.keys(rawStars);
+    for (var i = 0; i < keys.length; i++) {
+      var k = String(keys[i]);
+      var v = parseInt(rawStars[k], 10);
+      if (!isNaN(v) && v >= 1) {
+        out[k] = v > 3 ? 3 : v;
+      }
+    }
+    return out;
+  }
+
   function loadMetaProgress() {
     var cfg = Game.CONFIG;
     var totalStages = cfg.STAGES ? cfg.STAGES.length : 10;
     var defStage = (cfg.META && cfg.META.DEFAULT_STAGE) || 1;
     var result = {
       maxUnlockedStage: defStage,
-      clearedStageCount: 0
+      clearedStageCount: 0,
+      stageStars: {},
+      pendingNextRunBlessing: false
     };
 
     try {
@@ -46,6 +64,8 @@
             if (!isNaN(cleared) && cleared >= 0) {
               result.clearedStageCount = Math.min(totalStages, cleared);
             }
+            result.stageStars = sanitizeStageStars(parsed.stageStars);
+            result.pendingNextRunBlessing = !!parsed.pendingNextRunBlessing;
           }
         }
       }
@@ -66,7 +86,9 @@
           key,
           JSON.stringify({
             maxUnlockedStage: meta.maxUnlockedStage,
-            clearedStageCount: meta.clearedStageCount
+            clearedStageCount: meta.clearedStageCount,
+            stageStars: sanitizeStageStars(meta.stageStars),
+            pendingNextRunBlessing: !!meta.pendingNextRunBlessing
           })
         );
       }
@@ -134,12 +156,14 @@
     var initialFps = cfg.LOOP.INITIAL_FPS;
     var firstThreshold = cfg.EXP.LEVEL_THRESHOLDS[0];
     var totalStages = cfg.STAGES.length;
-    var onbCfg = cfg.ONBOARDING || { MOVE_TIP_DURATION: 3.0 };
+    var onbCfg = cfg.ONBOARDING || { MOVE_TIP_DURATION: 4.0, ULT_READY_TIP_DURATION: 8.0 };
 
     var loaded = existingMeta || loadMetaProgress();
     var onbSaved = existingOnboarding || loadOnboardingProgress();
     var maxUnlocked = Math.min(totalStages, Math.max(1, loaded.maxUnlockedStage || 1));
     var clearedCount = Math.min(totalStages, Math.max(0, loaded.clearedStageCount || 0));
+    var stageStars = sanitizeStageStars(loaded.stageStars);
+    var pendingBlessing = !!loaded.pendingNextRunBlessing;
     var curStage = targetStage !== undefined
       ? Math.min(totalStages, Math.max(1, targetStage))
       : maxUnlocked;
@@ -155,13 +179,17 @@
       meta: {
         currentStage: curStage,
         maxUnlockedStage: maxUnlocked,
-        clearedStageCount: clearedCount
+        clearedStageCount: clearedCount,
+        stageStars: stageStars,
+        pendingNextRunBlessing: pendingBlessing
       },
       onboarding: {
         moveDone: !!onbSaved.moveDone,
         ultDone: !!onbSaved.ultDone,
         moveTipActive: shouldShowMoveTip,
-        moveTipTimer: shouldShowMoveTip ? (onbCfg.MOVE_TIP_DURATION || 3.0) : 0,
+        moveTipTimer: shouldShowMoveTip ? (onbCfg.MOVE_TIP_DURATION || 4.0) : 0,
+        ultTipShown: false,
+        ultTipTimer: 0,
         laserHintActive: false
       },
       perf: {
@@ -236,7 +264,9 @@
       chest: {
         timer: 0,
         ready: false,
-        pendingOpens: 0
+        pendingOpens: 0,
+        rerollUsed: 0,
+        blessingPendingOpens: 0
       },
       weapons: {
         orbitSword: wInit.orbitSword || 0,
@@ -300,7 +330,10 @@
         finished: false,
         victory: false,
         reason: '', // 'boss_killed' | 'defeat'
-        isFirstClear: false
+        isFirstClear: false,
+        starsEarned: 0,
+        bestStars: stageStars[String(curStage)] || 0,
+        blessingClaimed: false
       },
       combat: {
         activeEnemyCount: 0,
@@ -312,6 +345,7 @@
       debug: {
         fps: initialFps,
         fpsText: 'FPS: ' + initialFps,
+        lowPerfMode: false,
         frameCount: 0,
         sampleTimer: 0
       }
@@ -321,7 +355,9 @@
   function resetStateInPlace(target, stageNum) {
     var keepMeta = {
       maxUnlockedStage: target.meta.maxUnlockedStage,
-      clearedStageCount: target.meta.clearedStageCount
+      clearedStageCount: target.meta.clearedStageCount,
+      stageStars: target.meta.stageStars,
+      pendingNextRunBlessing: target.meta.pendingNextRunBlessing
     };
     var keepOnb = target.onboarding
       ? { moveDone: target.onboarding.moveDone, ultDone: target.onboarding.ultDone }
@@ -349,11 +385,22 @@
     target.revive = fresh.revive;
     target.result = fresh.result;
     target.combat = fresh.combat;
+    target.debug.lowPerfMode = false;
     target.debug.frameCount = 0;
     target.debug.sampleTimer = 0;
   }
 
   var state = createInitialState();
+
+  function consumePendingBlessingIfAny() {
+    if (state.meta && state.meta.pendingNextRunBlessing) {
+      state.meta.pendingNextRunBlessing = false;
+      saveMetaProgress(state.meta);
+      if (state.chest) {
+        state.chest.blessingPendingOpens = 1;
+      }
+    }
+  }
 
   function setPauseState(isPaused, reason) {
     state.paused = isPaused;
@@ -369,18 +416,45 @@
   function enterResult(isVictory, reason) {
     var victory = !!isVictory;
     var isFirstClear = false;
+    var starsEarned = 0;
+    var bestStars = 0;
 
-    if (victory && state.meta) {
+    if (state.meta) {
       var totalStages = Game.CONFIG.STAGES.length;
       var curStage = state.meta.currentStage;
-      // 仅首次通关该关卡时累加永久基础攻击加成与解锁下一关，防止重复刷低关无限叠攻
-      if (curStage > state.meta.clearedStageCount) {
-        isFirstClear = true;
-        state.meta.clearedStageCount = Math.min(totalStages, curStage);
-        state.meta.maxUnlockedStage = Math.min(totalStages, Math.max(state.meta.maxUnlockedStage, curStage + 1));
-        saveMetaProgress(state.meta);
-        if (Game.Combat) {
-          Game.Combat.recalcPlayerStats(state, 0);
+      var stageKey = String(curStage);
+      if (!state.meta.stageStars) {
+        state.meta.stageStars = {};
+      }
+      bestStars = state.meta.stageStars[stageKey] || 0;
+
+      if (victory) {
+        // 1★: 击败 Boss 通关；2★: 未用复活；3★: 未用复活且终局血量 >= 40%
+        starsEarned = 1;
+        var noRevive = !state.revive || state.revive.usedCount === 0;
+        var hpRatio = state.player && state.player.maxHp > 0 ? (state.player.hp / state.player.maxHp) : 0;
+        var star3Ratio = (Game.CONFIG.RESULT_INCENTIVE && Game.CONFIG.RESULT_INCENTIVE.STAR_3_MIN_HP_RATIO) || 0.40;
+        if (noRevive) {
+          starsEarned = hpRatio >= star3Ratio ? 3 : 2;
+        }
+        var metaChanged = false;
+        if (starsEarned > bestStars) {
+          bestStars = starsEarned;
+          state.meta.stageStars[stageKey] = bestStars;
+          metaChanged = true;
+        }
+        // 仅首次通关该关卡时累加永久基础攻击加成与解锁下一关，防止重复刷低关无限叠攻
+        if (curStage > state.meta.clearedStageCount) {
+          isFirstClear = true;
+          state.meta.clearedStageCount = Math.min(totalStages, curStage);
+          state.meta.maxUnlockedStage = Math.min(totalStages, Math.max(state.meta.maxUnlockedStage, curStage + 1));
+          metaChanged = true;
+          if (Game.Combat) {
+            Game.Combat.recalcPlayerStats(state, 0);
+          }
+        }
+        if (metaChanged) {
+          saveMetaProgress(state.meta);
         }
       }
     }
@@ -389,6 +463,9 @@
     state.result.victory = victory;
     state.result.reason = reason || (victory ? 'boss_killed' : 'defeat');
     state.result.isFirstClear = isFirstClear;
+    state.result.starsEarned = starsEarned;
+    state.result.bestStars = bestStars;
+    state.result.blessingClaimed = false;
 
     setPauseState(true, 'result');
     if (Game.UI) {
@@ -403,6 +480,18 @@
   function openNextUpgradeIfPending() {
     if (state.result.finished) {
       return false;
+    }
+
+    // 0. 开局赐福免费三选一（来自上局结算页领取的下局赐福激励）
+    if (state.chest && state.chest.blessingPendingOpens > 0) {
+      state.chest.blessingPendingOpens -= 1;
+      setPauseState(true, 'levelup');
+      var blessingChoices = Game.Combat.rollUpgradeChoices(state);
+      if (Game.UI) {
+        Game.UI.forceRefresh(state);
+        Game.UI.showUpgradeModal(state, blessingChoices, 'blessing');
+      }
+      return true;
     }
 
     // 1. 优先弹出「奇遇宝箱 · 免费三选一」（不消耗也不重置当前经验条）
@@ -433,6 +522,49 @@
     }
 
     return false;
+  }
+
+  function handleChestReroll(currentChoices) {
+    if (state.pauseReason !== 'levelup' || !state.chest) {
+      return null;
+    }
+    var maxRerolls = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.MAX_REROLLS_PER_RUN) || 1;
+    if (state.chest.rerollUsed >= maxRerolls) {
+      return null;
+    }
+    state.chest.rerollUsed += 1;
+    var excludeIds = [];
+    if (currentChoices && currentChoices.length) {
+      for (var i = 0; i < currentChoices.length; i++) {
+        if (currentChoices[i] && currentChoices[i].id) {
+          excludeIds.push(currentChoices[i].id);
+        }
+      }
+    }
+    var nextChoices = Game.Combat.rollUpgradeChoices(state, {
+      excludeIds: excludeIds,
+      preferHighTier: true
+    });
+    if (Game.UI) {
+      Game.UI.showUpgradeModal(state, nextChoices, 'chest');
+    }
+    return nextChoices;
+  }
+
+  function handleClaimNextRunBlessing() {
+    if (state.pauseReason !== 'result' || !state.result || !state.meta) {
+      return false;
+    }
+    if (state.result.blessingClaimed) {
+      return false;
+    }
+    state.result.blessingClaimed = true;
+    state.meta.pendingNextRunBlessing = true;
+    saveMetaProgress(state.meta);
+    if (Game.UI) {
+      Game.UI.showResultModal(state);
+    }
+    return true;
   }
 
   function handleSelectUpgrade(choice) {
@@ -491,6 +623,7 @@
       state.progression.expToNext = Game.Combat.getExpForLevel(state.progression.level);
       Game.Combat.recalcPlayerStats(state, 0);
     }
+    consumePendingBlessingIfAny();
     if (Game.Input) {
       Game.Input.reset();
     }
@@ -561,6 +694,19 @@
     }
   }
 
+  function dismissUltOnboarding() {
+    var onb = state.onboarding;
+    if (!onb || onb.ultDone) {
+      return;
+    }
+    onb.ultDone = true;
+    onb.ultTipTimer = 0;
+    saveOnboardingProgress(onb);
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+    }
+  }
+
   function handleUltimate() {
     if (state.paused) {
       return;
@@ -569,6 +715,7 @@
     if (Game.Combat && Game.Combat.triggerUltimate(state)) {
       if (state.onboarding && !state.onboarding.ultDone) {
         state.onboarding.ultDone = true;
+        state.onboarding.ultTipTimer = 0;
         state.onboarding.laserHintActive = true;
         saveOnboardingProgress(state.onboarding);
       }
@@ -612,20 +759,24 @@
 
     if (dbg.sampleTimer >= loopCfg.FPS_SAMPLE_INTERVAL) {
       dbg.fps = Math.round(slidingFps);
-      dbg.fpsText = 'FPS: ' + dbg.fps;
+      dbg.fpsText = 'FPS: ' + dbg.fps + (state.perf && state.perf.lowPerfMode ? ' [LP]' : '');
       dbg.frameCount = 0;
       dbg.sampleTimer = 0;
     }
 
-    // 强化动态降质保护：滑动平均 FPS 连续 1.0s < 24 自动降 DPR 至 1.0、关残影与脚下尘土、装饰粒子减半
+    // 动态降质保护：滑动平均 FPS 连续 1.0s < 28 自动降 DPR 至 1.0、跳过多余 lighter 外晕发光、关残影与装饰微粒减量
     if (guardCfg && state.perf && !state.paused && fpsWindowCount >= 6) {
       if (slidingFps < guardCfg.LOW_FPS_THRESHOLD) {
         state.perf.lowFpsAccum += rawDt;
         state.perf.recoverFpsAccum = 0;
         if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= guardCfg.LOW_FPS_TRIGGER_DURATION) {
           state.perf.lowPerfMode = true;
+          dbg.lowPerfMode = true;
           if (Game.Renderer && Game.Renderer.setDprCap) {
             Game.Renderer.setDprCap(cfg.CANVAS.LOW_PERF_DPR || 1.0);
+          }
+          if (typeof console !== 'undefined' && console.info) {
+            console.info('[PerfGuard] lowPerfMode ON (slidingFps=' + Math.round(slidingFps) + ', threshold=' + guardCfg.LOW_FPS_THRESHOLD + ')');
           }
         }
       } else if (slidingFps >= guardCfg.RECOVER_FPS_THRESHOLD) {
@@ -635,15 +786,20 @@
           var recoverDur = guardCfg.RECOVER_DURATION || 4.0;
           if (state.perf.recoverFpsAccum >= recoverDur) {
             state.perf.lowPerfMode = false;
+            dbg.lowPerfMode = false;
             state.perf.recoverFpsAccum = 0;
             if (Game.Renderer && Game.Renderer.setDprCap) {
               Game.Renderer.setDprCap(cfg.CANVAS.MAX_DPR);
+            }
+            if (typeof console !== 'undefined' && console.info) {
+              console.info('[PerfGuard] lowPerfMode OFF (slidingFps=' + Math.round(slidingFps) + ')');
             }
           }
         }
       } else {
         state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - rawDt * 0.5);
       }
+      dbg.lowPerfMode = !!state.perf.lowPerfMode;
     }
   }
 
@@ -838,6 +994,23 @@
       state.onboarding.laserHintActive = false;
     }
 
+    // 大招首次就绪气泡：弹出后 8 秒自动淡出并永久关闭（期间玩家点击释放大招同样立刻关闭）
+    if (state.onboarding && !state.onboarding.ultDone && !state.onboarding.moveTipActive) {
+      var ultState = state.ultimate;
+      var ultBubbleActive = !!(ultState && ultState.cooldownTimer <= 0 && ultState.phase === 'idle');
+      if (ultBubbleActive) {
+        if (!state.onboarding.ultTipShown) {
+          var onbCfg = Game.CONFIG.ONBOARDING;
+          state.onboarding.ultTipShown = true;
+          state.onboarding.ultTipTimer = (onbCfg && onbCfg.ULT_READY_TIP_DURATION) || 8.0;
+        }
+        state.onboarding.ultTipTimer -= dt;
+        if (state.onboarding.ultTipTimer <= 0) {
+          dismissUltOnboarding();
+        }
+      }
+    }
+
     // 1. 优先判定主角血量归零（Boss 已击杀处于 0.6s 庆祝演出期间除外）
     if (state.player.hp <= 0 && !state.boss.defeated) {
       if (state.revive.usedCount < Game.CONFIG.REVIVE.MAX_USES) {
@@ -862,8 +1035,11 @@
       return;
     }
 
-    // 3. 检测宝箱奇遇抽卡或升级三选一：立刻暂停战斗弹出三选一卡牌
-    if ((state.chest && state.chest.pendingOpens > 0) || state.progression.pendingLevelUps > 0) {
+    // 3. 检测开局赐福、宝箱奇遇抽卡或升级三选一：立刻暂停战斗弹出三选一卡牌
+    if (
+      (state.chest && (state.chest.blessingPendingOpens > 0 || state.chest.pendingOpens > 0)) ||
+      state.progression.pendingLevelUps > 0
+    ) {
       openNextUpgradeIfPending();
       return;
     }
@@ -933,12 +1109,15 @@
       state.progression.expToNext = Game.Combat.getExpForLevel(state.progression.level);
       Game.Combat.recalcPlayerStats(state, 0);
     }
+    consumePendingBlessingIfAny();
     if (Game.UI) {
       Game.UI.init(state, {
         onUltimate: handleUltimate,
         onTogglePause: handleTogglePause,
         onResume: handleResume,
         onSelectUpgrade: handleSelectUpgrade,
+        onChestReroll: handleChestReroll,
+        onClaimBlessing: handleClaimNextRunBlessing,
         onConfirmRevive: handleConfirmRevive,
         onDeclineRevive: handleDeclineRevive,
         onNextStage: handleNextStage,

@@ -51,6 +51,7 @@
   var upgradeKickerEl = null;
   var upgradeTitleEl = null;
   var upgradeCardsEl = null;
+  var chestRerollBtnEl = null;
 
   var pauseModalEl = null;
   var pauseSummaryEl = null;
@@ -63,6 +64,9 @@
 
   var resultModalEl = null;
   var resultBadgeEl = null;
+  var resultStarsWrapEl = null;
+  var resultStarsRowEl = null;
+  var resultStarHintEl = null;
   var resultTitleEl = null;
   var resultSubtitleEl = null;
   var resultRewardEl = null;
@@ -71,14 +75,23 @@
   var resultKillsEl = null;
   var resultLevelEl = null;
   var resultProgressHintEl = null;
+  var resultBlessingBtnEl = null;
+  var resultBlessingStatusEl = null;
   var nextStageBtnEl = null;
   var restartBtnEl = null;
 
   var showFps = true;
   var activeChoices = null;
+  var activeUpgradeSource = 'levelup';
   var onSelectUpgradeCb = null;
+  var onChestRerollCb = null;
+  var onClaimBlessingCb = null;
   var reviveLoading = false;
   var reviveTimerId = 0;
+  var rerollLoading = false;
+  var rerollTimerId = 0;
+  var blessingLoading = false;
+  var blessingTimerId = 0;
 
   // 脏检查缓存，避免无变化时频繁操作 DOM
   var lastExpPct = -1;
@@ -294,9 +307,15 @@
       }
     }
 
-    // 3b. 关卡徽章与永久基础攻击加成
+    // 3b. 关卡徽章（含历史最高星级）与永久基础攻击加成
     var stageInfo = getStageMetaInfo(state);
-    var stageStr = '第' + stageInfo.stage + '关 · ' + stageInfo.arenaName;
+    var stageStarsMap = state && state.meta && state.meta.stageStars;
+    var bestStageStars = stageStarsMap ? (stageStarsMap[String(stageInfo.stage)] || 0) : 0;
+    var starSuffix = '';
+    if (bestStageStars > 0) {
+      starSuffix = ' ' + '★'.repeat(bestStageStars) + '☆'.repeat(Math.max(0, 3 - bestStageStars));
+    }
+    var stageStr = '第' + stageInfo.stage + '关 · ' + stageInfo.arenaName + starSuffix;
     if (stageStr !== lastStageText) {
       lastStageText = stageStr;
       if (stageBadgeEl) {
@@ -611,6 +630,8 @@
     init: function (state, callbacks) {
       var cbs = callbacks || {};
       onSelectUpgradeCb = cbs.onSelectUpgrade || null;
+      onChestRerollCb = cbs.onChestReroll || null;
+      onClaimBlessingCb = cbs.onClaimBlessing || null;
       showFps = Game.CONFIG.HUD.DEFAULT_SHOW_FPS;
 
       expFillEl = document.getElementById('exp-bar-fill');
@@ -673,6 +694,7 @@
       upgradeKickerEl = document.getElementById('upgrade-kicker');
       upgradeTitleEl = document.getElementById('upgrade-title');
       upgradeCardsEl = document.getElementById('upgrade-cards');
+      chestRerollBtnEl = document.getElementById('btn-chest-reroll');
 
       pauseModalEl = document.getElementById('pause-modal');
       pauseSummaryEl = document.getElementById('pause-summary');
@@ -685,6 +707,9 @@
 
       resultModalEl = document.getElementById('result-modal');
       resultBadgeEl = document.getElementById('result-badge');
+      resultStarsWrapEl = document.getElementById('result-stars-wrap');
+      resultStarsRowEl = document.getElementById('result-stars-row');
+      resultStarHintEl = document.getElementById('result-star-hint');
       resultTitleEl = document.getElementById('result-title');
       resultSubtitleEl = document.getElementById('result-subtitle');
       resultRewardEl = document.getElementById('result-reward-banner');
@@ -693,6 +718,8 @@
       resultKillsEl = document.getElementById('result-kills');
       resultLevelEl = document.getElementById('result-level');
       resultProgressHintEl = document.getElementById('result-progress-hint');
+      resultBlessingBtnEl = document.getElementById('btn-result-blessing');
+      resultBlessingStatusEl = document.getElementById('result-blessing-status');
       nextStageBtnEl = document.getElementById('btn-next-stage');
       restartBtnEl = document.getElementById('btn-restart');
 
@@ -773,6 +800,59 @@
         });
       }
 
+      if (chestRerollBtnEl) {
+        chestRerollBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        chestRerollBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        chestRerollBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        chestRerollBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          chestRerollBtnEl.blur();
+          if (rerollLoading || activeUpgradeSource !== 'chest') {
+            return;
+          }
+          rerollLoading = true;
+          chestRerollBtnEl.disabled = true;
+          chestRerollBtnEl.classList.add('is-loading');
+          chestRerollBtnEl.textContent = '模拟广告加载中...';
+          var adDur = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.REROLL_AD_DURATION) || 0.5;
+          var loadMs = Math.max(0, Math.round(adDur * 1000));
+          var snapshotChoices = activeChoices ? activeChoices.slice() : [];
+          rerollTimerId = window.setTimeout(function () {
+            rerollTimerId = 0;
+            rerollLoading = false;
+            if (onChestRerollCb) {
+              onChestRerollCb(snapshotChoices);
+            }
+          }, loadMs);
+        });
+      }
+
+      if (resultBlessingBtnEl) {
+        resultBlessingBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        resultBlessingBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        resultBlessingBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        resultBlessingBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          resultBlessingBtnEl.blur();
+          if (blessingLoading) {
+            return;
+          }
+          blessingLoading = true;
+          resultBlessingBtnEl.disabled = true;
+          resultBlessingBtnEl.classList.add('is-loading');
+          resultBlessingBtnEl.textContent = '模拟广告加载中...';
+          var adDur = (Game.CONFIG.RESULT_INCENTIVE && Game.CONFIG.RESULT_INCENTIVE.BLESSING_AD_DURATION) || 0.5;
+          var loadMs = Math.max(0, Math.round(adDur * 1000));
+          blessingTimerId = window.setTimeout(function () {
+            blessingTimerId = 0;
+            blessingLoading = false;
+            if (onClaimBlessingCb) {
+              onClaimBlessingCb();
+            }
+          }, loadMs);
+        });
+      }
+
       if (reviveBtnEl) {
         reviveBtnEl.addEventListener('pointerdown', stopPointerPropagation);
         reviveBtnEl.addEventListener('mousedown', stopPointerPropagation);
@@ -824,6 +904,9 @@
         nextStageBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           nextStageBtnEl.blur();
+          if (blessingLoading) {
+            return;
+          }
           if (cbs.onNextStage) {
             cbs.onNextStage();
           }
@@ -837,6 +920,9 @@
         restartBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           restartBtnEl.blur();
+          if (blessingLoading) {
+            return;
+          }
           if (cbs.onRestart) {
             cbs.onRestart();
           }
@@ -911,7 +997,18 @@
 
     reset: function (state) {
       activeChoices = null;
+      activeUpgradeSource = 'levelup';
       cancelReviveTimer();
+      if (rerollTimerId) {
+        window.clearTimeout(rerollTimerId);
+        rerollTimerId = 0;
+      }
+      rerollLoading = false;
+      if (blessingTimerId) {
+        window.clearTimeout(blessingTimerId);
+        blessingTimerId = 0;
+      }
+      blessingLoading = false;
       this.hideUpgradeModal();
       this.hidePauseModal();
       this.hideReviveModal();
@@ -922,17 +1019,27 @@
 
     showUpgradeModal: function (state, choices, source) {
       activeChoices = choices;
-      var isChest = source === 'chest';
+      activeUpgradeSource = source || 'levelup';
+      if (rerollTimerId) {
+        window.clearTimeout(rerollTimerId);
+        rerollTimerId = 0;
+      }
+      rerollLoading = false;
+
+      var isChest = activeUpgradeSource === 'chest';
+      var isBlessing = activeUpgradeSource === 'blessing';
       if (upgradeModalEl) {
-        upgradeModalEl.classList.toggle('is-chest', isChest);
+        upgradeModalEl.classList.toggle('is-chest', isChest || isBlessing);
       }
       if (upgradeKickerEl) {
-        upgradeKickerEl.textContent = isChest ? 'TREASURE CHEST!' : 'LEVEL UP!';
+        upgradeKickerEl.textContent = isBlessing
+          ? 'OPENING BLESSING!'
+          : (isChest ? 'TREASURE CHEST!' : 'LEVEL UP!');
       }
       if (upgradeTitleEl) {
-        upgradeTitleEl.textContent = isChest
-          ? '宝箱奇遇 · 免费三选一'
-          : '升级至 Lv.' + state.progression.level + ' · 选择一项强化';
+        upgradeTitleEl.textContent = isBlessing
+          ? '开局赐福 · 免费三选一'
+          : (isChest ? '宝箱奇遇 · 免费三选一' : '升级至 Lv.' + state.progression.level + ' · 选择一项强化');
       }
       if (upgradeCardsEl) {
         var html = '';
@@ -957,6 +1064,20 @@
         }
         upgradeCardsEl.innerHTML = html;
       }
+
+      if (chestRerollBtnEl) {
+        var maxRerolls = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.MAX_REROLLS_PER_RUN) || 1;
+        var usedRerolls = (state && state.chest && state.chest.rerollUsed) || 0;
+        var remRerolls = Math.max(0, maxRerolls - usedRerolls);
+        var showReroll = isChest && remRerolls > 0;
+        chestRerollBtnEl.classList.toggle('is-hidden', !showReroll);
+        chestRerollBtnEl.classList.remove('is-loading');
+        chestRerollBtnEl.disabled = !showReroll;
+        if (showReroll) {
+          chestRerollBtnEl.textContent = '看广告刷新奖励（本局剩余 ' + remRerolls + ' 次）';
+        }
+      }
+
       if (upgradeModalEl) {
         upgradeModalEl.classList.remove('is-hidden');
       }
@@ -964,6 +1085,17 @@
 
     hideUpgradeModal: function () {
       activeChoices = null;
+      activeUpgradeSource = 'levelup';
+      if (rerollTimerId) {
+        window.clearTimeout(rerollTimerId);
+        rerollTimerId = 0;
+      }
+      rerollLoading = false;
+      if (chestRerollBtnEl) {
+        chestRerollBtnEl.classList.add('is-hidden');
+        chestRerollBtnEl.classList.remove('is-loading');
+        chestRerollBtnEl.disabled = false;
+      }
       if (upgradeModalEl) {
         upgradeModalEl.classList.add('is-hidden');
         upgradeModalEl.classList.remove('is-chest');
@@ -975,10 +1107,13 @@
     showPauseModal: function (state) {
       var stageInfo = getStageMetaInfo(state);
       var isDuel = !!(state.boss && state.boss.duelMode && !state.boss.defeated);
+      var starsMap = state && state.meta && state.meta.stageStars;
+      var bestStars = starsMap ? (starsMap[String(stageInfo.stage)] || 0) : 0;
       if (pauseSummaryEl) {
         var rem = Math.max(0, Game.CONFIG.SPAWN.MATCH_DURATION - state.elapsedTime);
         var timeLabel = isDuel ? 'BOSS 决战' : '剩余 ' + formatCountdown(rem);
-        pauseSummaryEl.textContent = '第 ' + stageInfo.stage + ' 关 · ' + timeLabel + ' · 已击杀 ' + state.combat.killCount;
+        var starPart = bestStars > 0 ? ' · 最高 ' + '★'.repeat(bestStars) + '☆'.repeat(3 - bestStars) : '';
+        pauseSummaryEl.textContent = '第 ' + stageInfo.stage + ' 关 · ' + timeLabel + ' · 已击杀 ' + state.combat.killCount + starPart;
       }
       if (pauseAtkEl) {
         pauseAtkEl.textContent = '永久攻击加成：+' + getAtkBonusPct(state) + '%';
@@ -1009,6 +1144,12 @@
     },
 
     showResultModal: function (state) {
+      if (blessingTimerId) {
+        window.clearTimeout(blessingTimerId);
+        blessingTimerId = 0;
+      }
+      blessingLoading = false;
+
       var res = state.result;
       var isVictory = !!(res && res.victory);
       var stageInfo = getStageMetaInfo(state);
@@ -1017,6 +1158,8 @@
       var bossName = (state.boss && state.boss.name) || stageInfo.bossName || Game.CONFIG.BOSS.NAME;
       var atkPct = getAtkBonusPct(state);
       var perClearPct = Math.round((Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0.08) * 100);
+      var starsEarned = (res && res.starsEarned) || 0;
+      var bestStars = (res && res.bestStars) || 0;
 
       if (resultModalEl) {
         resultModalEl.classList.toggle('is-victory', isVictory);
@@ -1027,6 +1170,30 @@
           ? 'STAGE ' + curStage + ' · 通关'
           : 'STAGE ' + curStage + ' · 失败';
       }
+
+      // 通关三星评级展示（1★击败Boss / 2★未用复活 / 3★未用复活且终局血量>=40%）
+      if (resultStarsWrapEl) {
+        resultStarsWrapEl.classList.toggle('is-hidden', !isVictory);
+        if (isVictory) {
+          if (resultStarsRowEl) {
+            var starEls = resultStarsRowEl.querySelectorAll('.result-star');
+            for (var si = 0; si < starEls.length; si++) {
+              starEls[si].classList.toggle('is-earned', si < starsEarned);
+            }
+          }
+          if (resultStarHintEl) {
+            var bestLabel = '历史最高 ' + '★'.repeat(bestStars) + '☆'.repeat(Math.max(0, 3 - bestStars));
+            if (starsEarned >= 3) {
+              resultStarHintEl.textContent = '三星完美通关！' + bestLabel;
+            } else if (starsEarned === 2) {
+              resultStarHintEl.textContent = bestLabel + ' · 终局血量 ≥40% 可获三星';
+            } else {
+              resultStarHintEl.textContent = bestLabel + ' · 未使用复活可获二星';
+            }
+          }
+        }
+      }
+
       if (resultTitleEl) {
         resultTitleEl.textContent = isVictory ? '第 ' + curStage + ' 关 通关成功！' : '第 ' + curStage + ' 关 挑战失败';
       }
@@ -1086,6 +1253,18 @@
         }
       }
 
+      // 结算页可选模拟激励：看广告领下局赐福（通关/失败均可，每局限 1 次）
+      var hasBlessing = !!(res && res.blessingClaimed) || !!(state.meta && state.meta.pendingNextRunBlessing);
+      if (resultBlessingBtnEl) {
+        resultBlessingBtnEl.classList.toggle('is-hidden', hasBlessing);
+        resultBlessingBtnEl.classList.remove('is-loading');
+        resultBlessingBtnEl.disabled = hasBlessing;
+        resultBlessingBtnEl.textContent = '看广告领下局赐福：下局开局免费三选一';
+      }
+      if (resultBlessingStatusEl) {
+        resultBlessingStatusEl.classList.toggle('is-hidden', !hasBlessing);
+      }
+
       if (nextStageBtnEl && restartBtnEl) {
         if (isVictory) {
           nextStageBtnEl.classList.remove('is-hidden');
@@ -1109,6 +1288,11 @@
     },
 
     hideResultModal: function () {
+      if (blessingTimerId) {
+        window.clearTimeout(blessingTimerId);
+        blessingTimerId = 0;
+      }
+      blessingLoading = false;
       if (resultModalEl) {
         resultModalEl.classList.add('is-hidden');
       }

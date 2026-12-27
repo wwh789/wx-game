@@ -1029,31 +1029,21 @@
   }
 
   var gemAutoVacuumCooldown = 0;
+  var vacuumBatchBuf = [];
 
   function triggerDistantGemVacuum(playerX, playerY, expCfg) {
     var items = expGemPool.items;
     var count = expGemPool.activeCount;
-    var targetIdle = expCfg.AUTO_VACUUM_TARGET_IDLE !== undefined ? expCfg.AUTO_VACUUM_TARGET_IDLE : 28;
+    var batchSize = expCfg.AUTO_VACUUM_MERGE_BATCH || 15;
 
-    // 统计当前静置豆数量，仅在静置豆较多时抽吸最远的一批直接向主角飞吸
-    var idleCount = 0;
-    for (var i = 0; i < count; i++) {
-      if (items[i].magnetState === GEM_STATE.IDLE) {
-        idleCount += 1;
-      }
-    }
-    var toPull = idleCount - targetIdle;
-    if (toPull <= 0) {
-      return;
-    }
-
-    var pullInit = Math.max(expCfg.PULL_INITIAL_SPEED, 360);
-    for (var round = 0; round < toPull; round++) {
+    // 挑选距离主角最远的最多 15 颗静置经验豆，合并为 1 颗高价值超级金晶并立即飞吸向主角
+    vacuumBatchBuf.length = 0;
+    for (var round = 0; round < batchSize; round++) {
       var farthest = null;
       var bestDistSq = -1;
       for (var j = 0; j < count; j++) {
         var g = items[j];
-        if (g.magnetState !== GEM_STATE.IDLE) {
+        if (!g.active || g.magnetState !== GEM_STATE.IDLE || g._vacuumPicked) {
           continue;
         }
         var dx = g.x - playerX;
@@ -1067,10 +1057,40 @@
       if (!farthest) {
         break;
       }
-      farthest.magnetState = GEM_STATE.PULL;
-      farthest.magnetTimer = 0;
-      farthest.pullSpeed = pullInit;
+      farthest._vacuumPicked = true;
+      vacuumBatchBuf.push(farthest);
     }
+
+    var pickedLen = vacuumBatchBuf.length;
+    if (pickedLen === 0) {
+      return;
+    }
+
+    var totalValue = 0;
+    var sumX = 0;
+    var sumY = 0;
+    for (var k = 0; k < pickedLen; k++) {
+      var item = vacuumBatchBuf[k];
+      item._vacuumPicked = false;
+      totalValue += item.value;
+      sumX += item.x;
+      sumY += item.y;
+    }
+
+    var keeper = vacuumBatchBuf[0];
+    for (var r = 1; r < pickedLen; r++) {
+      expGemPool.release(vacuumBatchBuf[r]);
+    }
+    vacuumBatchBuf.length = 0;
+
+    keeper.x = sumX / pickedLen;
+    keeper.y = sumY / pickedLen;
+    keeper.value = totalValue;
+    // 合并后的高价值大晶石直接升为超级金晶外观（tier=3）并高速飞吸向主角
+    keeper.tier = pickedLen >= 2 ? Math.max(3, resolveGemTier(totalValue)) : resolveGemTier(totalValue);
+    keeper.magnetState = GEM_STATE.PULL;
+    keeper.magnetTimer = 0;
+    keeper.pullSpeed = Math.max(expCfg.PULL_INITIAL_SPEED, 460);
   }
 
   function updateExpGems(dt, state) {
@@ -1153,14 +1173,14 @@
       }
     }
 
-    // 地面经验豆超过 55 颗时，自动触发一轮远端豆子向主角飞吸回收，防滞留卡顿并确保升级跟上波次
-    var vacuumTrigger = expCfg.AUTO_VACUUM_TRIGGER_COUNT || 55;
+    // 地面经验豆超过 40 颗时，立即将最远 15 颗批量合并为高价值金晶飞吸向主角，杜绝 70 颗满地堆积
+    var vacuumTrigger = expCfg.AUTO_VACUUM_TRIGGER_COUNT || 40;
     if (expGemPool.activeCount > vacuumTrigger && gemAutoVacuumCooldown <= 0) {
       triggerDistantGemVacuum(player.x, player.y, expCfg);
-      gemAutoVacuumCooldown = expCfg.AUTO_VACUUM_COOLDOWN || 0.65;
+      gemAutoVacuumCooldown = expCfg.AUTO_VACUUM_COOLDOWN || 0.25;
     }
 
-    // 兜底保护：若场上经验豆超过 90 颗，主动合并 1 组远处普通豆为高价值大晶石
+    // 兜底保护：若极短时间内仍超过 75 颗，再合并 1 组远处普通豆
     if (expGemPool.activeCount > expCfg.MERGE_TRIGGER_COUNT) {
       mergeDistantExpGems(0, player.x, player.y);
     }
@@ -1500,6 +1520,7 @@
     var shakeCfg = Game.CONFIG.CAMERA.SHAKE;
     var bossName = state.boss.name || getStageConfig(state).bossName || bossCfg.NAME;
     state.boss.phase = 2;
+    bossEntity.bossPhase = 2;
     bossEntity.speed = bossCfg.SPEED_P2;
     if (bossEntity.chargeCooldown > bossCfg.CHARGE.COOLDOWN_P2 * 0.5) {
       bossEntity.chargeCooldown = bossCfg.CHARGE.COOLDOWN_P2 * 0.45;
@@ -1532,6 +1553,7 @@
 
     var bossEntity = enemyPool.acquire();
     configureEnemyByType(bossEntity, 'boss', state);
+    bossEntity.bossPhase = 1;
     bossEntity.x = state.player.x;
     bossEntity.y = state.player.y + bossCfg.SPAWN_OFFSET_Y;
 
@@ -1572,10 +1594,18 @@
     var isDot = hitStyle === 'dot';
     var effectiveDamage = damage;
 
-    // Boss 对地面持续区域伤害（冰霜/火海/雷电网 DoT）具备 35% 减伤抗性，防止站桩被地面池秒融
+    // Boss 对地面持续区域伤害（冰霜/火海/雷电网 DoT）具备 25% 减伤抗性
     if (isDot && enemy.type === 'boss') {
       var resist = cfg.BOSS.GROUND_DOT_DAMAGE_RESIST || 0;
-      effectiveDamage = damage * (1 - resist);
+      effectiveDamage *= (1 - resist);
+    }
+
+    // Boss 二阶段（<=50% 血）激活 20% 全体减伤护盾，确保二阶段召唤与冲锋完整打出来
+    if (enemy.type === 'boss' && (enemy.bossPhase >= 2 || (state.boss && state.boss.phase >= 2))) {
+      var p2Reduce = (cfg.BOSS.PHASE2 && cfg.BOSS.PHASE2.DAMAGE_REDUCTION) || 0;
+      if (p2Reduce > 0) {
+        effectiveDamage *= (1 - p2Reduce);
+      }
     }
 
     var finalDamage = effectiveDamage;
@@ -3818,11 +3848,20 @@
     return arr;
   }
 
-  function rollUpgradeChoices(state) {
+  function rollUpgradeChoices(state, options) {
     var cfg = Game.CONFIG;
     var wCfg = cfg.WEAPONS;
     var pCfg = cfg.PASSIVES;
     var upgCfg = cfg.UPGRADE;
+    var opts = options || {};
+    var excludeMap = Object.create(null);
+    if (opts.excludeIds && opts.excludeIds.length) {
+      for (var ex = 0; ex < opts.excludeIds.length; ex++) {
+        excludeMap[opts.excludeIds[ex]] = true;
+      }
+    }
+    var preferHighTier = !!opts.preferHighTier;
+
     var candidates = [];
     var seenIds = Object.create(null);
 
@@ -3857,7 +3896,8 @@
         levelText: isUnlock ? 'Lv.1' : (isMaxNext ? 'Lv.' + curLv + ' → MAX' : 'Lv.' + curLv + ' → Lv.' + nextLv),
         desc: isUnlock ? wSpec.unlockDesc : lvInfo.upgradeDesc,
         accentColor: isMaxNext ? '#FFD859' : wSpec.accentColor,
-        badgeBg: isMaxNext ? 'rgba(255, 212, 82, 0.22)' : wSpec.badgeBg
+        badgeBg: isMaxNext ? 'rgba(255, 212, 82, 0.22)' : wSpec.badgeBg,
+        _tierPriority: isMaxNext ? 60 : (nextLv >= 3 ? 42 + nextLv * 4 : (isUnlock ? 34 : 26 + nextLv * 3))
       });
     }
 
@@ -3880,14 +3920,38 @@
         levelText: pCurLv === 0 ? 'Lv.1' : 'Lv.' + pCurLv + ' → Lv.' + pNextLv,
         desc: buildPassiveDesc(pSpec),
         accentColor: pSpec.accentColor,
-        badgeBg: pSpec.badgeBg
+        badgeBg: pSpec.badgeBg,
+        _tierPriority: 14 + pNextLv * 4
       });
     }
 
     shuffleArray(candidates);
 
     var choiceCount = upgCfg.CHOICE_COUNT;
-    var selected = candidates.slice(0, choiceCount);
+    var selected = [];
+
+    if (preferHighTier) {
+      // 宝箱刷新激励：优先避开原 3 张卡，并按高阶武器/被动权重排序抽取
+      var freshPool = [];
+      var fallbackPool = [];
+      for (var cIdx = 0; cIdx < candidates.length; cIdx++) {
+        if (excludeMap[candidates[cIdx].id]) {
+          fallbackPool.push(candidates[cIdx]);
+        } else {
+          freshPool.push(candidates[cIdx]);
+        }
+      }
+      freshPool.sort(function (a, b) {
+        return (b._tierPriority || 0) - (a._tierPriority || 0);
+      });
+      fallbackPool.sort(function (a, b) {
+        return (b._tierPriority || 0) - (a._tierPriority || 0);
+      });
+      var ordered = freshPool.concat(fallbackPool);
+      selected = ordered.slice(0, choiceCount);
+    } else {
+      selected = candidates.slice(0, choiceCount);
+    }
 
     // 候选不足 3 张时：仅在非满血状态下允许出现至多 1 张应急回血卡；其余空位用不重复的终局可叠加增益卡补齐
     if (selected.length < choiceCount) {
@@ -4106,6 +4170,7 @@
           state.chest.timer = 0;
           state.chest.ready = false;
           state.chest.pendingOpens = 0;
+          state.chest.rerollUsed = 0;
         }
         if (state.progression) {
           state.progression.level = Game.CONFIG.EXP.START_LEVEL;

@@ -297,13 +297,20 @@
     var vis = bossCfg.VISUAL;
     var aiState = Game.Combat ? Game.Combat.AI_STATE : { CHASE: 0, WINDUP: 1, DASH: 2 };
 
-    var isPhase2 = e.bossPhase >= 2;
+    var isPhase2 = e.bossPhase >= 2 || !!(state && state.boss && state.boss.phase >= 2);
     var isWindup = e.aiState === aiState.WINDUP;
     var isDash = e.aiState === aiState.DASH;
     var isFlash = e.hitFlash > 0;
     var r = e.radius;
     var t = (state && state.elapsedTime) || 0;
     var hop = Math.abs(Math.sin(e.animPhase));
+    var skipOuterGlow = !!(
+      state &&
+      state.perf &&
+      state.perf.lowPerfMode &&
+      Game.CONFIG.PERF_GUARD &&
+      Game.CONFIG.PERF_GUARD.SKIP_OUTER_GLOW_PASS
+    );
 
     var drawX = sx;
     var drawY = sy - hop * bossCfg.BOB_AMP * 0.5;
@@ -323,55 +330,44 @@
 
     var footY = drawY + r * 0.68;
 
-    // 1. 脚底常驻高对比脉冲危险红环
-    var ringPulse = 1 + Math.sin(t * vis.DANGER_RING_PULSE_FREQ) * 0.07;
-    var ringR = r * vis.DANGER_RING_RADIUS_MULT * ringPulse;
+    // 1. 脚底接地阴影（高对比脉冲危险红圈移至最高战斗危险层 renderLayer6bEnemyDangerTelegraphs，确保压过所有武器特效）
     c.save();
-    c.translate(sx, sy + r * 0.68);
-    c.fillStyle = vis.DANGER_RING_FILL;
+    c.fillStyle = 'rgba(4, 6, 14, 0.54)';
     c.beginPath();
-    c.ellipse(0, 0, ringR, ringR * 0.44, 0, 0, TWO_PI);
+    c.ellipse(sx, sy + r * 0.68, r * 1.06, r * 0.42, 0, 0, TWO_PI);
     c.fill();
-
-    c.strokeStyle = isPhase2 ? vis.OUTLINE_P2 : vis.OUTLINE_P1;
-    c.lineWidth = isPhase2 ? 3.8 : 3.0;
-    c.beginPath();
-    c.ellipse(0, 0, ringR, ringR * 0.44, 0, 0, TWO_PI);
-    c.stroke();
-
-    c.strokeStyle = vis.DANGER_RING_GOLD;
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.ellipse(0, 0, ringR * 0.82, ringR * 0.36, 0, 0, TWO_PI);
-    c.stroke();
     c.restore();
 
-    // 2. 周身暗紫红气焰（二阶段显著加剧，lighter 零 shadowBlur）
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    var flameCount = isPhase2 ? 7 : 4;
-    for (var fi = 0; fi < flameCount; fi++) {
-      var fAng = t * (isPhase2 ? 2.6 : 1.5) + (TWO_PI * fi) / flameCount;
-      var fx = drawX + Math.cos(fAng) * (r * 1.02);
-      var fy = drawY - 12 + Math.sin(fAng) * (r * 0.58) - ((t * 28 + fi * 17) % 18);
-      var fSize = (isPhase2 ? 12 : 8) + Math.sin(t * 7 + fi) * 2.5;
-      c.fillStyle = isPhase2 ? vis.AURA_P2 : vis.AURA_P1;
-      c.beginPath();
-      c.moveTo(fx, fy - fSize);
-      c.lineTo(fx + fSize * 0.55, fy);
-      c.lineTo(fx, fy + fSize * 0.7);
-      c.lineTo(fx - fSize * 0.55, fy);
-      c.closePath();
-      c.fill();
-    }
+    // 2. 周身暗紫红气焰（lowPerfMode 下跳过多余装饰外晕，仅保留冲刺残影）
+    if (!skipOuterGlow || isDash) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      if (!skipOuterGlow) {
+        var flameCount = isPhase2 ? 6 : 4;
+        for (var fi = 0; fi < flameCount; fi++) {
+          var fAng = t * (isPhase2 ? 2.6 : 1.5) + (TWO_PI * fi) / flameCount;
+          var fx = drawX + Math.cos(fAng) * (r * 1.02);
+          var fy = drawY - 12 + Math.sin(fAng) * (r * 0.58) - ((t * 28 + fi * 17) % 18);
+          var fSize = (isPhase2 ? 11 : 8) + Math.sin(t * 7 + fi) * 2.2;
+          c.fillStyle = isPhase2 ? vis.AURA_P2 : vis.AURA_P1;
+          c.beginPath();
+          c.moveTo(fx, fy - fSize);
+          c.lineTo(fx + fSize * 0.55, fy);
+          c.lineTo(fx, fy + fSize * 0.7);
+          c.lineTo(fx - fSize * 0.55, fy);
+          c.closePath();
+          c.fill();
+        }
+      }
 
-    if (isDash) {
-      c.fillStyle = vis.DASH_TRAIL;
-      c.beginPath();
-      c.ellipse(drawX - e.chargeDirX * r * 0.9, drawY - e.chargeDirY * r * 0.9, r * 1.08, r * 0.82, 0, 0, TWO_PI);
-      c.fill();
+      if (isDash) {
+        c.fillStyle = vis.DASH_TRAIL;
+        c.beginPath();
+        c.ellipse(drawX - e.chargeDirX * r * 0.9, drawY - e.chargeDirY * r * 0.9, r * 1.08, r * 0.82, 0, 0, TWO_PI);
+        c.fill();
+      }
+      c.restore();
     }
-    c.restore();
 
     // 3. 绘制 boss_cat.png 4 帧序列帧（向左移动水平镜像，受击切换预烘焙纯白剪影）
     if (!slot || !slot.loaded) {
@@ -389,6 +385,45 @@
     c.scale(facing * scaleX, scaleY);
     drawSpriteFrame(c, slot, frameIdx, drawSize, drawSize, isFlash);
     c.restore();
+
+    // 4. 二阶段 20% 全体减伤护盾微光（暗紫红能量护盾环，零 shadowBlur，不遮挡 Boss 本体轮廓）
+    if (isPhase2) {
+      var p2 = bossCfg.PHASE2;
+      var shieldPulse = 0.86 + Math.sin(t * 6.8) * 0.14;
+      var shieldR = r * 1.32;
+      var shieldCy = drawY - r * 0.24;
+      c.save();
+      c.translate(drawX, shieldCy);
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = 0.72 * shieldPulse;
+
+      // 柔和暗紫红球形能量微光边
+      c.strokeStyle = (p2 && p2.SHIELD_COLOR) || 'rgba(182, 54, 148, 0.34)';
+      c.lineWidth = skipOuterGlow ? 3.0 : 6.2;
+      c.beginPath();
+      c.ellipse(0, 0, shieldR, shieldR * 1.06, 0, 0, TWO_PI);
+      c.stroke();
+
+      // 旋转分段护盾弧线（清晰传达减伤护盾激活态）
+      c.strokeStyle = (p2 && p2.SHIELD_RIM_COLOR) || 'rgba(255, 92, 168, 0.78)';
+      c.lineWidth = 2.2;
+      var rot = t * 1.45;
+      for (var arc = 0; arc < 4; arc++) {
+        var a0 = rot + (TWO_PI * arc) / 4;
+        c.beginPath();
+        c.ellipse(0, 0, shieldR, shieldR * 1.06, 0, a0, a0 + 0.92);
+        c.stroke();
+      }
+
+      if (!skipOuterGlow) {
+        c.strokeStyle = (p2 && p2.SHIELD_CORE_COLOR) || 'rgba(255, 184, 224, 0.55)';
+        c.lineWidth = 1.1;
+        c.beginPath();
+        c.ellipse(0, 0, shieldR * 0.94, shieldR * 1.0, 0, -rot, -rot + 1.25);
+        c.stroke();
+      }
+      c.restore();
+    }
   }
 
   Game.CharacterRig = {

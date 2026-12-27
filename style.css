@@ -1397,3 +1397,115 @@ body {
     font-size: 10px;
   }
 }
+
+/* ---- 宝箱广告刷新按钮（每局限 1 次，轻量醒目不挤占卡牌） ---- */
+.chest-reroll-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 214, 102, 0.72);
+  background: linear-gradient(135deg, rgba(84, 54, 14, 0.88) 0%, rgba(128, 78, 16, 0.90) 100%);
+  color: #fff3c4;
+  font: 700 12px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.chest-reroll-btn:active {
+  transform: scale(0.98);
+}
+
+.chest-reroll-btn.is-loading,
+.chest-reroll-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.chest-reroll-btn.is-hidden {
+  display: none;
+}
+
+/* ---- 通关结算三星评级展示 ---- */
+.result-stars-wrap {
+  margin: 6px 0 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.result-stars-wrap.is-hidden {
+  display: none;
+}
+
+.result-stars-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.result-star {
+  font-size: 26px;
+  line-height: 1;
+  color: rgba(162, 174, 200, 0.28);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.55);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.result-star.is-earned {
+  color: #ffd554;
+  text-shadow: 0 0 12px rgba(255, 206, 68, 0.78), 0 2px 6px rgba(0, 0, 0, 0.7);
+  transform: scale(1.06);
+}
+
+.result-star-hint {
+  font: 600 11px/1.3 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: rgba(255, 232, 166, 0.90);
+}
+
+/* ---- 结算页下局开局赐福模拟激励按钮 ---- */
+.result-blessing-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(102, 238, 172, 0.68);
+  background: linear-gradient(135deg, rgba(16, 66, 48, 0.92) 0%, rgba(24, 96, 68, 0.94) 100%);
+  color: #e4fff2;
+  font: 700 12px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.result-blessing-btn:active {
+  transform: scale(0.98);
+}
+
+.result-blessing-btn.is-loading,
+.result-blessing-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.result-blessing-btn.is-hidden {
+  display: none;
+}
+
+.result-blessing-status {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(68, 224, 148, 0.16);
+  border: 1px solid rgba(98, 240, 172, 0.50);
+  color: #8cf7c2;
+  font: 700 11.5px/1.3 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.result-blessing-status.is-hidden {
+  display: none;
+}
+
