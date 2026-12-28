@@ -76,6 +76,7 @@
             </span>
             <span id="boss-name">暗影猫王</span>
             <span id="boss-phase-badge" class="boss-phase-badge is-hidden">二阶段</span>
+            <span id="boss-star3-hint" class="boss-star3-hint">★3 血≥40%</span>
           </div>
           <span id="boss-hp-text" class="boss-hp-text">3960 / 3960</span>
         </div>
@@ -160,9 +161,30 @@
             <button id="btn-ready-next" class="ready-stage-nav" type="button" aria-label="下一关">▶</button>
           </div>
           <div id="ready-atk-bonus" class="ready-meta-pill">永久攻击加成：+0%（已首通 0 关）</div>
+          <div class="ready-retention-row">
+            <button id="btn-ready-checkin" class="ready-mini-btn is-accent" type="button">每日签到 · 领赐福</button>
+            <button id="btn-ready-records" class="ready-mini-btn" type="button">★ 0/30 · 战绩榜</button>
+          </div>
           <div id="ready-blessing-badge" class="ready-blessing-badge is-hidden">下局开局赐福已激活：进场免费三选一</div>
           <button id="btn-ready-start" class="primary-btn ready-start-btn" type="button">开始第 1 关</button>
-          <div class="ready-hint">拖动屏幕移动走位 · 活到 02:30 斩杀关底 Boss 通关</div>
+          <div class="ready-footer-row">
+            <div class="ready-hint">拖动屏幕移动 · 02:30 斩杀关底 Boss 通关</div>
+            <button id="btn-ready-fullscreen" class="ready-fs-btn" type="button">全屏畅玩</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 全 10 关三星总览与本地战绩榜弹窗（纯静态零毛玻璃） -->
+      <div id="records-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="records-title">
+        <div class="modal-panel records-panel">
+          <div class="records-header">
+            <h2 id="records-title">三星总览 &amp; 战绩榜</h2>
+            <span id="records-total-stars" class="records-total-stars">总星级 ★ 0 / 30</span>
+          </div>
+          <div id="records-stars-grid" class="records-stars-grid"></div>
+          <div class="records-sub-title">本地最佳战绩 Top 5</div>
+          <div id="records-board-list" class="records-board-list"></div>
+          <button id="btn-records-close" class="secondary-btn records-close-btn" type="button">返回</button>
         </div>
       </div>
 
@@ -238,9 +260,23 @@
           <div id="result-advice-tip" class="result-advice-tip is-hidden"></div>
           <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">看广告领下局赐福：开局免费三选一</button>
           <div id="result-blessing-status" class="result-blessing-status is-hidden">已领取下局赐福：下局开局立刻免费三选一！</div>
+          <button id="btn-result-share" class="result-share-btn" type="button">生成战报分享图</button>
           <div class="modal-actions result-actions">
             <button id="btn-next-stage" class="primary-btn is-hidden" type="button">进入下一关（第 2 关）</button>
             <button id="btn-restart" class="primary-btn" type="button">重新开始</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 战报分享图预览与保存弹窗（纯离屏 Canvas 绘制，file:// 兼容，零毛玻璃） -->
+      <div id="poster-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="poster-title">
+        <div class="modal-panel poster-panel">
+          <h2 id="poster-title" class="poster-title">橘猫割草 · 战绩战报</h2>
+          <img id="poster-preview-img" class="poster-preview-img" alt="战报分享图">
+          <div class="poster-tip">长按图片或点击下方按钮保存分享给好友</div>
+          <div class="modal-actions">
+            <button id="btn-poster-download" class="primary-btn" type="button">保存战报图片</button>
+            <button id="btn-poster-close" class="secondary-btn" type="button">关闭</button>
           </div>
         </div>
       </div>

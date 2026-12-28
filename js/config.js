@@ -24,9 +24,11 @@
       LOW_PERF_DPR: 1.0
     },
 
-    // 主循环与帧率采样配置（v1.9：60 FPS 稳步渲染步进 + 0.5s 滑动平均帧率统计，杜绝高刷屏早期 90~108 虚高）
+    // 主循环与帧率采样配置（v2.2：<=60Hz 真实时钟子步进防弱机拉长单局 + 0.5s 滑动平均帧率统计）
     LOOP: {
-      MAX_DT: 0.05, // 最大帧间隔 50ms，防止切后台瞬移
+      MAX_DT: 0.05, // 单物理子步上限 50ms
+      MAX_FRAME_REAL_DT: 0.25, // 单次 rAF 最多补齐 250ms 真实耗时（防切后台瞬移，同时保证 10~20 FPS 弱机计时误差 < 1%）
+      MAX_SUBSTEPS: 4, // 低帧时每渲染帧最多执行 4 个物理子步，防止低帧武器攻速与计时变慢
       TARGET_FPS: 60, // 统一逻辑与渲染帧步进上限（60Hz 全帧同步，90/120Hz 稳控 60 FPS）
       FRAME_PACING_TOLERANCE: 0.0015, // 1.5ms 容差，保证 60Hz 屏幕不因微小抖动漏帧
       FPS_WINDOW_SECONDS: 0.5, // 0.5 秒真实滑动平均帧率窗口
@@ -103,7 +105,7 @@
       FLOATING_TEXT_HARD_CAP: 24
     },
 
-    // 动态帧率保护配置（v2.1：阈值提至 46 FPS 持续 0.8s 即降 DPR 至 1.0 并省去多余外晕/暗角，把真机 36~45 拉回 55+）
+    // 动态帧率保护与弱机防死亡螺旋兜底配置（v2.2：真机 55+ / p95<20ms + 降怪等效经验补偿 + 极端低帧输出保底）
     PERF_GUARD: {
       SLIDING_WINDOW_SIZE: 24,
       LOW_FPS_THRESHOLD: 46,
@@ -113,7 +115,12 @@
       DECOR_PARTICLE_KEEP_RATIO: 0.35,
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
-      SKIP_OUTER_GLOW_PASS: true
+      SKIP_OUTER_GLOW_PASS: true,
+      MOBILE_TARGET_ENEMY_CAP: 86, // 移动端同屏怪群软上限（稳住 p95 < 20ms，同时按比例补足单怪经验）
+      LOW_PERF_TARGET_ENEMY_CAP: 68, // 触发低帧保护后进一步下调同屏怪上限至 68，释放 CPU/绘制预算
+      LOW_FPS_EXP_COMP_MAX_MULT: 1.85, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
+      SEVERE_LOW_FPS_THRESHOLD: 26, // 持续低于 26 FPS 触发极端弱机输出兜底
+      SEVERE_LOW_FPS_DPS_BONUS: 0.14 // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
     },
 
     // v2.1 后期与 Boss 段分级高密度战斗渲染保护（>40 怪或 Boss 在场启一级保护，>80 怪或降质叠高密度启极限保护）
@@ -151,7 +158,57 @@
       HIGH_LV_LAVA_CRATER_ALPHA: 0.40,
       HIGH_LV_FIRE_BLAZE_ALPHA: 0.36,
       HIGH_LV_LIGHTNING_CRATER_ALPHA: 0.40,
-      HIGH_LV_ELECTRIC_RING_ALPHA: 0.38
+      HIGH_LV_ELECTRIC_RING_ALPHA: 0.38,
+      ULTRA_ALPHA_MULT: 0.65 // 极限高密度（>80 怪）或低帧降质下再降 35% 透明度，根治特效遮屏
+    },
+
+    // v2.2 构筑陷阱防护（防被动堆叠白打 3 分钟）：选卡权重纠偏 + Boss 前输出预警 + 空投武器强化应急宝箱
+    BUILD_CHECK: {
+      ENABLED: true,
+      FIRST_CHECK_ELAPSED: 115, // 约 01:55（Boss 登场前 35 秒）首次检测构筑输出
+      SECOND_CHECK_ELAPSED: 140, // 02:20（Boss 10 秒预警）若仍偏弱再补发预警
+      MIN_SAFE_TOTAL_WEAPON_LV: 7, // Boss 前安全武器总等级基线
+      MIN_SAFE_HIGHEST_WEAPON_LV: 3, // Boss 前至少拥有 1 把 Lv.3+ 主力武器
+      MAX_SAFE_BOSS_KILL_SECONDS: 54, // 估算击杀当前关 Boss 耗时超过 54s 判定为输出偏弱
+      DEFICIT_WEAPON_WEIGHT_MULT: 3.2, // 武器落后时选卡武器权重倍率
+      DEFICIT_MIN_WEAPON_CARDS: 2, // 武器落后时三选一保底至少出现 2 张武器卡
+      NORMAL_MIN_WEAPON_CARDS: 1, // 常规三选一保底至少 1 张武器卡（只要还有可升武器），杜绝纯被动连刷陷阱
+      RESCUE_CHEST_OFFSET_DIST: 108, // 应急武器强化宝箱在主角身侧 108px 处空投
+      WARNING_TITLE: '输出预警：主力武器等级偏低！',
+      WARNING_SUBTITLE: '已空投【武器强化宝箱】· 速捡并将核心武器冲至 Lv.4~5！',
+      WARNING_DURATION: 3.8,
+      EST_WEAPON_DPS: {
+        orbitSword: [20, 34, 52, 74, 108],
+        chainLightning: [18, 30, 46, 68, 98],
+        frostNova: [14, 24, 38, 56, 82],
+        fireball: [22, 36, 56, 80, 115]
+      }
+    },
+
+    // v2.2 轻量留存钩子（每日签到赐福 / 全 10 关三星总览 / 本地战绩榜 / 战报分享图 / 广告频控口径配置）
+    RETENTION: {
+      MAX_LEADERBOARD_ENTRIES: 5,
+      DAILY_CHECKIN_REWARDS: [
+        { day: 1, title: '免费开局三选一赐福', blessingOpens: 1, bonusAtkPct: 0 },
+        { day: 2, title: '免费赐福 + 首局攻击+5%', blessingOpens: 1, bonusAtkPct: 5 },
+        { day: 3, title: '双倍开局赐福（2 次三选一）', blessingOpens: 2, bonusAtkPct: 0 },
+        { day: 4, title: '免费赐福 + 首局攻击+6%', blessingOpens: 1, bonusAtkPct: 6 },
+        { day: 5, title: '免费赐福 + 首局攻击+8%', blessingOpens: 1, bonusAtkPct: 8 },
+        { day: 6, title: '双倍开局赐福（2 次三选一）', blessingOpens: 2, bonusAtkPct: 5 },
+        { day: 7, title: '七日大礼：双倍赐福 + 攻击+10%', blessingOpens: 2, bonusAtkPct: 10 }
+      ],
+      AD_POLICY: {
+        MAX_REWARDED_PER_RUN: 2,
+        INTERSTITIAL_EVERY_N_RUNS: 3,
+        INTERSTITIAL_MIN_INTERVAL_SEC: 180,
+        NEWBIE_FREE_RUNS: 3
+      },
+      POSTER: {
+        WIDTH: 540,
+        HEIGHT: 720,
+        TITLE: '橘猫割草 · 战绩战报',
+        TAGLINE: '3 分钟竖屏爽快割草 · 来挑战你的最高星级！'
+      }
     },
 
     // 一次性新手引导配置（localStorage 持久化，顶部偏下 <=48px 小横条；大招提示气泡 8s 自动淡出销毁）
@@ -803,7 +860,9 @@
         accentColor: '#5EEB9B',
         badgeBg: 'rgba(94, 235, 155, 0.16)',
         perLevelPct: 12,
-        descTemplate: '移动速度 +{pct}%'
+        descTemplate: '移动速度 +{pct}%',
+        roleType: 'utility',
+        roleTag: '走位向 · 不直接提升打Boss伤害'
       },
       pickupRange: {
         key: 'pickupRange',
@@ -812,7 +871,9 @@
         accentColor: '#69D5FF',
         badgeBg: 'rgba(105, 213, 255, 0.16)',
         perLevelPct: 30,
-        descTemplate: '经验磁吸范围 +{pct}%'
+        descTemplate: '经验磁吸范围 +{pct}%',
+        roleType: 'utility',
+        roleTag: '拾取向 · 不提升打Boss伤害'
       },
       maxHp: {
         key: 'maxHp',
@@ -821,7 +882,9 @@
         accentColor: '#FF7B8E',
         badgeBg: 'rgba(255, 123, 142, 0.18)',
         perLevelFlat: 15,
-        descTemplate: '生命上限 +{val} 并回复等量生命'
+        descTemplate: '生命上限 +{val} 并回复等量生命',
+        roleType: 'survive',
+        roleTag: '生存向 · 不提升打Boss伤害'
       },
       attackSpeed: {
         key: 'attackSpeed',
@@ -830,7 +893,9 @@
         accentColor: '#FFD666',
         badgeBg: 'rgba(255, 214, 102, 0.18)',
         perLevelPct: 14,
-        descTemplate: '全部武器攻速与冷却效率 +{pct}%'
+        descTemplate: '全部武器攻速与冷却效率 +{pct}%',
+        roleType: 'dps_assist',
+        roleTag: '输出辅助 · 显著提升全武器DPS'
       }
     },
 
@@ -1276,16 +1341,17 @@
       BLESSING_AD_DURATION: 0.5
     },
 
-    // v1.9.1 失败结算页针对性复盘提示配置（已成型武器等级 + 动态复盘建议）
+    // v2.2 失败结算页针对性复盘提示配置（Boss 剩余 > 50% 禁用「仅剩/下次一定」并给出被动陷阱诊断）
     RESULT_REVIEW: {
-      BOSS_NEAR_KILL_PCT: 15, // Boss 剩余 <= 15% 时给出斩杀冲刺建议
-      BOSS_PHASE2_PCT: 50, // Boss 剩余 <= 50%（二阶段）建议
+      BOSS_NEAR_KILL_PCT: 20, // Boss 剩余 <= 20% 时才允许用「仅剩 / 只差最后一口气」
+      BOSS_PHASE2_PCT: 50, // Boss 剩余 <= 50%（已进二阶段）
       EARLY_DEFEAT_SECONDS: 60, // 开局前 60 秒内阵亡提示
       LOW_WEAPON_MAX_LV: 3, // 最高武器等级 < 3 时提示集中升级
       TIPS: {
         BOSS_NEAR_KILL: '只差最后一口气！优先升级核心输出或留大招斩杀二阶段',
         BOSS_PHASE2: '已打进二阶段！留意红线冲锋走位，把大招留到护盾期集中爆发',
-        BOSS_PHASE1: 'Boss 血量较厚：中后期优先把 1~2 把主力武器冲到满级觉醒',
+        BOSS_PHASE1: '主力武器输出成型偏慢：优先把 2 把核心武器冲至 Lv.4~5 满级觉醒',
+        PASSIVE_TRAP: '本局非输出被动占比偏高：升级优先拿武器与攻速卡，再补磁吸/生命',
         EARLY_SWARM: '前期承压偏高：开局先绕圈拾取经验豆，优先强化飞剑或冰霜保命',
         UNFOCUSED_BUILD: '火力偏分散：升级优先把 1~2 把核心武器拉到 Lv.4~5 质变',
         PRE_BOSS_SURVIVE: '即将迎来关底 Boss！低血时留意坦克小鱼干与宝箱回复，留好大招进场'
@@ -1714,8 +1780,8 @@
         enemyTheme: 'shadow',
         enemyVariant: 'shadow_elite',
         mapTile: 'assets/maps/tile_lv2.png',
-        enemyHpMult: 1.25,
-        bossHpMult: 1.35,
+        enemyHpMult: 1.22,
+        bossHpMult: 1.22,
         spawnDensityMult: 1.05,
         theme: {
           bgColor: '#0C0B16',
@@ -1734,8 +1800,8 @@
         enemyTheme: 'shadow',
         enemyVariant: 'crimson_tint',
         mapTile: 'assets/maps/tile_lv3.png',
-        enemyHpMult: 1.50,
-        bossHpMult: 1.70,
+        enemyHpMult: 1.44,
+        bossHpMult: 1.46,
         spawnDensityMult: 1.10,
         theme: {
           bgColor: '#120A10',
@@ -1754,8 +1820,8 @@
         enemyTheme: 'poison',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv4.png',
-        enemyHpMult: 1.75,
-        bossHpMult: 2.05,
+        enemyHpMult: 1.68,
+        bossHpMult: 1.72,
         spawnDensityMult: 1.15,
         theme: {
           bgColor: '#081211',
@@ -1774,8 +1840,8 @@
         enemyTheme: 'frost',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv5.png',
-        enemyHpMult: 2.00,
-        bossHpMult: 2.40,
+        enemyHpMult: 1.92,
+        bossHpMult: 1.98,
         spawnDensityMult: 1.20,
         theme: {
           bgColor: '#09111A',
@@ -1794,8 +1860,8 @@
         enemyTheme: 'frost',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv6.png',
-        enemyHpMult: 2.25,
-        bossHpMult: 2.75,
+        enemyHpMult: 2.16,
+        bossHpMult: 2.26,
         spawnDensityMult: 1.24,
         theme: {
           bgColor: '#081018',
@@ -1814,8 +1880,8 @@
         enemyTheme: 'lava',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv7.png',
-        enemyHpMult: 2.50,
-        bossHpMult: 3.10,
+        enemyHpMult: 2.42,
+        bossHpMult: 2.55,
         spawnDensityMult: 1.28,
         theme: {
           bgColor: '#120B09',
@@ -1834,8 +1900,8 @@
         enemyTheme: 'lava',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv8.png',
-        enemyHpMult: 2.75,
-        bossHpMult: 3.45,
+        enemyHpMult: 2.68,
+        bossHpMult: 2.86,
         spawnDensityMult: 1.32,
         theme: {
           bgColor: '#110B0A',
@@ -1854,8 +1920,8 @@
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv9.png',
-        enemyHpMult: 3.00,
-        bossHpMult: 3.80,
+        enemyHpMult: 2.95,
+        bossHpMult: 3.18,
         spawnDensityMult: 1.36,
         theme: {
           bgColor: '#0A0B18',
@@ -1874,8 +1940,8 @@
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv10.png',
-        enemyHpMult: 3.25,
-        bossHpMult: 4.15,
+        enemyHpMult: 3.22,
+        bossHpMult: 3.52,
         spawnDensityMult: 1.40,
         theme: {
           bgColor: '#0E0A14',

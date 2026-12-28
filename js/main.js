@@ -41,6 +41,36 @@
     return out;
   }
 
+  function getTodayDateKey() {
+    var d = new Date();
+    var y = d.getFullYear();
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return y + '-' + (m < 10 ? '0' + m : String(m)) + '-' + (day < 10 ? '0' + day : String(day));
+  }
+
+  function sanitizeBestRecords(rawList) {
+    if (!Array.isArray(rawList)) {
+      return [];
+    }
+    var out = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var r = rawList[i];
+      if (!r || typeof r !== 'object') continue;
+      out.push({
+        stage: Math.max(1, parseInt(r.stage, 10) || 1),
+        arenaName: String(r.arenaName || ''),
+        victory: !!r.victory,
+        stars: Math.max(0, Math.min(3, parseInt(r.stars, 10) || 0)),
+        kills: Math.max(0, parseInt(r.kills, 10) || 0),
+        timeSec: Math.max(0, Math.round(Number(r.timeSec) || 0)),
+        level: Math.max(1, parseInt(r.level, 10) || 1),
+        date: String(r.date || '')
+      });
+    }
+    return out;
+  }
+
   function loadMetaProgress() {
     var cfg = Game.CONFIG;
     var totalStages = cfg.STAGES ? cfg.STAGES.length : 10;
@@ -49,7 +79,15 @@
       maxUnlockedStage: defStage,
       clearedStageCount: 0,
       stageStars: {},
-      pendingNextRunBlessing: false
+      pendingNextRunBlessing: false,
+      pendingBlessingCount: 0,
+      dailyBonusAtkPct: 0,
+      dailyBonusDate: '',
+      lastCheckInDate: '',
+      checkInStreak: 0,
+      dailyFirstClearDate: '',
+      totalRuns: 0,
+      bestRecords: []
     };
 
     try {
@@ -76,6 +114,17 @@
               }
             }
             result.pendingNextRunBlessing = !!parsed.pendingNextRunBlessing;
+            result.pendingBlessingCount = Math.max(
+              result.pendingNextRunBlessing ? 1 : 0,
+              parseInt(parsed.pendingBlessingCount, 10) || 0
+            );
+            result.dailyBonusAtkPct = Math.max(0, parseInt(parsed.dailyBonusAtkPct, 10) || 0);
+            result.dailyBonusDate = typeof parsed.dailyBonusDate === 'string' ? parsed.dailyBonusDate : '';
+            result.lastCheckInDate = typeof parsed.lastCheckInDate === 'string' ? parsed.lastCheckInDate : '';
+            result.checkInStreak = Math.max(0, parseInt(parsed.checkInStreak, 10) || 0);
+            result.dailyFirstClearDate = typeof parsed.dailyFirstClearDate === 'string' ? parsed.dailyFirstClearDate : '';
+            result.totalRuns = Math.max(0, parseInt(parsed.totalRuns, 10) || 0);
+            result.bestRecords = sanitizeBestRecords(parsed.bestRecords);
           }
         }
       }
@@ -98,7 +147,15 @@
             maxUnlockedStage: meta.maxUnlockedStage,
             clearedStageCount: meta.clearedStageCount,
             stageStars: sanitizeStageStars(meta.stageStars),
-            pendingNextRunBlessing: !!meta.pendingNextRunBlessing
+            pendingNextRunBlessing: !!(meta.pendingNextRunBlessing || (meta.pendingBlessingCount > 0)),
+            pendingBlessingCount: Math.max(0, parseInt(meta.pendingBlessingCount, 10) || 0),
+            dailyBonusAtkPct: Math.max(0, parseInt(meta.dailyBonusAtkPct, 10) || 0),
+            dailyBonusDate: meta.dailyBonusDate || '',
+            lastCheckInDate: meta.lastCheckInDate || '',
+            checkInStreak: Math.max(0, parseInt(meta.checkInStreak, 10) || 0),
+            dailyFirstClearDate: meta.dailyFirstClearDate || '',
+            totalRuns: Math.max(0, parseInt(meta.totalRuns, 10) || 0),
+            bestRecords: sanitizeBestRecords(meta.bestRecords)
           })
         );
       }
@@ -173,12 +230,15 @@
     var maxUnlocked = Math.min(totalStages, Math.max(1, loaded.maxUnlockedStage || 1));
     var clearedCount = Math.min(totalStages, Math.max(0, loaded.clearedStageCount || 0));
     var stageStars = sanitizeStageStars(loaded.stageStars);
-    var pendingBlessing = !!loaded.pendingNextRunBlessing;
+    var pendingBlessing = !!(loaded.pendingNextRunBlessing || (loaded.pendingBlessingCount > 0));
+    var pendingBlessingCount = Math.max(pendingBlessing ? 1 : 0, loaded.pendingBlessingCount || 0);
+    var todayKey = getTodayDateKey();
+    var dailyAtkPct = loaded.dailyBonusDate === todayKey ? (loaded.dailyBonusAtkPct || 0) : 0;
     var curStage = targetStage !== undefined
       ? Math.min(totalStages, Math.max(1, targetStage))
       : maxUnlocked;
     var stageSpec = getStageSpecByNum(curStage);
-    var atkMult = 1 + clearedCount * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0);
+    var atkMult = 1 + clearedCount * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0) + (dailyAtkPct / 100);
     var scaledBossHp = Math.round(cfg.BOSS.MAX_HP * (stageSpec ? stageSpec.bossHpMult : 1));
     var shouldShowMoveTip = !onbSaved.moveDone && curStage === 1;
 
@@ -192,7 +252,15 @@
         maxUnlockedStage: maxUnlocked,
         clearedStageCount: clearedCount,
         stageStars: stageStars,
-        pendingNextRunBlessing: pendingBlessing
+        pendingNextRunBlessing: pendingBlessing,
+        pendingBlessingCount: pendingBlessingCount,
+        dailyBonusAtkPct: dailyAtkPct,
+        dailyBonusDate: loaded.dailyBonusDate || '',
+        lastCheckInDate: loaded.lastCheckInDate || '',
+        checkInStreak: loaded.checkInStreak || 0,
+        dailyFirstClearDate: loaded.dailyFirstClearDate || '',
+        totalRuns: loaded.totalRuns || 0,
+        bestRecords: sanitizeBestRecords(loaded.bestRecords)
       },
       onboarding: {
         moveDone: !!onbSaved.moveDone,
@@ -205,12 +273,22 @@
       },
       perf: {
         lowPerfMode: false,
+        severeLowFpsMode: false,
         highDensityMode: false,
         ultraDensityMode: false,
+        isMobile: !!(Game.Renderer && Game.Renderer.isMobileDevice && Game.Renderer.isMobileDevice()),
+        expCompMult: 1.0,
         lastLighterCalls: 0,
         lastGroundZoneTextures: 0,
         lowFpsAccum: 0,
         recoverFpsAccum: 0
+      },
+      buildWarn: {
+        firstChecked: false,
+        secondChecked: false,
+        triggeredCount: 0,
+        rescueChestSpawned: false,
+        lastEstKillSec: 0
       },
       uiPacing: {
         levelUpCooldown: 0
@@ -375,7 +453,15 @@
       maxUnlockedStage: target.meta.maxUnlockedStage,
       clearedStageCount: target.meta.clearedStageCount,
       stageStars: target.meta.stageStars,
-      pendingNextRunBlessing: target.meta.pendingNextRunBlessing
+      pendingNextRunBlessing: target.meta.pendingNextRunBlessing,
+      pendingBlessingCount: target.meta.pendingBlessingCount,
+      dailyBonusAtkPct: target.meta.dailyBonusAtkPct,
+      dailyBonusDate: target.meta.dailyBonusDate,
+      lastCheckInDate: target.meta.lastCheckInDate,
+      checkInStreak: target.meta.checkInStreak,
+      dailyFirstClearDate: target.meta.dailyFirstClearDate,
+      totalRuns: target.meta.totalRuns,
+      bestRecords: target.meta.bestRecords
     };
     var keepOnb = target.onboarding
       ? { moveDone: target.onboarding.moveDone, ultDone: target.onboarding.ultDone }
@@ -390,6 +476,7 @@
     target.meta = fresh.meta;
     target.onboarding = fresh.onboarding;
     target.perf = fresh.perf;
+    target.buildWarn = fresh.buildWarn;
     target.uiPacing = fresh.uiPacing;
     target.endgameBuffs = fresh.endgameBuffs;
     target.player = fresh.player;
@@ -413,13 +500,77 @@
   var state = createInitialState();
 
   function consumePendingBlessingIfAny() {
-    if (state.meta && state.meta.pendingNextRunBlessing) {
+    if (state.meta && (state.meta.pendingNextRunBlessing || state.meta.pendingBlessingCount > 0)) {
+      var count = Math.max(1, state.meta.pendingBlessingCount || 1);
       state.meta.pendingNextRunBlessing = false;
+      state.meta.pendingBlessingCount = 0;
       saveMetaProgress(state.meta);
       if (state.chest) {
-        state.chest.blessingPendingOpens = 1;
+        state.chest.blessingPendingOpens = count;
       }
     }
+  }
+
+  function handleClaimDailyCheckIn() {
+    if (!state.meta) {
+      return null;
+    }
+    var today = getTodayDateKey();
+    if (state.meta.lastCheckInDate === today) {
+      return null;
+    }
+    var retCfg = Game.CONFIG.RETENTION || {};
+    var table = retCfg.DAILY_CHECKIN_REWARDS || [{ day: 1, title: '免费开局三选一赐福', blessingOpens: 1, bonusAtkPct: 0 }];
+    var nextStreak = ((state.meta.checkInStreak || 0) % table.length) + 1;
+    var reward = table[nextStreak - 1] || table[0];
+
+    state.meta.lastCheckInDate = today;
+    state.meta.checkInStreak = nextStreak;
+    state.meta.pendingNextRunBlessing = true;
+    state.meta.pendingBlessingCount = Math.max(state.meta.pendingBlessingCount || 0, reward.blessingOpens || 1);
+    if (reward.bonusAtkPct > 0) {
+      state.meta.dailyBonusAtkPct = Math.max(state.meta.dailyBonusAtkPct || 0, reward.bonusAtkPct);
+      state.meta.dailyBonusDate = today;
+    }
+    saveMetaProgress(state.meta);
+    if (Game.Combat && Game.Combat.recalcPlayerStats) {
+      Game.Combat.recalcPlayerStats(state, 0);
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+      if (state.pauseReason === 'ready') {
+        Game.UI.showReadyModal(state);
+      }
+    }
+    return reward;
+  }
+
+  function recordRunToLeaderboard(victory, starsEarned) {
+    if (!state.meta) {
+      return;
+    }
+    var stageSpec = getStageSpecByNum(state.meta.currentStage);
+    var retCfg = Game.CONFIG.RETENTION || {};
+    var maxN = retCfg.MAX_LEADERBOARD_ENTRIES || 5;
+    var list = sanitizeBestRecords(state.meta.bestRecords);
+    list.push({
+      stage: state.meta.currentStage || 1,
+      arenaName: stageSpec ? stageSpec.arenaName : ('第' + (state.meta.currentStage || 1) + '关'),
+      victory: !!victory,
+      stars: starsEarned || 0,
+      kills: (state.combat && state.combat.killCount) || 0,
+      timeSec: Math.round(state.elapsedTime || 0),
+      level: (state.progression && state.progression.level) || 1,
+      date: getTodayDateKey()
+    });
+    list.sort(function (a, b) {
+      if (a.victory !== b.victory) return a.victory ? -1 : 1;
+      if (a.stage !== b.stage) return b.stage - a.stage;
+      if (a.stars !== b.stars) return b.stars - a.stars;
+      return b.kills - a.kills;
+    });
+    state.meta.bestRecords = list.slice(0, maxN);
+    state.meta.totalRuns = (state.meta.totalRuns || 0) + 1;
   }
 
   function setPauseState(isPaused, reason) {
@@ -477,10 +628,18 @@
             Game.Combat.recalcPlayerStats(state, 0);
           }
         }
+        if (victory && state.meta.dailyFirstClearDate !== getTodayDateKey()) {
+          state.meta.dailyFirstClearDate = getTodayDateKey();
+          state.meta.pendingNextRunBlessing = true;
+          state.meta.pendingBlessingCount = Math.max(1, state.meta.pendingBlessingCount || 0);
+          metaChanged = true;
+        }
         if (metaChanged) {
           saveMetaProgress(state.meta);
         }
       }
+      recordRunToLeaderboard(victory, starsEarned);
+      saveMetaProgress(state.meta);
     }
 
     state.result.finished = true;
@@ -502,10 +661,11 @@
   }
 
   function getTotalPendingRewards() {
+    var rescue = (state.chest && state.chest.weaponRescuePendingOpens) || 0;
     var bless = (state.chest && state.chest.blessingPendingOpens) || 0;
     var chest = (state.chest && state.chest.pendingOpens) || 0;
     var lvup = (state.progression && state.progression.pendingLevelUps) || 0;
-    return bless + chest + lvup;
+    return rescue + bless + chest + lvup;
   }
 
   function openNextUpgradeIfPending(isChained) {
@@ -515,6 +675,21 @@
 
     var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
     var guardSec = isChained ? (uiQueueCfg.CHAIN_INPUT_GUARD_SECONDS || 0.35) : 0;
+
+    // -1. 最高优：Boss 前输出预警空投的【武器强化应急宝箱】（必出 3 张高优武器升级卡）
+    if (state.chest && state.chest.weaponRescuePendingOpens > 0) {
+      state.chest.weaponRescuePendingOpens -= 1;
+      setPauseState(true, 'levelup');
+      var rescueChoices = Game.Combat.rollUpgradeChoices(state, { source: 'weapon_rescue' });
+      if (Game.UI) {
+        Game.UI.forceRefresh(state);
+        Game.UI.showUpgradeModal(state, rescueChoices, 'weapon_rescue', {
+          remainingQueue: getTotalPendingRewards(),
+          inputGuardSeconds: guardSec
+        });
+      }
+      return true;
+    }
 
     // 0. 开局赐福免费三选一（来自上局结算页领取的下局赐福激励）
     if (state.chest && state.chest.blessingPendingOpens > 0) {
@@ -915,8 +1090,10 @@
       dbg.sampleTimer = 0;
     }
 
-    // 动态降质保护：滑动平均 FPS 连续 1.0s < 28 自动降 DPR 至 1.0、跳过多余 lighter 外晕发光、关残影与装饰微粒减量
+    // 动态降质保护：滑动平均 FPS 连续 0.8s < 46 自动降 DPR 至 1.0、降同屏怪软上限并启用等效经验补偿
     if (guardCfg && state.perf && !state.paused && fpsRingSum >= minWindowSec && fpsRingCount >= 6) {
+      var severeThresh = guardCfg.SEVERE_LOW_FPS_THRESHOLD || 26;
+      state.perf.severeLowFpsMode = !!(state.perf.lowPerfMode && rawSlidingFps < severeThresh);
       if (rawSlidingFps < guardCfg.LOW_FPS_THRESHOLD) {
         state.perf.lowFpsAccum += stepDt;
         state.perf.recoverFpsAccum = 0;
@@ -1205,8 +1382,11 @@
       }
     }
 
-    // 3. 检测开局赐福、宝箱奇遇抽卡或升级三选一（宝箱/赐福立即弹出；Lv.6+ 常规升级遵守最小战斗间隔，避免中后期数秒一弹打断走位）
-    var hasImmediateReward = !!(state.chest && (state.chest.blessingPendingOpens > 0 || state.chest.pendingOpens > 0));
+    // 3. 检测武器强化应急宝箱、开局赐福、宝箱奇遇抽卡或升级三选一（应急宝箱/宝箱/赐福立即弹出；Lv.6+ 常规升级遵守最小战斗间隔）
+    var hasImmediateReward = !!(
+      state.chest &&
+      (state.chest.weaponRescuePendingOpens > 0 || state.chest.blessingPendingOpens > 0 || state.chest.pendingOpens > 0)
+    );
     var hasLevelUp = state.progression.pendingLevelUps > 0;
     var levelUpReady = hasLevelUp && (
       !state.uiPacing ||
@@ -1276,11 +1456,22 @@
       renderFrameAccum = 0;
     }
 
-    var maxDt = loopCfg.MAX_DT;
-    var dt = stepRawDt > maxDt ? maxDt : stepRawDt;
+    var maxDt = loopCfg.MAX_DT || 0.05;
+    var maxRealDt = loopCfg.MAX_FRAME_REAL_DT || 0.25;
+    var maxSubsteps = loopCfg.MAX_SUBSTEPS || 4;
+    var clampedRealDt = stepRawDt > maxRealDt ? maxRealDt : stepRawDt;
 
     updateFps(stepRawDt);
-    update(dt);
+
+    // 真实时钟校准子步进：低帧率弱机/无头环境下按 <=50ms 拆分多步逻辑（最多 4 步），杜绝游戏内计时被拉长 35% 与武器攻速腰斩
+    var steps = clampedRealDt > maxDt ? Math.min(maxSubsteps, Math.ceil(clampedRealDt / maxDt)) : 1;
+    var subDt = clampedRealDt / steps;
+    for (var sub = 0; sub < steps; sub++) {
+      if (state.paused) {
+        break;
+      }
+      update(subDt);
+    }
     Game.Renderer.render(state);
     canvasNeedsRedraw = false;
 
@@ -1336,6 +1527,7 @@
         onSelectUpgrade: handleSelectUpgrade,
         onChestReroll: handleChestReroll,
         onClaimBlessing: handleClaimNextRunBlessing,
+        onClaimDailyCheckIn: handleClaimDailyCheckIn,
         onReadyStart: handleReadyStart,
         onReadySwitchStage: handleReadySwitchStage,
         onConfirmRevive: handleConfirmRevive,
@@ -1351,6 +1543,10 @@
     if (typeof window.ResizeObserver === 'function') {
       var ro = new window.ResizeObserver(onResize);
       ro.observe(document.documentElement);
+    }
+
+    if (Game.Renderer && Game.Renderer.isMobileDevice && state.perf) {
+      state.perf.isMobile = Game.Renderer.isMobileDevice();
     }
 
     // 进入准备页时仅按当前关卡预加载「该关地砖 + 该关 3 种小怪」，不预载 Boss 或其他生态贴图
@@ -1387,7 +1583,35 @@
     startStage: startStage,
     confirmReady: handleReadyStart,
     switchReadyStage: handleReadySwitchStage,
-    requestRedraw: requestRedraw
+    claimDailyCheckIn: handleClaimDailyCheckIn,
+    requestRedraw: requestRedraw,
+    exportSaveSnapshot: function () {
+      return JSON.stringify({
+        version: 22,
+        meta: state.meta,
+        onboarding: state.onboarding
+      });
+    },
+    importSaveSnapshot: function (jsonStr) {
+      try {
+        var data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+        if (!data || !data.meta) return false;
+        saveMetaProgress(data.meta);
+        var reloaded = loadMetaProgress();
+        state.meta.maxUnlockedStage = reloaded.maxUnlockedStage;
+        state.meta.clearedStageCount = reloaded.clearedStageCount;
+        state.meta.stageStars = reloaded.stageStars;
+        state.meta.pendingNextRunBlessing = reloaded.pendingNextRunBlessing;
+        state.meta.pendingBlessingCount = reloaded.pendingBlessingCount;
+        state.meta.lastCheckInDate = reloaded.lastCheckInDate;
+        state.meta.checkInStreak = reloaded.checkInStreak;
+        state.meta.bestRecords = reloaded.bestRecords;
+        if (Game.UI) Game.UI.forceRefresh(state);
+        return true;
+      } catch (err) {
+        return false;
+      }
+    }
   };
 
   if (document.readyState === 'loading') {

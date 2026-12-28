@@ -306,7 +306,8 @@
     var bonusPerClear = Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0;
     var clears = state && state.meta ? state.meta.clearedStageCount : 0;
     if (clears < 0) clears = 0;
-    var permaMult = 1 + clears * bonusPerClear;
+    var dailyPct = state && state.meta ? (state.meta.dailyBonusAtkPct || 0) : 0;
+    var permaMult = 1 + clears * bonusPerClear + (dailyPct / 100);
     var runPct = state && state.endgameBuffs ? (state.endgameBuffs.damagePct || 0) : 0;
     return permaMult * (1 + runPct / 100);
   }
@@ -671,6 +672,7 @@
     return {
       active: false,
       _poolIndex: -1,
+      kind: 'normal', // 'normal' | 'weapon_rescue'
       x: 0,
       y: 0,
       vx: 0,
@@ -684,6 +686,7 @@
   }
 
   function resetChest(ch) {
+    ch.kind = 'normal';
     ch.vx = 0;
     ch.vy = 0;
     ch.spawnOrder = nextChestOrder++;
@@ -1513,31 +1516,40 @@
 
   // ---- 奇遇宝箱生成与自动吸取拾取（不消耗经验条，触发免费三选一） ----
 
-  function spawnChest(x, y) {
+  function spawnChest(x, y, kind) {
     if (!chestPool) {
       return null;
     }
     var cCfg = Game.CONFIG.CHEST;
-    if (chestPool.activeCount >= cCfg.MAX_ACTIVE_CHESTS) {
+    var isRescue = kind === 'weapon_rescue';
+    if (!isRescue && chestPool.activeCount >= cCfg.MAX_ACTIVE_CHESTS) {
       return null;
     }
+    if (isRescue && chestPool.activeCount >= cCfg.MAX_ACTIVE_CHESTS && chestPool.activeCount > 0) {
+      chestPool.release(chestPool.items[0]);
+    }
     var ch = chestPool.acquire();
+    ch.kind = isRescue ? 'weapon_rescue' : 'normal';
     ch.x = x;
     ch.y = y;
-    spawnSparkBurst(x, y, 12, cCfg.SPARK_COLOR, 75, 185);
+    spawnSparkBurst(x, y, isRescue ? 18 : 12, isRescue ? '#FF9838' : cCfg.SPARK_COLOR, 75, 195);
     return ch;
   }
 
-  function applyChestPickup(state) {
+  function applyChestPickup(state, chestKind) {
     var cCfg = Game.CONFIG.CHEST;
     var player = state.player;
     spawnGroundEffect('chestWave', player.x, player.y, cCfg.WAVE_RADIUS, cCfg.WAVE_DURATION, true);
-    spawnSparkBurst(player.x, player.y, cCfg.SPARK_COUNT, cCfg.SPARK_COLOR, 110, 290);
+    spawnSparkBurst(player.x, player.y, cCfg.SPARK_COUNT, chestKind === 'weapon_rescue' ? '#FF9838' : cCfg.SPARK_COLOR, 110, 290);
     if (Game.Audio && Game.Audio.playChestPickup) {
       Game.Audio.playChestPickup();
     }
     if (state.chest) {
-      state.chest.pendingOpens += 1;
+      if (chestKind === 'weapon_rescue') {
+        state.chest.weaponRescuePendingOpens = (state.chest.weaponRescuePendingOpens || 0) + 1;
+      } else {
+        state.chest.pendingOpens += 1;
+      }
     }
   }
 
@@ -1585,8 +1597,9 @@
         }
       } else {
         if (distSq <= collectRSq) {
+          var pickedKind1 = ch.kind;
           chestPool.release(ch);
-          applyChestPickup(state);
+          applyChestPickup(state, pickedKind1);
           continue;
         }
 
@@ -1598,8 +1611,9 @@
         var d = Math.sqrt(distSq);
         var stepDist = ch.pullSpeed * dt;
         if (stepDist >= d) {
+          var pickedKind2 = ch.kind;
           chestPool.release(ch);
-          applyChestPickup(state);
+          applyChestPickup(state, pickedKind2);
           continue;
         }
 
@@ -1823,6 +1837,12 @@
     var isDot = hitStyle === 'dot';
     var effectiveDamage = damage;
 
+    // 极端低帧弱机兜底（持续 FPS < 26 时微补 +14% 输出，避免低帧卡死在 Boss 门前）
+    if (state && state.perf && state.perf.severeLowFpsMode) {
+      var dpsBonus = (cfg.PERF_GUARD && cfg.PERF_GUARD.SEVERE_LOW_FPS_DPS_BONUS) || 0.14;
+      effectiveDamage *= (1 + dpsBonus);
+    }
+
     // Boss 对地面持续区域伤害（冰霜/火海/雷电网 DoT）具备 25% 减伤抗性
     if (isDot && enemy.type === 'boss') {
       var resist = cfg.BOSS.GROUND_DOT_DAMAGE_RESIST || 0;
@@ -1937,16 +1957,26 @@
 
       enemyPool.release(enemy);
 
-      // 45s 后普通小怪经验豆掉率按波次降至 50%~60%（精英/坦克/冲锋怪/Boss 保持 100% 掉落）
+      // 45s 后普通小怪经验豆掉率按波次降至 50%~60%；低帧/移动端降怪保护时按比例补偿经验，保证进 Boss 等级一致
+      var expCompMult = (state && state.perf && state.perf.expCompMult > 1) ? state.perf.expCompMult : 1;
       var shouldDropGem = true;
       if (enemyType === 'swarm') {
         var swarmChance = sampleSwarmGemDropChance(state.elapsedTime);
+        if (expCompMult > 1) {
+          swarmChance = Math.min(1, swarmChance * expCompMult);
+        }
         if (swarmChance < 1 && Math.random() >= swarmChance) {
           shouldDropGem = false;
         }
       }
       if (shouldDropGem) {
-        spawnExpGem(deathX, deathY, dropExp, state.player.x, state.player.y);
+        var finalDropExp = dropExp;
+        if (expCompMult > 1) {
+          var exactExp = dropExp * expCompMult + expCompFracAccum;
+          finalDropExp = Math.max(1, Math.floor(exactExp));
+          expCompFracAccum = exactExp - finalDropExp;
+        }
+        spawnExpGem(deathX, deathY, finalDropExp, state.player.x, state.player.y);
       }
 
       // 奇遇宝箱就绪后，击杀下一只怪物必在原地掉落发光金宝箱
@@ -2143,6 +2173,124 @@
     return spawnEnemyAt(typeKey, spawnPos.x, spawnPos.y, state);
   }
 
+  var expCompFracAccum = 0;
+
+  // ---- v2.2 构筑强度估算与 Boss 前构筑陷阱预警 ----
+
+  function getBuildDiagnostics(state) {
+    var cfg = Game.CONFIG;
+    var wCfg = cfg.WEAPONS;
+    var pCfg = cfg.PASSIVES;
+    var bc = cfg.BUILD_CHECK || {};
+    var estTable = bc.EST_WEAPON_DPS || {};
+    var wOrder = wCfg.ORDER || [];
+    var totalWeaponLv = 0;
+    var highestWeaponLv = 0;
+    var rawDps = 0;
+
+    for (var i = 0; i < wOrder.length; i++) {
+      var k = wOrder[i];
+      var lv = (state && state.weapons && state.weapons[k]) || 0;
+      totalWeaponLv += lv;
+      if (lv > highestWeaponLv) {
+        highestWeaponLv = lv;
+      }
+      if (lv > 0) {
+        var arr = estTable[k];
+        if (arr && arr.length > 0) {
+          rawDps += arr[Math.min(arr.length - 1, lv - 1)];
+        } else {
+          rawDps += lv * 18;
+        }
+      }
+    }
+
+    var utilityPassiveLv = 0;
+    var totalPassiveLv = 0;
+    var pOrder = (pCfg && pCfg.ORDER) || [];
+    for (var j = 0; j < pOrder.length; j++) {
+      var pk = pOrder[j];
+      var plv = (state && state.passives && state.passives[pk]) || 0;
+      totalPassiveLv += plv;
+      var pSpec = pCfg[pk];
+      if (pSpec && (pSpec.roleType === 'utility' || pSpec.roleType === 'survive')) {
+        utilityPassiveLv += plv;
+      }
+    }
+
+    var player = state && state.player;
+    var atkMult = (player && player.atkMult) || 1;
+    var spdMult = (player && player.attackSpeedMult) || 1;
+    var estDps = Math.max(10, rawDps * atkMult * spdMult);
+
+    var stageCfg = getStageConfig(state);
+    var bossHp = Math.round(cfg.BOSS.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1));
+    var estBossKillSec = bossHp / estDps;
+
+    var playerLv = (state && state.progression && state.progression.level) || 1;
+    var elapsed = (state && state.elapsedTime) || 0;
+    var timeExpected = elapsed >= 115 ? 8 : (elapsed >= 80 ? 6 : (elapsed >= 45 ? 4 : 2));
+    var lvExpected = Math.max(2, Math.floor(playerLv * 0.68));
+    var expectedWeaponLv = Math.max(timeExpected, lvExpected);
+    var weaponDeficit = Math.max(0, expectedWeaponLv - totalWeaponLv);
+
+    var isWeakForBoss =
+      totalWeaponLv < (bc.MIN_SAFE_TOTAL_WEAPON_LV || 7) ||
+      highestWeaponLv < (bc.MIN_SAFE_HIGHEST_WEAPON_LV || 3) ||
+      estBossKillSec > (bc.MAX_SAFE_BOSS_KILL_SECONDS || 54);
+
+    return {
+      totalWeaponLv: totalWeaponLv,
+      highestWeaponLv: highestWeaponLv,
+      totalPassiveLv: totalPassiveLv,
+      utilityPassiveLv: utilityPassiveLv,
+      expectedWeaponLv: expectedWeaponLv,
+      weaponDeficit: weaponDeficit,
+      estDps: Math.round(estDps),
+      bossHp: bossHp,
+      estBossKillSec: Math.round(estBossKillSec * 10) / 10,
+      isWeakForBoss: isWeakForBoss
+    };
+  }
+
+  function maybeTriggerBuildWarning(state) {
+    var bc = Game.CONFIG.BUILD_CHECK;
+    if (!bc || !bc.ENABLED || !state || !state.buildWarn || (state.boss && state.boss.spawned)) {
+      return;
+    }
+    var elapsed = state.elapsedTime || 0;
+    var bw = state.buildWarn;
+    var shouldCheckFirst = !bw.firstChecked && elapsed >= (bc.FIRST_CHECK_ELAPSED || 115);
+    var shouldCheckSecond = !bw.secondChecked && elapsed >= (bc.SECOND_CHECK_ELAPSED || 140);
+    if (!shouldCheckFirst && !shouldCheckSecond) {
+      return;
+    }
+    if (shouldCheckFirst) bw.firstChecked = true;
+    if (shouldCheckSecond) bw.secondChecked = true;
+
+    var diag = getBuildDiagnostics(state);
+    bw.lastEstKillSec = diag.estBossKillSec;
+    if (!diag.isWeakForBoss) {
+      return;
+    }
+
+    bw.triggeredCount += 1;
+    // 顶部醒目输出预警（不打断走位）+ 主角身侧空投武器强化应急宝箱（开箱必出 3 张主力武器升级卡）
+    setBossBanner(
+      state,
+      bc.WARNING_TITLE || '输出预警：主力武器等级偏低！',
+      bc.WARNING_SUBTITLE || '已空投【武器强化宝箱】· 速捡并将核心武器冲至 Lv.4~5！',
+      'warning',
+      bc.WARNING_DURATION || 3.8
+    );
+    if (!bw.rescueChestSpawned && state.player) {
+      bw.rescueChestSpawned = true;
+      var dist = bc.RESCUE_CHEST_OFFSET_DIST || 108;
+      var ang = Math.atan2(state.player.vy || 0, state.player.vx || (state.player.facingSign || 1));
+      spawnChest(state.player.x + Math.cos(ang) * dist, state.player.y + Math.sin(ang) * dist, 'weapon_rescue');
+    }
+  }
+
   function updateSpawner(dt, state) {
     var spawnCfg = Game.CONFIG.SPAWN;
     var bossCfg = Game.CONFIG.BOSS;
@@ -2154,6 +2302,9 @@
       spawnAccumulator = 0;
       return;
     }
+
+    // v2.2 Boss 前构筑强度巡检（约 01:55 与 02:20）：被动堆叠输出不足时弹预警并空投武器强化应急宝箱
+    maybeTriggerBuildWarning(state);
 
     var remainingTime = spawnCfg.MATCH_DURATION - state.elapsedTime;
 
@@ -2196,7 +2347,8 @@
 
     var stageScalers = getEffectiveStageScalers(state, stageScalerSample);
     var densityMult = stageScalers.densityMult;
-    var target = Math.round(waveSample.targetCount * densityMult);
+    var rawTarget = Math.round(waveSample.targetCount * densityMult);
+    var target = rawTarget;
     var baseRate = waveSample.spawnRate * densityMult;
     var bossActive = !!(state.boss && state.boss.active && !state.boss.defeated);
     var inDuel = !!(state.boss && state.boss.duelMode);
@@ -2204,6 +2356,29 @@
     var maxNormalDuringBoss = isBossP2
       ? ((bossCfg.PHASE2 && bossCfg.PHASE2.MAX_NORMAL_MOBS) || 21)
       : (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25);
+
+    // v2.2 移动端/持续低帧动态同屏上限 + 等效经验补偿（防真机 p95=33ms 与弱机 Lv.10 死亡螺旋）
+    var guardCfg = Game.CONFIG.PERF_GUARD || {};
+    var isMobile = !!(state && state.perf && state.perf.isMobile);
+    var perfTargetCap = spawnCfg.HARD_CAP;
+    if (lowPerfMode && guardCfg.LOW_PERF_TARGET_ENEMY_CAP > 0) {
+      perfTargetCap = Math.min(perfTargetCap, guardCfg.LOW_PERF_TARGET_ENEMY_CAP);
+    } else if (isMobile && guardCfg.MOBILE_TARGET_ENEMY_CAP > 0) {
+      perfTargetCap = Math.min(perfTargetCap, guardCfg.MOBILE_TARGET_ENEMY_CAP);
+    }
+    var expCompMult = 1.0;
+    if (!bossActive && target > perfTargetCap) {
+      var ratio = perfTargetCap / Math.max(1, target);
+      target = perfTargetCap;
+      baseRate *= Math.max(0.62, ratio);
+      var maxComp = guardCfg.LOW_FPS_EXP_COMP_MAX_MULT || 1.85;
+      expCompMult = Math.min(maxComp, rawTarget / Math.max(1, target));
+    } else if (lowPerfMode && !bossActive) {
+      expCompMult = 1.25;
+    }
+    if (state && state.perf) {
+      state.perf.expCompMult = expCompMult;
+    }
 
     if (bossActive) {
       // Boss 战期间存量普通小怪硬上限压低（一阶段 25 / 二阶段 21），防止怪海淹没
@@ -4186,8 +4361,11 @@
         badgeText: isUnlock ? '新武器' : (isMaxNext ? '满级觉醒' : '武器升级'),
         levelText: isUnlock ? 'Lv.1' : (isMaxNext ? 'Lv.' + curLv + ' → MAX' : 'Lv.' + curLv + ' → Lv.' + nextLv),
         desc: isUnlock ? wSpec.unlockDesc : lvInfo.upgradeDesc,
+        roleType: 'dps',
+        roleTag: isMaxNext ? '满级质变 · 核心输出' : '核心输出',
         accentColor: isMaxNext ? '#FFD859' : wSpec.accentColor,
         badgeBg: isMaxNext ? 'rgba(255, 212, 82, 0.22)' : wSpec.badgeBg,
+        _isWeapon: true,
         _tierPriority: isMaxNext ? 60 : (nextLv >= 3 ? 42 + nextLv * 4 : (isUnlock ? 34 : 26 + nextLv * 3))
       });
     }
@@ -4207,12 +4385,15 @@
         category: 'passive',
         key: pKey,
         name: pSpec.name,
-        badgeText: '通用被动',
+        badgeText: pSpec.roleType === 'dps_assist' ? '输出被动' : '功能被动',
         levelText: pCurLv === 0 ? 'Lv.1' : 'Lv.' + pCurLv + ' → Lv.' + pNextLv,
         desc: buildPassiveDesc(pSpec),
+        roleType: pSpec.roleType || 'utility',
+        roleTag: pSpec.roleTag || '',
         accentColor: pSpec.accentColor,
         badgeBg: pSpec.badgeBg,
-        _tierPriority: 14 + pNextLv * 4
+        _isWeapon: false,
+        _tierPriority: pSpec.roleType === 'dps_assist' ? (24 + pNextLv * 4) : (12 + pNextLv * 3)
       });
     }
 
@@ -4220,8 +4401,32 @@
 
     var choiceCount = upgCfg.CHOICE_COUNT;
     var selected = [];
+    var bc = cfg.BUILD_CHECK || {};
+    var isRescueSource = opts.source === 'weapon_rescue';
+    var diag = getBuildDiagnostics(state);
+    var inWeaponDeficit = !!(bc.ENABLED && (diag.weaponDeficit >= 2 || (state.elapsedTime >= 70 && diag.highestWeaponLv < 3)));
 
-    if (preferHighTier) {
+    var weaponPool = [];
+    var dpsAssistPool = [];
+    var utilityPool = [];
+    for (var kIdx = 0; kIdx < candidates.length; kIdx++) {
+      var cand = candidates[kIdx];
+      if (cand._isWeapon) {
+        weaponPool.push(cand);
+      } else if (cand.roleType === 'dps_assist') {
+        dpsAssistPool.push(cand);
+      } else {
+        utilityPool.push(cand);
+      }
+    }
+
+    if (isRescueSource) {
+      // 武器强化应急宝箱：严格优先给出 3 张高阶主力武器卡（优先推冲 Lv.4~5 质变），武器不足再用攻速被动补齐
+      weaponPool.sort(function (a, b) {
+        return (b._tierPriority || 0) - (a._tierPriority || 0);
+      });
+      selected = weaponPool.concat(dpsAssistPool).concat(utilityPool).slice(0, choiceCount);
+    } else if (preferHighTier) {
       // 宝箱刷新激励：优先避开原 3 张卡，并按高阶武器/被动权重排序抽取
       var freshPool = [];
       var fallbackPool = [];
@@ -4240,6 +4445,34 @@
       });
       var ordered = freshPool.concat(fallbackPool);
       selected = ordered.slice(0, choiceCount);
+    } else if (weaponPool.length > 0) {
+      // v2.2 选卡权重纠偏：武器落后时保底 >=2 张武器卡并压低纯功能被动连刷；常规保底 >=1 张武器卡防 3 被动陷阱
+      var minWeapons = inWeaponDeficit
+        ? Math.min(weaponPool.length, bc.DEFICIT_MIN_WEAPON_CARDS || 2)
+        : Math.min(weaponPool.length, bc.NORMAL_MIN_WEAPON_CARDS || 1);
+      if (inWeaponDeficit) {
+        weaponPool.sort(function (a, b) {
+          return (b._tierPriority || 0) - (a._tierPriority || 0);
+        });
+      }
+      for (var wp = 0; wp < minWeapons && selected.length < choiceCount; wp++) {
+        selected.push(weaponPool[wp]);
+      }
+      var restPool = weaponPool.slice(minWeapons).concat(dpsAssistPool);
+      // 武器落后时至多允许 1 张功能/生存被动进入候选，避免纯被动连刷
+      var utilLimit = inWeaponDeficit ? 1 : utilityPool.length;
+      for (var up = 0; up < utilLimit && up < utilityPool.length; up++) {
+        restPool.push(utilityPool[up]);
+      }
+      shuffleArray(restPool);
+      for (var rp = 0; rp < restPool.length && selected.length < choiceCount; rp++) {
+        selected.push(restPool[rp]);
+      }
+      // 兜底补齐（若剩余候选不足 3 张）
+      for (var up2 = utilLimit; up2 < utilityPool.length && selected.length < choiceCount; up2++) {
+        selected.push(utilityPool[up2]);
+      }
+      shuffleArray(selected);
     } else {
       selected = candidates.slice(0, choiceCount);
     }
@@ -4525,8 +4758,10 @@
           state.chest.timer = 0;
           state.chest.ready = false;
           state.chest.pendingOpens = 0;
+          state.chest.weaponRescuePendingOpens = 0;
           state.chest.rerollUsed = 0;
         }
+        expCompFracAccum = 0;
         if (state.progression) {
           state.progression.level = Game.CONFIG.EXP.START_LEVEL;
           state.progression.exp = 0;
@@ -4616,6 +4851,8 @@
     recalcPlayerStats: recalcPlayerStats,
     rollUpgradeChoices: rollUpgradeChoices,
     applyUpgradeChoice: applyUpgradeChoice,
+    getBuildDiagnostics: getBuildDiagnostics,
+    spawnChest: spawnChest,
 
     upgradeWeapon: function (state, weaponKey) {
       var maxLv = Game.CONFIG.WEAPONS.MAX_LEVEL;

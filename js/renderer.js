@@ -913,12 +913,20 @@
         var pulse = 0.88 + Math.sin(ch.bobPhase * 1.4) * 0.16;
         var cDrawY = ch.magnetState === 0 ? cy - hop * cCfg.BOB_AMP : cy;
 
-        // 脚底金色脉动指引光环
-        c.strokeStyle = cCfg.VISUAL.RING_COLOR;
-        c.lineWidth = 2.2;
+        // 脚底金色脉动指引光环（武器强化应急宝箱额外叠加橙红双圈醒目提示）
+        var isRescueChest = ch.kind === 'weapon_rescue';
+        c.strokeStyle = isRescueChest ? 'rgba(255, 138, 42, 0.96)' : cCfg.VISUAL.RING_COLOR;
+        c.lineWidth = isRescueChest ? 3.0 : 2.2;
         c.beginPath();
-        c.ellipse(cx, cy + 12, 22 * pulse, 10 * pulse, 0, 0, TWO_PI);
+        c.ellipse(cx, cy + 12, (isRescueChest ? 26 : 22) * pulse, (isRescueChest ? 12 : 10) * pulse, 0, 0, TWO_PI);
         c.stroke();
+        if (isRescueChest) {
+          c.strokeStyle = 'rgba(255, 232, 128, 0.88)';
+          c.lineWidth = 1.6;
+          c.beginPath();
+          c.ellipse(cx, cy + 12, 33 * pulse, 15 * pulse, 0, 0, TWO_PI);
+          c.stroke();
+        }
 
         var sq = (hop - 0.5) * 0.12;
         var drawW = chestSprite.size * (1 - sq);
@@ -1049,12 +1057,15 @@
       }
 
       var isHighLv = (z.level || 3) >= 4;
-      var frostArrAlpha = isHighLv ? highFrostArrAlpha : baseFrostArrAlpha;
-      var frostSpikeAlpha = isHighLv ? highFrostSpikeAlpha : baseFrostSpikeAlpha;
-      var lavaCraterAlpha = isHighLv ? highLavaCraterAlpha : baseLavaCraterAlpha;
-      var fireBlazeAlpha = isHighLv ? highFireBlazeAlpha : baseFireBlazeAlpha;
-      var lightCraterAlpha = isHighLv ? highLightCraterAlpha : baseLightCraterAlpha;
-      var elecRingAlpha = isHighLv ? highElecRingAlpha : baseElecRingAlpha;
+      var dotDenseMult = (frameUltraDensity || (state && state.perf && state.perf.lowPerfMode))
+        ? ((gzVis && gzVis.ULTRA_ALPHA_MULT) || 0.65)
+        : 1.0;
+      var frostArrAlpha = (isHighLv ? highFrostArrAlpha : baseFrostArrAlpha) * dotDenseMult;
+      var frostSpikeAlpha = (isHighLv ? highFrostSpikeAlpha : baseFrostSpikeAlpha) * dotDenseMult;
+      var lavaCraterAlpha = (isHighLv ? highLavaCraterAlpha : baseLavaCraterAlpha) * dotDenseMult;
+      var fireBlazeAlpha = (isHighLv ? highFireBlazeAlpha : baseFireBlazeAlpha) * dotDenseMult;
+      var lightCraterAlpha = (isHighLv ? highLightCraterAlpha : baseLightCraterAlpha) * dotDenseMult;
+      var elecRingAlpha = (isHighLv ? highElecRingAlpha : baseElecRingAlpha) * dotDenseMult;
 
       // 地面特效位于 Boss 碰撞半径附近时进一步降低绘制透明度，保证 Boss 本体与冲锋动作清晰可见
       if (activeBoss) {
@@ -3989,6 +4000,10 @@
 
     getDpr: function () {
       return currentDpr;
+    },
+
+    isMobileDevice: function () {
+      return isMobileTouchDevice();
     },
 
     useLighterIfBudget: function (targetCtx) {

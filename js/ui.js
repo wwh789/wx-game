@@ -26,6 +26,7 @@
   var bossHudEl = null;
   var bossNameEl = null;
   var bossPhaseBadgeEl = null;
+  var bossStar3HintEl = null;
   var bossHpTextEl = null;
   var bossHpFillEl = null;
   var bossBannerEl = null;
@@ -47,8 +48,25 @@
   var readyStageNameEl = null;
   var readyStageStarsEl = null;
   var readyAtkBonusEl = null;
+  var readyCheckInBtnEl = null;
+  var readyRecordsBtnEl = null;
+  var readyFullscreenBtnEl = null;
   var readyBlessingBadgeEl = null;
   var readyStartBtnEl = null;
+
+  var recordsModalEl = null;
+  var recordsTotalStarsEl = null;
+  var recordsStarsGridEl = null;
+  var recordsBoardListEl = null;
+  var recordsCloseBtnEl = null;
+
+  var posterModalEl = null;
+  var posterPreviewImgEl = null;
+  var posterDownloadBtnEl = null;
+  var posterCloseBtnEl = null;
+  var resultShareBtnEl = null;
+  var lastPosterDataUrl = '';
+  var lastUiStateRef = null;
 
   var skillBarEl = null;
   var passiveBarEl = null;
@@ -100,6 +118,7 @@
   var onSelectUpgradeCb = null;
   var onChestRerollCb = null;
   var onClaimBlessingCb = null;
+  var onClaimDailyCheckInCb = null;
   var onReadyStartCb = null;
   var onReadySwitchStageCb = null;
   var reviveLoading = false;
@@ -167,6 +186,7 @@
   var lastBossVisible = null;
   var lastBossName = '';
   var lastBossPhase = -1;
+  var lastBossStar3Text = '';
   var lastBossHpPct = -1;
   var lastBossHpText = '';
   var lastBannerVisible = null;
@@ -477,6 +497,20 @@
           bossHpTextEl.textContent = hpStr;
         }
       }
+
+      // P2：局内三星条件实时提示（终局血 >= 40% 且未用复活）
+      if (bossStar3HintEl) {
+        var noRev = !state.revive || state.revive.usedCount === 0;
+        var pHpRatio = state.player && state.player.maxHp > 0 ? state.player.hp / state.player.maxHp : 0;
+        var s3Min = (Game.CONFIG.RESULT_INCENTIVE && Game.CONFIG.RESULT_INCENTIVE.STAR_3_MIN_HP_RATIO) || 0.40;
+        var s3Ok = noRev && pHpRatio >= s3Min;
+        var s3Text = !noRev ? '★1 已复活' : (s3Ok ? '★3 达标(血≥40%)' : '★2 (★3需血≥40%)');
+        if (s3Text !== lastBossStar3Text) {
+          lastBossStar3Text = s3Text;
+          bossStar3HintEl.textContent = s3Text;
+          bossStar3HintEl.classList.toggle('is-ok', s3Ok);
+        }
+      }
     }
 
     // Boss 出场与二阶段提示横幅
@@ -729,8 +763,10 @@
       onSelectUpgradeCb = cbs.onSelectUpgrade || null;
       onChestRerollCb = cbs.onChestReroll || null;
       onClaimBlessingCb = cbs.onClaimBlessing || null;
+      onClaimDailyCheckInCb = cbs.onClaimDailyCheckIn || null;
       onReadyStartCb = cbs.onReadyStart || null;
       onReadySwitchStageCb = cbs.onReadySwitchStage || null;
+      lastUiStateRef = state;
       showFps = Game.CONFIG.HUD.DEFAULT_SHOW_FPS;
 
       expFillEl = document.getElementById('exp-bar-fill');
@@ -748,6 +784,7 @@
       bossHudEl = document.getElementById('boss-hud');
       bossNameEl = document.getElementById('boss-name');
       bossPhaseBadgeEl = document.getElementById('boss-phase-badge');
+      bossStar3HintEl = document.getElementById('boss-star3-hint');
       bossHpTextEl = document.getElementById('boss-hp-text');
       bossHpFillEl = document.getElementById('boss-hp-fill');
       bossBannerEl = document.getElementById('boss-banner');
@@ -789,8 +826,23 @@
       readyStageNameEl = document.getElementById('ready-stage-name');
       readyStageStarsEl = document.getElementById('ready-stage-stars');
       readyAtkBonusEl = document.getElementById('ready-atk-bonus');
+      readyCheckInBtnEl = document.getElementById('btn-ready-checkin');
+      readyRecordsBtnEl = document.getElementById('btn-ready-records');
+      readyFullscreenBtnEl = document.getElementById('btn-ready-fullscreen');
       readyBlessingBadgeEl = document.getElementById('ready-blessing-badge');
       readyStartBtnEl = document.getElementById('btn-ready-start');
+
+      recordsModalEl = document.getElementById('records-modal');
+      recordsTotalStarsEl = document.getElementById('records-total-stars');
+      recordsStarsGridEl = document.getElementById('records-stars-grid');
+      recordsBoardListEl = document.getElementById('records-board-list');
+      recordsCloseBtnEl = document.getElementById('btn-records-close');
+
+      posterModalEl = document.getElementById('poster-modal');
+      posterPreviewImgEl = document.getElementById('poster-preview-img');
+      posterDownloadBtnEl = document.getElementById('btn-poster-download');
+      posterCloseBtnEl = document.getElementById('btn-poster-close');
+      resultShareBtnEl = document.getElementById('btn-result-share');
 
       skillBarEl = document.getElementById('skill-bar');
       passiveBarEl = document.getElementById('passive-bar');
@@ -849,6 +901,284 @@
       blockHudPassthrough(pauseModalEl, false);
       blockHudPassthrough(reviveModalEl, false);
       blockHudPassthrough(resultModalEl, false);
+      blockHudPassthrough(recordsModalEl, false);
+      blockHudPassthrough(posterModalEl, false);
+
+      function getTodayKeyLocal() {
+        var d = new Date();
+        var m = d.getMonth() + 1;
+        var day = d.getDate();
+        return d.getFullYear() + '-' + (m < 10 ? '0' + m : String(m)) + '-' + (day < 10 ? '0' + day : String(day));
+      }
+
+      function computeTotalStars(metaObj) {
+        var map = (metaObj && metaObj.stageStars) || {};
+        var total = 0;
+        var stages = Game.CONFIG.STAGES || [];
+        for (var i = 1; i <= stages.length; i++) {
+          total += Math.max(0, Math.min(3, map[String(i)] || 0));
+        }
+        return total;
+      }
+
+      function openRecordsModal(st) {
+        if (!recordsModalEl) return;
+        var meta = (st && st.meta) || {};
+        var stages = Game.CONFIG.STAGES || [];
+        var starsMap = meta.stageStars || {};
+        var totalStars = computeTotalStars(meta);
+        var maxStars = stages.length * 3;
+        if (recordsTotalStarsEl) {
+          recordsTotalStarsEl.textContent = '总星级 ★ ' + totalStars + ' / ' + maxStars;
+        }
+        if (recordsStarsGridEl) {
+          var gHtml = '';
+          var maxUnl = Math.max(1, meta.maxUnlockedStage || 1);
+          for (var si = 0; si < stages.length; si++) {
+            var sp = stages[si];
+            var stN = sp.stage;
+            var got = starsMap[String(stN)] || 0;
+            var unlocked = stN <= maxUnl;
+            gHtml +=
+              '<div class="records-stage-cell' + (unlocked ? '' : ' is-locked') + (got >= 3 ? ' is-perfect' : '') + '">' +
+              '<div class="records-stage-num">第' + stN + '关</div>' +
+              '<div class="records-stage-name">' + sp.arenaName + '</div>' +
+              '<div class="records-stage-stars">' + (got > 0 ? '★'.repeat(got) + '☆'.repeat(3 - got) : (unlocked ? '☆☆☆' : '未解锁')) + '</div>' +
+              '</div>';
+          }
+          recordsStarsGridEl.innerHTML = gHtml;
+        }
+        if (recordsBoardListEl) {
+          var recs = (meta.bestRecords && meta.bestRecords.length) ? meta.bestRecords : [];
+          if (recs.length === 0) {
+            recordsBoardListEl.innerHTML = '<div class="records-empty">暂无战绩记录，完成一局即可上榜！</div>';
+          } else {
+            var bHtml = '';
+            for (var ri = 0; ri < recs.length; ri++) {
+              var rec = recs[ri];
+              var statusTag = rec.victory ? ('★'.repeat(Math.max(1, rec.stars || 1))) : '挑战';
+              bHtml +=
+                '<div class="records-board-item">' +
+                '<span class="records-rank">#' + (ri + 1) + '</span>' +
+                '<span class="records-meta">第' + rec.stage + '关 · ' + statusTag + '</span>' +
+                '<span class="records-score">击杀 ' + rec.kills + ' · Lv.' + rec.level + '</span>' +
+                '</div>';
+            }
+            recordsBoardListEl.innerHTML = bHtml;
+          }
+        }
+        recordsModalEl.classList.remove('is-hidden');
+      }
+
+      function renderSharePosterDataUrl(st) {
+        var retCfg = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.POSTER) || {};
+        var pw = retCfg.WIDTH || 540;
+        var ph = retCfg.HEIGHT || 720;
+        var cvs = document.createElement('canvas');
+        cvs.width = pw;
+        cvs.height = ph;
+        var c = cvs.getContext('2d');
+        var stageInfo = getStageMetaInfo(st);
+        var res = (st && st.result) || {};
+        var isVic = !!res.victory;
+        var stars = res.starsEarned || 0;
+
+        // 1. 深空渐层战报底板
+        var bg = c.createLinearGradient(0, 0, 0, ph);
+        bg.addColorStop(0, isVic ? '#1a2444' : '#261426');
+        bg.addColorStop(0.55, '#0e1424');
+        bg.addColorStop(1, '#080b14');
+        c.fillStyle = bg;
+        c.fillRect(0, 0, pw, ph);
+
+        // 2. 金色战报外框
+        c.strokeStyle = isVic ? '#ffd85c' : '#ff6b85';
+        c.lineWidth = 4;
+        c.strokeRect(18, 18, pw - 36, ph - 36);
+        c.strokeStyle = 'rgba(255,255,255,0.16)';
+        c.lineWidth = 1;
+        c.strokeRect(26, 26, pw - 52, ph - 52);
+
+        // 3. 顶部标题与关卡徽章
+        c.textAlign = 'center';
+        c.fillStyle = '#ffd85c';
+        c.font = '800 18px system-ui, -apple-system, sans-serif';
+        c.fillText(retCfg.TITLE || '橘猫割草 · 战绩战报', pw / 2, 68);
+
+        c.fillStyle = '#ffffff';
+        c.font = '900 34px system-ui, -apple-system, sans-serif';
+        c.fillText(isVic ? ('第 ' + stageInfo.stage + ' 关 · 通关成功！') : ('第 ' + stageInfo.stage + ' 关 · 激战战报'), pw / 2, 120);
+
+        c.fillStyle = '#9fd8ff';
+        c.font = '700 20px system-ui, -apple-system, sans-serif';
+        c.fillText(stageInfo.arenaName + ' · 关底 ' + stageInfo.bossName, pw / 2, 154);
+
+        // 4. 星级大徽章
+        c.font = '900 54px system-ui, -apple-system, sans-serif';
+        var starStr = isVic ? ('★'.repeat(stars) + '☆'.repeat(Math.max(0, 3 - stars))) : '⚔ 浴血奋战';
+        c.fillStyle = isVic ? '#ffd85c' : '#ff8ca2';
+        c.fillText(starStr, pw / 2, 232);
+
+        // 5. 核心战绩 3 宫格卡片
+        var statCards = [
+          { label: '击杀怪物', val: String((st && st.combat && st.combat.killCount) || 0) },
+          { label: '存活时长', val: formatElapsed((st && st.elapsedTime) || 0) },
+          { label: '最终等级', val: 'Lv.' + ((st && st.progression && st.progression.level) || 1) }
+        ];
+        for (var sc = 0; sc < statCards.length; sc++) {
+          var bx = 42 + sc * 156;
+          var by = 278;
+          c.fillStyle = 'rgba(20, 28, 52, 0.92)';
+          c.fillRect(bx, by, 144, 108);
+          c.strokeStyle = 'rgba(160, 200, 255, 0.34)';
+          c.lineWidth = 1.5;
+          c.strokeRect(bx, by, 144, 108);
+          c.fillStyle = 'rgba(210, 224, 248, 0.78)';
+          c.font = '600 15px system-ui, -apple-system, sans-serif';
+          c.fillText(statCards[sc].label, bx + 72, by + 38);
+          c.fillStyle = '#ffffff';
+          c.font = '900 28px ui-monospace, Menlo, monospace';
+          c.fillText(statCards[sc].val, bx + 72, by + 82);
+        }
+
+        // 6. 已成型武器构筑区
+        c.fillStyle = '#ffe599';
+        c.font = '700 18px system-ui, -apple-system, sans-serif';
+        c.fillText('本局核心武器构筑', pw / 2, 438);
+        var wCfg = Game.CONFIG.WEAPONS || {};
+        var wOrder = wCfg.ORDER || [];
+        var maxWLv = wCfg.MAX_LEVEL || 5;
+        var built = [];
+        for (var wi = 0; wi < wOrder.length; wi++) {
+          var wk = wOrder[wi];
+          var wl = (st && st.weapons && st.weapons[wk]) || 0;
+          if (wl > 0) {
+            var ws = wCfg[wk] || {};
+            built.push((ws.shortName || ws.name || wk) + ' ' + (wl >= maxWLv ? 'MAX' : 'Lv.' + wl));
+          }
+        }
+        c.fillStyle = '#e8f4ff';
+        c.font = '700 20px system-ui, -apple-system, sans-serif';
+        c.fillText(built.length > 0 ? built.join('  ·  ') : '初出茅庐橘猫', pw / 2, 476);
+
+        // 7. 总星级与永久攻击进度
+        var totalSt = computeTotalStars(st && st.meta);
+        c.fillStyle = 'rgba(255, 214, 102, 0.16)';
+        c.fillRect(58, 520, pw - 116, 62);
+        c.strokeStyle = 'rgba(255, 214, 102, 0.5)';
+        c.strokeRect(58, 520, pw - 116, 62);
+        c.fillStyle = '#ffe8a8';
+        c.font = '700 18px system-ui, -apple-system, sans-serif';
+        c.fillText('累计总星级 ★ ' + totalSt + '/30   |   永久攻击 +' + getAtkBonusPct(st) + '%', pw / 2, 558);
+
+        // 8. 底部宣传语
+        c.fillStyle = 'rgba(216, 228, 250, 0.78)';
+        c.font = '600 16px system-ui, -apple-system, sans-serif';
+        c.fillText(retCfg.TAGLINE || '3 分钟竖屏爽快割草 · 来挑战你的最高星级！', pw / 2, 650);
+
+        return cvs.toDataURL('image/png');
+      }
+
+      if (readyCheckInBtnEl) {
+        readyCheckInBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        readyCheckInBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        readyCheckInBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        readyCheckInBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          readyCheckInBtnEl.blur();
+          if (onClaimDailyCheckInCb) {
+            onClaimDailyCheckInCb();
+          }
+        });
+      }
+
+      if (readyRecordsBtnEl) {
+        readyRecordsBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        readyRecordsBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        readyRecordsBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        readyRecordsBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          readyRecordsBtnEl.blur();
+          openRecordsModal(lastUiStateRef || state);
+        });
+      }
+
+      if (recordsCloseBtnEl) {
+        recordsCloseBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        recordsCloseBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (recordsModalEl) recordsModalEl.classList.add('is-hidden');
+        });
+      }
+
+      if (readyFullscreenBtnEl) {
+        readyFullscreenBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        readyFullscreenBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          readyFullscreenBtnEl.blur();
+          var docEl = document.documentElement;
+          try {
+            if (!document.fullscreenElement && docEl.requestFullscreen) {
+              var p = docEl.requestFullscreen();
+              if (p && p.catch) {
+                p.catch(function () {
+                  readyFullscreenBtnEl.textContent = '可添加到主屏全屏';
+                });
+              }
+            } else if (document.fullscreenElement && document.exitFullscreen) {
+              document.exitFullscreen();
+            } else {
+              readyFullscreenBtnEl.textContent = '可添加到主屏全屏';
+            }
+          } catch (err) {
+            readyFullscreenBtnEl.textContent = '可添加到主屏全屏';
+          }
+        });
+      }
+
+      if (resultShareBtnEl) {
+        resultShareBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        resultShareBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        resultShareBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        resultShareBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          resultShareBtnEl.blur();
+          if (isResultInputGuarded()) return;
+          try {
+            lastPosterDataUrl = renderSharePosterDataUrl(lastUiStateRef || state);
+            if (posterPreviewImgEl) posterPreviewImgEl.src = lastPosterDataUrl;
+            if (posterModalEl) posterModalEl.classList.remove('is-hidden');
+          } catch (err) {
+            // ignore
+          }
+        });
+      }
+
+      if (posterDownloadBtnEl) {
+        posterDownloadBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        posterDownloadBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (!lastPosterDataUrl) return;
+          try {
+            var a = document.createElement('a');
+            a.href = lastPosterDataUrl;
+            a.download = 'orange-cat-report-' + getTodayKeyLocal() + '.png';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          } catch (err) {
+            // ignore
+          }
+        });
+      }
+
+      if (posterCloseBtnEl) {
+        posterCloseBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        posterCloseBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (posterModalEl) posterModalEl.classList.add('is-hidden');
+        });
+      }
 
       if (readyPrevBtnEl) {
         readyPrevBtnEl.addEventListener('pointerdown', stopPointerPropagation);
@@ -1176,15 +1506,32 @@
       if (!readyModalEl) {
         return;
       }
+      lastUiStateRef = state;
       var stageInfo = getStageMetaInfo(state);
       var meta = state && state.meta ? state.meta : {};
       var curStage = stageInfo.stage;
-      var maxUnlocked = Math.min(Game.CONFIG.STAGES.length, Math.max(1, meta.maxUnlockedStage || 1));
+      var totalStages = Game.CONFIG.STAGES.length;
+      var maxUnlocked = Math.min(totalStages, Math.max(1, meta.maxUnlockedStage || 1));
       var starsMap = meta.stageStars || {};
       var bestStars = starsMap[String(curStage)] || 0;
       var atkPct = getAtkBonusPct(state);
+      var dailyAtkPct = meta.dailyBonusAtkPct || 0;
       var clears = meta.clearedStageCount || 0;
-      var hasBlessing = !!(meta.pendingNextRunBlessing || (state && state.chest && state.chest.blessingPendingOpens > 0));
+      var blessingCnt = Math.max(
+        (meta.pendingNextRunBlessing ? 1 : 0),
+        meta.pendingBlessingCount || 0,
+        (state && state.chest && state.chest.blessingPendingOpens) || 0
+      );
+      var hasBlessing = blessingCnt > 0;
+
+      var totalStars = 0;
+      for (var stI = 1; stI <= totalStages; stI++) {
+        totalStars += Math.max(0, Math.min(3, starsMap[String(stI)] || 0));
+      }
+
+      var nowD = new Date();
+      var todayStr = nowD.getFullYear() + '-' + (nowD.getMonth() + 1 < 10 ? '0' + (nowD.getMonth() + 1) : String(nowD.getMonth() + 1)) + '-' + (nowD.getDate() < 10 ? '0' + nowD.getDate() : String(nowD.getDate()));
+      var checkedToday = meta.lastCheckInDate === todayStr;
 
       if (readyStageNameEl) {
         readyStageNameEl.textContent = '第 ' + curStage + ' 关 · ' + stageInfo.arenaName;
@@ -1201,10 +1548,27 @@
         readyNextBtnEl.disabled = curStage >= maxUnlocked;
       }
       if (readyAtkBonusEl) {
-        readyAtkBonusEl.textContent = '永久攻击加成：+' + atkPct + '%（已首通 ' + clears + ' 关）';
+        readyAtkBonusEl.textContent =
+          '永久攻击加成：+' + atkPct + '%（已首通 ' + clears + ' 关）' +
+          (dailyAtkPct > 0 ? ' · 今日签到 +' + dailyAtkPct + '%' : '');
+      }
+      if (readyCheckInBtnEl) {
+        readyCheckInBtnEl.disabled = checkedToday;
+        readyCheckInBtnEl.classList.toggle('is-accent', !checkedToday);
+        readyCheckInBtnEl.textContent = checkedToday
+          ? '今日已签到 · 连签 ' + (meta.checkInStreak || 1) + ' 天'
+          : '每日签到 · 领今日赐福';
+      }
+      if (readyRecordsBtnEl) {
+        readyRecordsBtnEl.textContent = '★ ' + totalStars + '/' + (totalStages * 3) + ' · 战绩榜';
       }
       if (readyBlessingBadgeEl) {
         readyBlessingBadgeEl.classList.toggle('is-hidden', !hasBlessing);
+        if (hasBlessing) {
+          readyBlessingBadgeEl.textContent = blessingCnt > 1
+            ? '开局双倍赐福已激活：进场免费 ' + blessingCnt + ' 次三选一'
+            : '下局开局赐福已激活：进场免费三选一';
+        }
       }
       if (readyStartBtnEl) {
         readyStartBtnEl.textContent = '开始第 ' + curStage + ' 关';
@@ -1231,11 +1595,12 @@
 
       var isChest = activeUpgradeSource === 'chest';
       var isBlessing = activeUpgradeSource === 'blessing';
+      var isRescue = activeUpgradeSource === 'weapon_rescue';
       var remainingQueue = opts.remainingQueue || 0;
       var inputGuardSec = opts.inputGuardSeconds || 0;
 
       if (upgradeModalEl) {
-        upgradeModalEl.classList.toggle('is-chest', isChest || isBlessing);
+        upgradeModalEl.classList.toggle('is-chest', isChest || isBlessing || isRescue);
       }
       if (upgradeQueueBadgeEl) {
         var showQueue = remainingQueue > 0;
@@ -1245,20 +1610,28 @@
         }
       }
       if (upgradeKickerEl) {
-        upgradeKickerEl.textContent = isBlessing
-          ? 'OPENING BLESSING!'
-          : (isChest ? 'TREASURE CHEST!' : 'LEVEL UP!');
+        upgradeKickerEl.textContent = isRescue
+          ? 'WEAPON RESCUE!'
+          : (isBlessing ? 'OPENING BLESSING!' : (isChest ? 'TREASURE CHEST!' : 'LEVEL UP!'));
       }
       if (upgradeTitleEl) {
-        upgradeTitleEl.textContent = isBlessing
-          ? '开局赐福 · 免费三选一'
-          : (isChest ? '宝箱奇遇 · 免费三选一' : '升级至 Lv.' + state.progression.level + ' · 选择一项强化');
+        upgradeTitleEl.textContent = isRescue
+          ? '武器强化应急宝箱 · 必出核心输出'
+          : (isBlessing
+            ? '开局赐福 · 免费三选一'
+            : (isChest ? '宝箱奇遇 · 免费三选一' : '升级至 Lv.' + state.progression.level + ' · 选择一项强化'));
       }
       if (upgradeCardsEl) {
         var html = '';
         for (var i = 0; i < choices.length; i++) {
           var ch = choices[i];
           var iconSvg = ICONS[ch.key] || ICONS.fallback_heal;
+          var roleCls = ch.roleType === 'dps'
+            ? 'is-dps'
+            : (ch.roleType === 'dps_assist' ? 'is-assist' : 'is-utility');
+          var roleHtml = ch.roleTag
+            ? '<div class="upgrade-role-tag ' + roleCls + '">' + ch.roleTag + '</div>'
+            : '';
           html +=
             '<button class="upgrade-card" type="button" data-idx="' + i + '" style="border-color:' + ch.accentColor + '">' +
             '<div class="upgrade-card-icon" style="color:' + ch.accentColor + ';background:' + ch.badgeBg + '">' + iconSvg + '</div>' +
@@ -1271,6 +1644,7 @@
             '<span class="upgrade-card-lv">' + ch.levelText + '</span>' +
             '</div>' +
             '<div class="upgrade-card-desc">' + ch.desc + '</div>' +
+            roleHtml +
             '</div>' +
             '<span class="upgrade-card-key">' + (i + 1) + '</span>' +
             '</button>';
@@ -1369,6 +1743,7 @@
     },
 
     showResultModal: function (state) {
+      lastUiStateRef = state;
       if (blessingTimerId) {
         window.clearTimeout(blessingTimerId);
         blessingTimerId = 0;
@@ -1505,7 +1880,16 @@
           }
           if (bossActiveOnDefeat) {
             var phaseLabel = state.boss.phase >= 2 ? '二阶段' : '一阶段';
-            hintText = '关底 Boss 仅剩 ' + bossRemPct + '% 血量（' + phaseLabel + '），下次一定拿下！';
+            var bossDealtPct = Math.max(0, 100 - bossRemPct);
+            var nearKillPct = (Game.CONFIG.RESULT_REVIEW && Game.CONFIG.RESULT_REVIEW.BOSS_NEAR_KILL_PCT) || 20;
+            var phase2Pct = (Game.CONFIG.RESULT_REVIEW && Game.CONFIG.RESULT_REVIEW.BOSS_PHASE2_PCT) || 50;
+            if (bossRemPct <= nearKillPct) {
+              hintText = '关底 Boss 仅剩 ' + bossRemPct + '% 血量（' + phaseLabel + '），只差最后一口气！';
+            } else if (bossRemPct <= phase2Pct) {
+              hintText = '已打掉 Boss ' + bossDealtPct + '% 血量（' + phaseLabel + '，剩余 ' + bossRemPct + '%），补强主力输出即可拿下！';
+            } else {
+              hintText = '已消耗 Boss ' + bossDealtPct + '% 血量（剩余 ' + bossRemPct + '%），主力武器等级不足。';
+            }
           } else if (nextEvo) {
             hintText = '再升 ' + (nextEvo.level - curLv) + ' 级即可解锁【' + nextEvo.name + '】';
           } else if (state.boss && !state.boss.spawned) {
@@ -1525,17 +1909,23 @@
         } else {
           var revCfg = Game.CONFIG.RESULT_REVIEW || {};
           var tips = revCfg.TIPS || {};
+          var buildDiag = Game.Combat && Game.Combat.getBuildDiagnostics ? Game.Combat.getBuildDiagnostics(state) : null;
+          var isPassiveTrap = !!(buildDiag && buildDiag.utilityPassiveLv >= Math.max(4, buildDiag.totalWeaponLv - 1));
           var adviceText = '';
           if (bossActiveOnDefeat) {
-            if (bossRemPct <= (revCfg.BOSS_NEAR_KILL_PCT || 15)) {
+            if (bossRemPct <= (revCfg.BOSS_NEAR_KILL_PCT || 20)) {
               adviceText = tips.BOSS_NEAR_KILL || '';
             } else if (bossRemPct <= (revCfg.BOSS_PHASE2_PCT || 50)) {
               adviceText = tips.BOSS_PHASE2 || '';
+            } else if (isPassiveTrap && tips.PASSIVE_TRAP) {
+              adviceText = tips.PASSIVE_TRAP;
             } else {
               adviceText = tips.BOSS_PHASE1 || '';
             }
           } else if ((state.elapsedTime || 0) < (revCfg.EARLY_DEFEAT_SECONDS || 60)) {
             adviceText = tips.EARLY_SWARM || '';
+          } else if (isPassiveTrap && tips.PASSIVE_TRAP) {
+            adviceText = tips.PASSIVE_TRAP;
           } else if (highestWeaponLv < (revCfg.LOW_WEAPON_MAX_LV || 3)) {
             adviceText = tips.UNFOCUSED_BUILD || '';
           } else {

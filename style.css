@@ -1786,6 +1786,256 @@ body {
   position: relative;
 }
 
+/* ---- v2.2 卡片定位标签、三星局内轻提示、留存签到/战绩榜与战报海报样式（零毛玻璃） ---- */
+.upgrade-role-tag {
+  margin-top: 4px;
+  display: inline-block;
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  font: 700 9.5px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.upgrade-role-tag.is-dps {
+  background: rgba(255, 206, 86, 0.16);
+  color: #ffe494;
+  border: 1px solid rgba(255, 212, 102, 0.36);
+}
+
+.upgrade-role-tag.is-assist {
+  background: rgba(114, 245, 255, 0.14);
+  color: #a6f2ff;
+  border: 1px solid rgba(114, 245, 255, 0.32);
+}
+
+.upgrade-role-tag.is-utility {
+  background: rgba(148, 166, 206, 0.14);
+  color: rgba(206, 218, 242, 0.78);
+  border: 1px solid rgba(148, 166, 206, 0.28);
+}
+
+.boss-star3-hint {
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  background: rgba(130, 148, 186, 0.20);
+  border: 1px solid rgba(164, 184, 224, 0.34);
+  color: rgba(220, 232, 252, 0.78);
+  font: 700 9px/1.1 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+}
+
+.boss-star3-hint.is-ok {
+  background: rgba(255, 212, 86, 0.22);
+  border-color: rgba(255, 224, 118, 0.68);
+  color: #ffe796;
+}
+
+.ready-retention-row {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}
+
+.ready-mini-btn {
+  flex: 1;
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(164, 192, 242, 0.36);
+  background: rgba(22, 30, 52, 0.90);
+  color: #e6f0ff;
+  font: 700 11px/1.2 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ready-mini-btn.is-accent {
+  border-color: rgba(255, 214, 102, 0.72);
+  background: rgba(58, 42, 16, 0.92);
+  color: #ffe89e;
+}
+
+.ready-mini-btn:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.ready-footer-row {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ready-footer-row .ready-hint {
+  margin-top: 0;
+  text-align: left;
+  flex: 1;
+}
+
+.ready-fs-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 186, 242, 0.34);
+  background: rgba(18, 26, 46, 0.85);
+  color: #b8d8ff;
+  font: 700 10px/1.2 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.records-panel {
+  max-width: 340px;
+  width: 92%;
+  padding: 16px 14px;
+}
+
+.records-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.records-header h2 {
+  font-size: 16px;
+  color: #f6f8ff;
+}
+
+.records-total-stars {
+  font: 800 12px/1.2 system-ui, -apple-system, sans-serif;
+  color: #ffd85c;
+}
+
+.records-stars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.records-stage-cell {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(14, 20, 36, 0.88);
+  border: 1px solid rgba(154, 182, 232, 0.24);
+  text-align: left;
+}
+
+.records-stage-cell.is-locked {
+  opacity: 0.48;
+}
+
+.records-stage-cell.is-perfect {
+  border-color: rgba(255, 216, 92, 0.62);
+}
+
+.records-stage-num {
+  font: 800 10px/1.1 ui-monospace, Menlo, monospace;
+  color: #9fd8ff;
+}
+
+.records-stage-name {
+  margin-top: 2px;
+  font: 700 11.5px/1.2 system-ui, -apple-system, sans-serif;
+  color: #f2f6ff;
+}
+
+.records-stage-stars {
+  margin-top: 2px;
+  font: 700 11px/1.1 system-ui, -apple-system, sans-serif;
+  color: #ffd85c;
+}
+
+.records-sub-title {
+  text-align: left;
+  font: 700 11.5px/1.2 system-ui, -apple-system, sans-serif;
+  color: #b8d2f8;
+  margin-bottom: 6px;
+}
+
+.records-board-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.records-board-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(12, 18, 32, 0.86);
+  border: 1px solid rgba(140, 170, 224, 0.22);
+  font: 700 11px/1.2 system-ui, -apple-system, sans-serif;
+  color: #e6f0ff;
+}
+
+.records-rank {
+  color: #ffd85c;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.records-score {
+  color: #9be8ba;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.records-empty {
+  padding: 10px;
+  color: rgba(196, 210, 238, 0.68);
+  font: 600 11.5px/1.3 system-ui, -apple-system, sans-serif;
+}
+
+.records-close-btn {
+  width: 100%;
+}
+
+.result-share-btn {
+  margin-top: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(128, 212, 255, 0.56);
+  background: rgba(18, 36, 62, 0.92);
+  color: #b6ecff;
+  font: 700 12.5px/1.2 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+
+.poster-panel {
+  max-width: 330px;
+  width: 90%;
+  padding: 14px;
+}
+
+.poster-title {
+  font-size: 15px;
+  color: #ffe8a8;
+  margin-bottom: 8px;
+}
+
+.poster-preview-img {
+  width: 100%;
+  max-height: 54vh;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 216, 92, 0.45);
+  background: #080b14;
+}
+
+.poster-tip {
+  margin: 8px 0 10px;
+  font: 600 11px/1.3 system-ui, -apple-system, sans-serif;
+  color: rgba(210, 224, 248, 0.78);
+}
+
 .upgrade-queue-badge {
   position: absolute;
   top: 10px;
