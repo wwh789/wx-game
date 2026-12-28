@@ -100,6 +100,9 @@
   function getEffectiveParticleCap() {
     var cfg = Game.CONFIG;
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
+    if (ultraDensityMode && hdCfg && hdCfg.ULTRA_PARTICLE_HARD_CAP > 0) {
+      return hdCfg.ULTRA_PARTICLE_HARD_CAP;
+    }
     if (highDensityMode && hdCfg && hdCfg.PARTICLE_HARD_CAP > 0) {
       return hdCfg.PARTICLE_HARD_CAP;
     }
@@ -111,21 +114,30 @@
     return !!(highDensityMode && hdCfg && hdCfg.DISABLE_DOT_SECONDARY_PARTICLES);
   }
 
+  var ultraDensityMode = false;
+
   function updateHighDensityState(state) {
     var cfg = Game.CONFIG;
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
     var activeEnemies = enemyPool ? enemyPool.activeCount : 0;
     var bossActive = !!(state && state.boss && state.boss.active && !state.boss.defeated);
-    var threshold = hdCfg && hdCfg.ENEMY_COUNT_THRESHOLD !== undefined ? hdCfg.ENEMY_COUNT_THRESHOLD : 60;
+    var threshold = hdCfg && hdCfg.ENEMY_COUNT_THRESHOLD !== undefined ? hdCfg.ENEMY_COUNT_THRESHOLD : 40;
+    var ultraThreshold = hdCfg && hdCfg.ULTRA_DENSITY_THRESHOLD !== undefined ? hdCfg.ULTRA_DENSITY_THRESHOLD : 80;
     var active = !!(
       hdCfg &&
       hdCfg.ENABLED &&
       ((hdCfg.ACTIVATE_ON_BOSS && bossActive) || activeEnemies > threshold)
     );
+    var ultra = !!(
+      active &&
+      (activeEnemies > ultraThreshold || lowPerfMode)
+    );
     highDensityMode = active;
+    ultraDensityMode = ultra;
 
     if (state && state.perf) {
       state.perf.highDensityMode = active;
+      state.perf.ultraDensityMode = ultra;
     }
 
     if (groundZonePool && groundZonePool.setDynamicLimits) {
@@ -146,7 +158,9 @@
           particlePool.release(particlePool.items[0]);
         }
       }
-      var ftCap = (hdCfg && hdCfg.FLOATING_TEXT_HARD_CAP) || 16;
+      var ftCap = ultra
+        ? ((hdCfg && hdCfg.ULTRA_FLOATING_TEXT_HARD_CAP) || 12)
+        : ((hdCfg && hdCfg.FLOATING_TEXT_HARD_CAP) || 16);
       if (floatingTextPool && floatingTextPool.activeCount > ftCap) {
         while (floatingTextPool.activeCount > ftCap) {
           var evictFt = floatingTextPool.items[0];
@@ -162,19 +176,17 @@
     }
   }
 
-  function sampleTimeHpMult(elapsedTime) {
-    var dyn = Game.CONFIG.DYNAMIC_DIFFICULTY;
-    var timeline = dyn && dyn.TIME_HP_TIMELINE;
+  function sampleTimelineValue(timeline, elapsedTime, field) {
     if (!timeline || timeline.length === 0) {
       return 1;
     }
     var t = elapsedTime > 0 ? elapsedTime : 0;
     var len = timeline.length;
     if (t <= timeline[0].time) {
-      return timeline[0].hpMult;
+      return timeline[0][field];
     }
     if (t >= timeline[len - 1].time) {
-      return timeline[len - 1].hpMult;
+      return timeline[len - 1][field];
     }
     for (var i = 0; i < len - 1; i++) {
       var prev = timeline[i];
@@ -182,10 +194,25 @@
       if (t >= prev.time && t <= next.time) {
         var span = next.time - prev.time;
         var ratio = span > 0 ? (t - prev.time) / span : 1;
-        return prev.hpMult + (next.hpMult - prev.hpMult) * ratio;
+        return prev[field] + (next[field] - prev[field]) * ratio;
       }
     }
-    return timeline[len - 1].hpMult;
+    return timeline[len - 1][field];
+  }
+
+  function sampleTimeHpMult(elapsedTime) {
+    var dyn = Game.CONFIG.DYNAMIC_DIFFICULTY;
+    return sampleTimelineValue(dyn && dyn.TIME_HP_TIMELINE, elapsedTime, 'hpMult');
+  }
+
+  function sampleTimeDamageMult(elapsedTime) {
+    var dyn = Game.CONFIG.DYNAMIC_DIFFICULTY;
+    return sampleTimelineValue(dyn && dyn.TIME_DAMAGE_TIMELINE, elapsedTime, 'dmgMult');
+  }
+
+  function sampleTimeSpeedMult(elapsedTime) {
+    var dyn = Game.CONFIG.DYNAMIC_DIFFICULTY;
+    return sampleTimelineValue(dyn && dyn.TIME_SPEED_TIMELINE, elapsedTime, 'speedMult');
   }
 
   function sampleSwarmGemDropChance(elapsedTime) {
@@ -722,12 +749,17 @@
     var dtCfg = cfg.DAMAGE_TEXT;
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
     var useHighDensity = !!(highDensityMode && hdCfg && hdCfg.ENABLED);
-    var maxCap = useHighDensity
-      ? (hdCfg.FLOATING_TEXT_HARD_CAP || 16)
-      : (cfg.POOL.FLOATING_TEXT_HARD_CAP || cfg.POOL.FLOATING_TEXT_INITIAL_CAPACITY);
-    var normalSoftCap = useHighDensity
-      ? (hdCfg.NORMAL_TEXT_SOFT_CAP || 10)
-      : (dtCfg.NORMAL_TEXT_SOFT_CAP || 14);
+    var useUltra = !!(useHighDensity && ultraDensityMode);
+    var maxCap = useUltra
+      ? (hdCfg.ULTRA_FLOATING_TEXT_HARD_CAP || 12)
+      : (useHighDensity
+        ? (hdCfg.FLOATING_TEXT_HARD_CAP || 16)
+        : (cfg.POOL.FLOATING_TEXT_HARD_CAP || cfg.POOL.FLOATING_TEXT_INITIAL_CAPACITY));
+    var normalSoftCap = useUltra
+      ? (hdCfg.ULTRA_NORMAL_TEXT_SOFT_CAP || 6)
+      : (useHighDensity
+        ? (hdCfg.NORMAL_TEXT_SOFT_CAP || 10)
+        : (dtCfg.NORMAL_TEXT_SOFT_CAP || 14));
     var k = kind || 'normal';
     var isNormal = k === 'normal';
     var dmgVal = rawDamage > 0 ? Math.round(rawDamage) : 0;
@@ -2053,15 +2085,18 @@
     var speedBonus = Math.max(0, playerLevel - spdStartLv) * (dynCfg ? dynCfg.SPEED_PER_LEVEL : 0);
     var maxSpeedBonus = dynCfg ? dynCfg.SPEED_MAX_BONUS : 0.20;
     var levelSpeedMult = 1 + (speedBonus > maxSpeedBonus ? maxSpeedBonus : speedBonus);
-    var timeHpMult = sampleTimeHpMult(state ? state.elapsedTime : 0);
+    var elapsed = state ? state.elapsedTime : 0;
+    var timeHpMult = sampleTimeHpMult(elapsed);
+    var timeDmgMult = sampleTimeDamageMult(elapsed);
+    var timeSpdMult = sampleTimeSpeedMult(elapsed);
 
     enemy.type = spec.key;
     enemy.radius = spec.radius;
-    enemy.speed = spec.speed * levelSpeedMult;
+    enemy.speed = spec.speed * levelSpeedMult * timeSpdMult;
     var scaledHp = Math.round(spec.maxHp * timeHpMult * stageHpMult * levelHpMult);
     enemy.hp = scaledHp;
     enemy.maxHp = scaledHp;
-    enemy.contactDamage = Math.round(spec.contactDamage * stageDmgMult * levelDmgMult);
+    enemy.contactDamage = Math.round(spec.contactDamage * stageDmgMult * levelDmgMult * timeDmgMult);
     enemy.expValue = spec.expValue;
     enemy.knockbackResist = spec.knockbackResist;
     enemy.animPhase = Math.random() * TWO_PI;

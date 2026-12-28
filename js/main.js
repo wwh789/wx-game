@@ -68,6 +68,13 @@
               result.clearedStageCount = Math.min(totalStages, cleared);
             }
             result.stageStars = sanitizeStageStars(parsed.stageStars);
+            // 兼容旧版存档：已首通关卡若尚未记录星级则按最低 1★ 补齐，避免出现「已首通 4 关」却显示「第 1 关尚未通关」矛盾
+            for (var bs = 1; bs <= result.clearedStageCount; bs++) {
+              var bKey = String(bs);
+              if (!result.stageStars[bKey] || result.stageStars[bKey] < 1) {
+                result.stageStars[bKey] = 1;
+              }
+            }
             result.pendingNextRunBlessing = !!parsed.pendingNextRunBlessing;
           }
         }
@@ -199,10 +206,14 @@
       perf: {
         lowPerfMode: false,
         highDensityMode: false,
+        ultraDensityMode: false,
         lastLighterCalls: 0,
         lastGroundZoneTextures: 0,
         lowFpsAccum: 0,
         recoverFpsAccum: 0
+      },
+      uiPacing: {
+        levelUpCooldown: 0
       },
       endgameBuffs: {
         damagePct: 0,
@@ -379,6 +390,7 @@
     target.meta = fresh.meta;
     target.onboarding = fresh.onboarding;
     target.perf = fresh.perf;
+    target.uiPacing = fresh.uiPacing;
     target.endgameBuffs = fresh.endgameBuffs;
     target.player = fresh.player;
     target.camera = fresh.camera;
@@ -418,8 +430,10 @@
       Game.Input.setPaused(isPaused);
     }
     if (!isPaused) {
+      // 恢复战斗时重置帧率窗口与计时戳，彻底杜绝弹窗暂停期间长帧衰减污染 HUD 战斗帧率
       lastTimestamp = 0;
       renderFrameAccum = 0;
+      resetFpsWindow();
     }
   }
 
@@ -614,12 +628,16 @@
       Game.UI.hideUpgradeModal();
       Game.UI.forceRefresh(state);
     }
-    // 连环弹窗：下一张选卡自动启用 0.35s 防误触；全部选完回归战斗时给予 0.5s 短暂无敌保护并清空残留触摸
+    // 连环弹窗：下一张选卡自动启用 0.35s 防误触；全部选完回归战斗时给予 0.5s 短暂无敌保护、清空残留触摸并启动 Lv.6+ 节流冷却
     if (!openNextUpgradeIfPending(true)) {
       var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
       var resumeInvuln = uiQueueCfg.RESUME_INVULN_SECONDS || 0.50;
       if (state.player) {
         state.player.invulnTimer = Math.max(state.player.invulnTimer, resumeInvuln);
+      }
+      var pacingStartLv = uiQueueCfg.LEVELUP_PACING_START_LEVEL || 6;
+      if (state.uiPacing && state.progression && state.progression.level >= pacingStartLv) {
+        state.uiPacing.levelUpCooldown = uiQueueCfg.LEVELUP_MIN_INTERVAL_SECONDS || 4.5;
       }
       if (Game.Input) {
         Game.Input.reset();
@@ -1180,11 +1198,22 @@
       return;
     }
 
-    // 3. 检测开局赐福、宝箱奇遇抽卡或升级三选一：立刻暂停战斗弹出三选一卡牌
-    if (
-      (state.chest && (state.chest.blessingPendingOpens > 0 || state.chest.pendingOpens > 0)) ||
-      state.progression.pendingLevelUps > 0
-    ) {
+    if (state.uiPacing && state.uiPacing.levelUpCooldown > 0) {
+      state.uiPacing.levelUpCooldown -= dt;
+      if (state.uiPacing.levelUpCooldown < 0) {
+        state.uiPacing.levelUpCooldown = 0;
+      }
+    }
+
+    // 3. 检测开局赐福、宝箱奇遇抽卡或升级三选一（宝箱/赐福立即弹出；Lv.6+ 常规升级遵守最小战斗间隔，避免中后期数秒一弹打断走位）
+    var hasImmediateReward = !!(state.chest && (state.chest.blessingPendingOpens > 0 || state.chest.pendingOpens > 0));
+    var hasLevelUp = state.progression.pendingLevelUps > 0;
+    var levelUpReady = hasLevelUp && (
+      !state.uiPacing ||
+      state.uiPacing.levelUpCooldown <= 0 ||
+      (state.boss && state.boss.active)
+    );
+    if (hasImmediateReward || levelUpReady) {
       openNextUpgradeIfPending(false);
       return;
     }
@@ -1223,7 +1252,7 @@
       return;
     }
 
-    // 60 FPS 稳步渲染步进：60Hz 全帧同步，90/120Hz 高刷屏精准步进至 60 FPS，渲染与 FPS 统计口径 1:1 一致
+    // 60 FPS 稳步渲染步进：<=60Hz 设备全帧直通（消除慢帧尾数累积导致的周期性 33ms 跳帧），90/120Hz 高刷屏精准限帧至 60 FPS
     var loopCfg = Game.CONFIG.LOOP;
     var targetFps = loopCfg.TARGET_FPS || 60;
     var frameBudget = 1 / targetFps;
@@ -1236,7 +1265,7 @@
     }
 
     var stepRawDt;
-    if (renderFrameAccum >= frameBudget * 1.95) {
+    if (rawDt >= frameBudget - tol || renderFrameAccum >= frameBudget * 1.95) {
       stepRawDt = renderFrameAccum;
       renderFrameAccum = 0;
     } else if (renderFrameAccum > frameBudget) {

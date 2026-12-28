@@ -14,11 +14,13 @@
       DEFAULT_STAGE: 1
     },
 
-    // 9:16 逻辑画布与高 DPI 缩放配置（热修：DPR 上限限制为 1.5，低帧自动降质为 1.0）
+    // 9:16 逻辑画布与高 DPI 缩放配置（v2.1：桌面 DPR 上限 1.5，移动触屏默认上限 1.15 降 41% 填充开销，低帧自动降 1.0）
     CANVAS: {
       DESIGN_WIDTH: 540,
       DESIGN_HEIGHT: 960,
       MAX_DPR: 1.5,
+      MOBILE_MAX_DPR: 1.15,
+      MOBILE_MAX_SHORT_EDGE: 900,
       LOW_PERF_DPR: 1.0
     },
 
@@ -34,10 +36,13 @@
       INITIAL_FPS: 60
     },
 
-    // 关卡开局缓冲与连环三选一弹窗队列参数（v1.9）
+    // 关卡开局缓冲、连环三选一弹窗节流与结算防误触参数（v2.1）
     UI_QUEUE: {
       STAGE_ENTRY_BUFFER_SECONDS: 1.0, // 重开或进入下一关时的 1 秒非阻塞开局缓冲
       CHAIN_INPUT_GUARD_SECONDS: 0.35, // 连续弹窗切入下一张选卡时前 0.35s 禁误触
+      RESULT_INPUT_GUARD_SECONDS: 0.65, // 结算页弹出前 0.65s 禁误触，防连点跳过星级与复盘信息
+      LEVELUP_MIN_INTERVAL_SECONDS: 4.5, // Lv.6 起相邻两次升级弹窗最小战斗间隔，减少中后期数秒一弹打断心流
+      LEVELUP_PACING_START_LEVEL: 6, // Lv.1~5 立即弹出保前 30s 爽感，Lv.6 起生效节流
       RESUME_INVULN_SECONDS: 0.50 // 关闭升级/宝箱弹窗回归战斗时的 0.5s 短暂无敌保护
     },
 
@@ -98,30 +103,35 @@
       FLOATING_TEXT_HARD_CAP: 24
     },
 
-    // 动态帧率保护配置：滑动平均 FPS 连续 1.0s < 28 自动降 DPR 至 1.0、跳过多余 lighter 外晕发光、关残影与装饰微粒减量
+    // 动态帧率保护配置（v2.1：阈值提至 46 FPS 持续 0.8s 即降 DPR 至 1.0 并省去多余外晕/暗角，把真机 36~45 拉回 55+）
     PERF_GUARD: {
       SLIDING_WINDOW_SIZE: 24,
-      LOW_FPS_THRESHOLD: 28,
-      LOW_FPS_TRIGGER_DURATION: 1.0,
-      RECOVER_FPS_THRESHOLD: 44,
-      RECOVER_DURATION: 4.0,
-      DECOR_PARTICLE_KEEP_RATIO: 0.40,
+      LOW_FPS_THRESHOLD: 46,
+      LOW_FPS_TRIGGER_DURATION: 0.8,
+      RECOVER_FPS_THRESHOLD: 56,
+      RECOVER_DURATION: 5.0,
+      DECOR_PARTICLE_KEEP_RATIO: 0.35,
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true
     },
 
-    // v1.9.1 后期与 Boss 段高密度战斗渲染保护（同屏怪物 > 60 或 Boss 在场时自动启用，零改动前 30 秒体验）
+    // v2.1 后期与 Boss 段分级高密度战斗渲染保护（>40 怪或 Boss 在场启一级保护，>80 怪或降质叠高密度启极限保护）
     HIGH_DENSITY_GUARD: {
       ENABLED: true,
-      ENEMY_COUNT_THRESHOLD: 60, // 同屏存活怪物 > 60 触发
+      ENEMY_COUNT_THRESHOLD: 40, // 同屏存活怪物 > 40 即启动高密度渲染保护（兼容真机中段稳帧）
+      ULTRA_DENSITY_THRESHOLD: 80, // 同屏 > 80 怪启用极限渲染预算
       ACTIVATE_ON_BOSS: true, // Boss 在场时自动启用
       FLOATING_TEXT_HARD_CAP: 16, // 高密度战斗飘字硬上限压低至 16（优先保暴击/Boss/大招/回血）
       NORMAL_TEXT_SOFT_CAP: 10, // 普通小额飘字软上限收紧至 10，预留至少 6 槽给高优伤害
-      SAME_FRAME_MERGE_RADIUS: 40, // 相邻 40px 同帧跳伤合并为 1 条
+      ULTRA_FLOATING_TEXT_HARD_CAP: 12, // 极限高密度飘字硬上限 12
+      ULTRA_NORMAL_TEXT_SOFT_CAP: 6, // 极限高密度普通小额飘字软上限 6
+      SAME_FRAME_MERGE_RADIUS: 40, // 相邻 40px 同帧同类型跳伤合并为 1 条
       PARTICLE_HARD_CAP: 80, // 粒子硬上限动态收紧至 80
+      ULTRA_PARTICLE_HARD_CAP: 48, // 极限高密度粒子硬上限收紧至 48
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
       MAX_LIGHTER_CALLS_PER_FRAME: 24, // 单帧 globalCompositeOperation = 'lighter' 严格上限
+      ULTRA_MAX_LIGHTER_CALLS: 14, // 极限高密度单帧 lighter 上限 14
       GROUND_ZONE_MAX_VISIBLE: 8, // 同屏地面 DoT 贴图硬上限不超过 8 张
       GROUND_ZONE_NO_OVERLAP_RADIUS: 78 // 禁止原地叠绘的最小中心间距（px）
     },
@@ -610,13 +620,13 @@
       BANNER_DURATION: 2.4
     },
 
-    // 经验豆掉落、磁吸拾取、超 40 颗批量 15 合 1 飞吸与升级曲线配置（v1.8：保留 0~30s 爽感，Lv.4 起上调约 23%，终局稳定 Lv.15~17）
+    // 经验豆掉落、磁吸拾取、超 40 颗批量 15 合 1 飞吸与升级曲线配置（v2.1：保留 Lv.1->4 极速爽感，Lv.5 起拉高约 40%，终局稳在 Lv.12~13 显著减少弹窗打断）
     EXP: {
       START_LEVEL: 1,
-      // Lv.1→18 每级所需经验（保留 Lv.1→2=10 / Lv.2→3=22 / Lv.3→4=38；Lv.4 起上调约 24%，前 14 项 Lv.1→15 累计 3088，前 15 项 Lv.1→16 累计 3676）
-      LEVEL_THRESHOLDS: [10, 22, 38, 72, 102, 134, 172, 214, 260, 308, 358, 410, 464, 524, 588, 656, 730],
-      GROWTH_BASE_INCREMENT: 80,
-      GROWTH_EXTRA_PER_LEVEL: 10,
+      // Lv.1→18 每级所需经验（严格保留 10/22/38 保前 30s 手感；Lv.4 起平滑拉升，Lv.1→12 累计 2662，Lv.1→13 累计 3422，Lv.1→14 累计 4318）
+      LEVEL_THRESHOLDS: [10, 22, 38, 86, 136, 192, 258, 336, 424, 524, 636, 760, 896, 1044, 1204, 1376, 1560],
+      GROWTH_BASE_INCREMENT: 185,
+      GROWTH_EXTRA_PER_LEVEL: 18,
 
       // 地面经验豆硬上限、超 40 颗批量合并最远 15 颗为高价值金晶飞吸向主角（彻底消除 70 颗满地堆积）
       MAX_GROUND_GEMS: 120,
@@ -1152,8 +1162,8 @@
       VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见
       RADIUS: 42,
       SPEED_P1: 90,
-      SPEED_P2: 116,
-      CONTACT_DAMAGE: 20,
+      SPEED_P2: 114,
+      CONTACT_DAMAGE: 17,
       EXP_VALUE: 25,
       KNOCKBACK_RESIST: 0.14,
       ANIM_FREQ: 5.2,
@@ -1196,10 +1206,10 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
       },
 
-      // 血量降至 50% 以下触发二阶段：激活 20% 全体减伤暗影护盾并召唤伴生影卫（v1.9：召唤数量与上限下调 ~15%~20%）
+      // 血量降至 50% 以下触发二阶段：激活 14% 全体减伤暗影护盾并召唤伴生影卫（v2.1：柔化前松后陡断崖）
       PHASE2: {
         HP_RATIO_THRESHOLD: 0.5,
-        DAMAGE_REDUCTION: 0.20, // 二阶段全体减伤 20% 护盾
+        DAMAGE_REDUCTION: 0.14, // v2.1：20% -> 14% 减伤护盾，匹配 Lv.12~13 终局节奏并消除二阶段骤降断崖
         SHIELD_COLOR: 'rgba(182, 54, 148, 0.34)',
         SHIELD_RIM_COLOR: 'rgba(255, 92, 168, 0.80)',
         SHIELD_CORE_COLOR: 'rgba(255, 184, 224, 0.56)',
@@ -1223,7 +1233,7 @@
         SPAWN_TITLE: '关底 Boss 降临',
         SPAWN_SUBTITLE: '「{bossName}」现身！亲手击败它方可通关！',
         PHASE2_TITLE: '{bossName} · 狂暴二阶段',
-        PHASE2_SUBTITLE: '暗影护盾开启（减伤 20%），小心高频红线冲锋！',
+        PHASE2_SUBTITLE: '暗影护盾开启（减伤 14%），小心高频红线冲锋！',
         DUEL_TITLE: 'BOSS 最终决战',
         DUEL_SUBTITLE: '倒计时归零，全力斩杀「{bossName}」赢取通关！'
       },
@@ -1485,13 +1495,27 @@
       LATE_STAGE_OPENING_DURATION: 60,
       LATE_STAGE_OPENING_DENSITY_MULT: 0.90,
       LATE_STAGE_OPENING_DAMAGE_MULT: 0.90,
-      // 随时间波次增长的基础血量倍率（前 60s 温和递增，保前期清怪爽感）
+      // 随时间波次平滑抬升中后期压力（0~35s 严格保持 1.00 不改前期手感，60s 起抬升血量/接触伤/移速消除前松后陡）
       TIME_HP_TIMELINE: [
         { time: 0, hpMult: 1.00 },
         { time: 30, hpMult: 1.04 },
-        { time: 60, hpMult: 1.18 },
-        { time: 120, hpMult: 1.50 },
-        { time: 180, hpMult: 1.90 }
+        { time: 60, hpMult: 1.24 },
+        { time: 120, hpMult: 1.68 },
+        { time: 180, hpMult: 2.15 }
+      ],
+      TIME_DAMAGE_TIMELINE: [
+        { time: 0, dmgMult: 1.00 },
+        { time: 35, dmgMult: 1.00 },
+        { time: 60, dmgMult: 1.18 },
+        { time: 120, dmgMult: 1.38 },
+        { time: 165, dmgMult: 1.50 }
+      ],
+      TIME_SPEED_TIMELINE: [
+        { time: 0, speedMult: 1.00 },
+        { time: 35, speedMult: 1.00 },
+        { time: 60, speedMult: 1.06 },
+        { time: 120, speedMult: 1.13 },
+        { time: 165, speedMult: 1.17 }
       ]
     },
 
@@ -1549,7 +1573,7 @@
           maxHp: 28,
           speed: 115,
           radius: 11,
-          contactDamage: 3,
+          contactDamage: 4,
           expValue: 1,
           knockbackResist: 1.0,
           animFreq: 11.5,
@@ -1571,7 +1595,7 @@
           maxHp: 240,
           speed: 66,
           radius: 23,
-          contactDamage: 10,
+          contactDamage: 12,
           expValue: 9,
           knockbackResist: 0.52,
           animFreq: 5.4,
@@ -1594,7 +1618,7 @@
           maxHp: 95,
           speed: 104,
           radius: 15,
-          contactDamage: 8,
+          contactDamage: 10,
           expValue: 5,
           knockbackResist: 0.82,
           animFreq: 9.2,

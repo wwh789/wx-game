@@ -29,6 +29,8 @@
 
   // 预创建可复用的渐变对象与离屏高清图章
   var vignetteGradient = null;
+  var vignetteCanvas = null;
+  var frameUltraDensity = false;
   var stageMistGradients = null;
   var warmCatAuraGradient = null;
   var haloGradient = null;
@@ -227,6 +229,31 @@
     );
     vignetteGradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
     vignetteGradient.addColorStop(1, arena.VIGNETTE_EDGE_COLOR);
+
+    // 一次性离屏预烘焙暗角层（半分辨率平滑拉伸，消除每帧全屏径向渐变逐像素计算开销）
+    vignetteCanvas = null;
+    try {
+      var vigW = Math.max(1, Math.round(w * 0.5));
+      var vigH = Math.max(1, Math.round(h * 0.5));
+      var vOff = document.createElement('canvas');
+      vOff.width = vigW;
+      vOff.height = vigH;
+      var vc = vOff.getContext('2d');
+      var vcx = vigW * 0.5;
+      var vcy = vigH * 0.5;
+      var vMaxR = Math.hypot(vcx, vcy);
+      var vg = vc.createRadialGradient(
+        vcx, vcy, vMaxR * arena.VIGNETTE_INNER_RATIO,
+        vcx, vcy, vMaxR * arena.VIGNETTE_OUTER_RATIO
+      );
+      vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vg.addColorStop(1, arena.VIGNETTE_EDGE_COLOR);
+      vc.fillStyle = vg;
+      vc.fillRect(0, 0, vigW, vigH);
+      vignetteCanvas = vOff;
+    } catch (err) {
+      vignetteCanvas = null;
+    }
 
     // 预创建 10 关暗雾深空中心氛围渐变（每帧零新建对象）
     stageMistGradients = [];
@@ -538,6 +565,23 @@
     };
   }
 
+  function isMobileTouchDevice() {
+    if (typeof window === 'undefined') {
+      return false;
+    }
+    var cfg = Game.CONFIG.CANVAS;
+    var shortEdgeMax = (cfg && cfg.MOBILE_MAX_SHORT_EDGE) || 900;
+    var coarse = false;
+    try {
+      coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    } catch (err) {
+      coarse = false;
+    }
+    var hasTouch = 'ontouchstart' in window || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+    var shortEdge = Math.min(window.innerWidth || 9999, window.innerHeight || 9999);
+    return coarse || (hasTouch && shortEdge <= shortEdgeMax);
+  }
+
   function resizeCanvas() {
     if (!canvas) {
       return;
@@ -563,8 +607,8 @@
     if (cssW < 1) cssW = 1;
     if (cssH < 1) cssH = 1;
 
-    var maxCap = cfg.MAX_DPR || 1.5;
-    var effectiveCap = dprCapOverride !== null ? Math.min(maxCap, dprCapOverride) : maxCap;
+    var baseMaxCap = isMobileTouchDevice() && cfg.MOBILE_MAX_DPR ? cfg.MOBILE_MAX_DPR : (cfg.MAX_DPR || 1.5);
+    var effectiveCap = dprCapOverride !== null ? Math.min(baseMaxCap, dprCapOverride) : baseMaxCap;
     var nextDpr = Math.min(window.devicePixelRatio || 1, effectiveCap);
 
     if (
@@ -657,8 +701,14 @@
       c.fillRect(-pad - offX, -pad - offY, w + pad * 2, h + pad * 2);
       c.restore();
 
-      c.fillStyle = vignetteGradient;
-      c.fillRect(0, 0, w, h);
+      if (!(state && state.perf && (state.perf.lowPerfMode || state.perf.ultraDensityMode))) {
+        if (vignetteCanvas) {
+          c.drawImage(vignetteCanvas, 0, 0, w, h);
+        } else if (vignetteGradient) {
+          c.fillStyle = vignetteGradient;
+          c.fillRect(0, 0, w, h);
+        }
+      }
       return;
     }
 
@@ -777,8 +827,14 @@
       c.restore();
     }
 
-    c.fillStyle = vignetteGradient;
-    c.fillRect(0, 0, w, h);
+    if (!(state && state.perf && (state.perf.lowPerfMode || state.perf.ultraDensityMode))) {
+      if (vignetteCanvas) {
+        c.drawImage(vignetteCanvas, 0, 0, w, h);
+      } else if (vignetteGradient) {
+        c.fillStyle = vignetteGradient;
+        c.fillRect(0, 0, w, h);
+      }
+    }
   }
 
   // ---- 第 2 层：地面掉落物（经验豆 / 回血药 / 奇遇宝箱）与充能红框危险带预警 ----
@@ -1890,8 +1946,14 @@
     }
   }
 
-  // ---- 辅助：灼伤火晕与感电青紫跳动电弧（高密度战斗下普通怪走 source-over，避免每怪切换 lighter 拖垮帧率） ----
+  // ---- 辅助：灼伤火晕与感电青紫跳动电弧（高密度下跳过小怪次级描边以保真机 55+ FPS，完整保留 Boss/坦克/冲锋） ----
   function drawEnemyStatusVfx(c, cx, cy, r, e) {
+    if (frameHighDensity && r <= 13) {
+      return;
+    }
+    if (frameUltraDensity && r <= 30 && (e.id & 1) === 1) {
+      return;
+    }
     c.save();
     if (!frameHighDensity || r > 30) {
       setLighterWithBudget(c);
@@ -1970,7 +2032,14 @@
       c.fill();
     }
 
-    // 2. 白色高光斜切面（普通小怪展示完整冰块反光；高密度战斗下走 source-over 省去逐怪 lighter 切换）
+    // 高密度/极限密度下，普通小怪仅绘单层通透冰壳+外沿，省去高光斜切面与折射棱线以压降每帧路径开销
+    if (frameHighDensity && !isBossShell) {
+      c.stroke();
+      c.restore();
+      return;
+    }
+
+    // 2. 白色高光斜切面（普通小怪展示完整冰块反光）
     if (!isBossShell) {
       if (!frameHighDensity) {
         setLighterWithBudget(c);
@@ -3967,11 +4036,14 @@
       var hdCfg = cfg.HIGH_DENSITY_GUARD || {};
       var isLowPerf = !!(state && state.perf && state.perf.lowPerfMode);
       frameHighDensity = !!(state && state.perf && state.perf.highDensityMode);
+      frameUltraDensity = !!(state && state.perf && state.perf.ultraDensityMode);
       frameLighterCalls = 0;
       frameGroundZoneTextures = 0;
-      frameLighterBudget = (frameHighDensity || isLowPerf) && hdCfg.MAX_LIGHTER_CALLS_PER_FRAME > 0
-        ? hdCfg.MAX_LIGHTER_CALLS_PER_FRAME
-        : 9999;
+      frameLighterBudget = frameUltraDensity && hdCfg.ULTRA_MAX_LIGHTER_CALLS > 0
+        ? hdCfg.ULTRA_MAX_LIGHTER_CALLS
+        : ((frameHighDensity || isLowPerf) && hdCfg.MAX_LIGHTER_CALLS_PER_FRAME > 0
+          ? hdCfg.MAX_LIGHTER_CALLS_PER_FRAME
+          : 9999);
 
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 

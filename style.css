@@ -45,10 +45,11 @@ body {
   box-shadow: 0 0 42px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(135, 195, 225, 0.10);
 }
 
-/* ---- 顶部通栏经验条 ---- */
+/* ---- 顶部通栏经验条（适配移动端刘海与浏览器顶部安全区） ---- */
 #exp-bar-wrap {
   position: absolute;
   top: 0;
+  top: env(safe-area-inset-top, 0px);
   left: 0;
   right: 0;
   height: 7px;
@@ -70,6 +71,7 @@ body {
 #top-hud {
   position: absolute;
   top: 13px;
+  top: calc(13px + env(safe-area-inset-top, 0px));
   left: 8px;
   right: 8px;
   display: flex;
@@ -188,6 +190,7 @@ body {
 #sub-hud {
   position: absolute;
   top: 41px;
+  top: calc(41px + env(safe-area-inset-top, 0px));
   left: 8px;
   display: flex;
   align-items: center;
@@ -534,6 +537,17 @@ body {
   transition: opacity 0.15s ease;
 }
 
+/* 手机/触屏设备隐藏桌面快捷键 SPACE 提示，贴合小游戏单手语境 */
+.is-touch-device .ult-hint {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .ult-hint {
+    display: none;
+  }
+}
+
 .ult-cd-mask {
   display: none;
 }
@@ -816,10 +830,11 @@ body {
   transform: scale(0.97);
 }
 
-/* ---- 关底 Boss 顶部居中大血条（位于关卡与永久攻击条下方） ---- */
+/* ---- 关底 Boss 顶部居中大血条（位于关卡与永久攻击条下方，含安全区补偿） ---- */
 #boss-hud {
   position: absolute;
   top: 67px;
+  top: calc(67px + env(safe-area-inset-top, 0px));
   left: 14px;
   right: 14px;
   padding: 6px 10px 7px;
@@ -934,6 +949,7 @@ body {
 #boss-banner {
   position: absolute;
   top: 124px;
+  top: calc(124px + env(safe-area-inset-top, 0px));
   left: 16px;
   right: 16px;
   padding: 9px 12px;
@@ -1301,6 +1317,7 @@ body {
   position: absolute;
   left: 50%;
   top: 74px;
+  top: calc(74px + env(safe-area-inset-top, 0px));
   transform: translateX(-50%);
   max-width: calc(100% - 16px);
   min-height: 34px;
@@ -1669,9 +1686,18 @@ body {
 }
 
 .ready-stage-nav:disabled {
-  opacity: 0.28;
+  opacity: 0.14;
+  filter: grayscale(1);
+  pointer-events: none;
   cursor: default;
-  border-color: rgba(148, 166, 202, 0.2);
+  background: rgba(16, 20, 32, 0.45);
+  border-color: rgba(148, 166, 202, 0.14);
+  color: rgba(180, 192, 218, 0.45);
+}
+
+#result-modal.is-result-guarded .result-actions button,
+#result-modal.is-result-guarded .result-blessing-btn {
+  opacity: 0.76;
 }
 
 .ready-stage-info {

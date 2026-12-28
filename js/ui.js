@@ -110,7 +110,41 @@
   var blessingTimerId = 0;
   var upgradeInputGuardUntil = 0;
   var upgradeInputGuardTimerId = 0;
+  var resultInputGuardUntil = 0;
+  var resultInputGuardTimerId = 0;
   var ULT_RING_CIRCUMFERENCE = 201.06;
+
+  function detectAndMarkTouchDevice() {
+    try {
+      var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      var hasTouch = 'ontouchstart' in window || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+      var shortEdge = Math.min(window.innerWidth || 9999, window.innerHeight || 9999);
+      if (coarse || (hasTouch && shortEdge <= 900)) {
+        document.documentElement.classList.add('is-touch-device');
+      }
+      window.addEventListener('touchstart', function onFirstTouch() {
+        document.documentElement.classList.add('is-touch-device');
+        window.removeEventListener('touchstart', onFirstTouch);
+      }, { passive: true });
+    } catch (err) {
+      // ignore
+    }
+  }
+
+  function clearResultInputGuard() {
+    resultInputGuardUntil = 0;
+    if (resultInputGuardTimerId) {
+      window.clearTimeout(resultInputGuardTimerId);
+      resultInputGuardTimerId = 0;
+    }
+    if (resultModalEl) {
+      resultModalEl.classList.remove('is-result-guarded');
+    }
+  }
+
+  function isResultInputGuarded() {
+    return resultInputGuardUntil > 0 && Date.now() < resultInputGuardUntil;
+  }
 
   // 脏检查缓存，避免无变化时频繁操作 DOM
   var lastExpPct = -1;
@@ -953,7 +987,7 @@
         resultBlessingBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           resultBlessingBtnEl.blur();
-          if (blessingLoading) {
+          if (blessingLoading || isResultInputGuarded()) {
             return;
           }
           blessingLoading = true;
@@ -1023,7 +1057,7 @@
         nextStageBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           nextStageBtnEl.blur();
-          if (blessingLoading) {
+          if (blessingLoading || isResultInputGuarded()) {
             return;
           }
           if (cbs.onNextStage) {
@@ -1039,7 +1073,7 @@
         restartBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           restartBtnEl.blur();
-          if (blessingLoading) {
+          if (blessingLoading || isResultInputGuarded()) {
             return;
           }
           if (cbs.onRestart) {
@@ -1047,6 +1081,8 @@
           }
         });
       }
+
+      detectAndMarkTouchDevice();
 
       if (ultBtnEl) {
         ultBtnEl.addEventListener('pointerdown', stopPointerPropagation);
@@ -1156,7 +1192,7 @@
       if (readyStageStarsEl) {
         readyStageStarsEl.textContent = bestStars > 0
           ? '历史最高：' + '★'.repeat(bestStars) + '☆'.repeat(Math.max(0, 3 - bestStars))
-          : '历史最高：尚未通关';
+          : (curStage <= clears ? '历史最高：已通关（待刷新星级）' : '历史最高：尚未通关');
       }
       if (readyPrevBtnEl) {
         readyPrevBtnEl.disabled = curStage <= 1;
@@ -1542,9 +1578,23 @@
       if (resultModalEl) {
         resultModalEl.classList.remove('is-hidden');
       }
+
+      // 结算页 0.65s 防连点保护：杜绝连续点击瞬间跳过通关星级与失败复盘提示
+      clearResultInputGuard();
+      var resGuardSec = (Game.CONFIG.UI_QUEUE && Game.CONFIG.UI_QUEUE.RESULT_INPUT_GUARD_SECONDS) || 0.65;
+      if (resGuardSec > 0) {
+        resultInputGuardUntil = Date.now() + Math.round(resGuardSec * 1000);
+        if (resultModalEl) {
+          resultModalEl.classList.add('is-result-guarded');
+        }
+        resultInputGuardTimerId = window.setTimeout(function () {
+          clearResultInputGuard();
+        }, Math.round(resGuardSec * 1000));
+      }
     },
 
     hideResultModal: function () {
+      clearResultInputGuard();
       if (blessingTimerId) {
         window.clearTimeout(blessingTimerId);
         blessingTimerId = 0;
