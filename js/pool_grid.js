@@ -294,16 +294,42 @@
 
   function GroundZonePool(maxCapacity) {
     var poolCfg = Game.CONFIG && Game.CONFIG.POOL ? Game.CONFIG.POOL : {};
-    this.maxCapacity = maxCapacity || poolCfg.GROUND_ZONE_MAX_CAPACITY || 10;
+    this.baseMaxCapacity = maxCapacity || poolCfg.GROUND_ZONE_MAX_CAPACITY || 10;
+    this.maxCapacity = this.baseMaxCapacity;
     this.maxPerKind = poolCfg.GROUND_ZONE_MAX_PER_KIND || 4;
-    this.mergeRadius = poolCfg.GROUND_ZONE_MERGE_RADIUS || 65;
+    this.baseMergeRadius = poolCfg.GROUND_ZONE_MERGE_RADIUS || 65;
+    this.mergeRadius = this.baseMergeRadius;
+    this.noOverlapRadius = 0; // 高密度战斗启用时防跨类型原地叠绘
     this.mergeGrowRatio = poolCfg.GROUND_ZONE_MERGE_GROW_RATIO || 1.07;
     this.maxRadiusMult = poolCfg.GROUND_ZONE_MAX_RADIUS_MULT || 1.30;
-    this._pool = new ObjectPool(createGroundZone, resetGroundZone, this.maxCapacity);
+    this._pool = new ObjectPool(createGroundZone, resetGroundZone, this.baseMaxCapacity);
     this._nextOrder = 1;
     this.items = this._pool.items;
     this.activeCount = 0;
   }
+
+  GroundZonePool.prototype.setDynamicLimits = function (maxCap, noOverlapRadius) {
+    var targetCap = maxCap > 0 && maxCap < this.baseMaxCapacity ? maxCap : this.baseMaxCapacity;
+    this.maxCapacity = targetCap;
+    this.noOverlapRadius = noOverlapRadius > 0 ? noOverlapRadius : 0;
+    this.mergeRadius = this.noOverlapRadius > this.baseMergeRadius ? this.noOverlapRadius : this.baseMergeRadius;
+
+    // 若当前活跃地面区超出动态上限，立即按最早生成顺序回收多余区域
+    while (this._pool.activeCount > this.maxCapacity) {
+      var items = this._pool.items;
+      var oldest = items[0];
+      for (var i = 1; i < this._pool.activeCount; i++) {
+        if (items[i].spawnOrder < oldest.spawnOrder) {
+          oldest = items[i];
+        }
+      }
+      if (!oldest) {
+        break;
+      }
+      this._pool.release(oldest);
+    }
+    this.activeCount = this._pool.activeCount;
+  };
 
   GroundZonePool.prototype.acquire = function (kind, x, y, radius, duration) {
     var k = kind || 'frost';
@@ -311,7 +337,7 @@
     var count = this._pool.activeCount;
     var mergeRSq = this.mergeRadius * this.mergeRadius;
 
-    // 1. 同位合并：若 65px 半径内已存在同类型区域，直接刷新并略微扩大旧区域，禁止原地叠画多层贴图
+    // 1. 同位合并：若 65px（高密度 78px）半径内已存在同类型区域，直接刷新并略微扩大旧区域，禁止原地叠画多层贴图
     var nearestSame = null;
     var nearestDistSq = mergeRSq;
     for (var m = 0; m < count; m++) {
@@ -340,6 +366,23 @@
       return nearestSame;
     }
 
+    // 1b. 高密度战斗禁跨类型原地叠绘：若新落点紧贴已有其他类型地面 DoT 区，先回收被重叠的旧区域再写入新区域
+    if (this.noOverlapRadius > 0) {
+      var noOvSq = this.noOverlapRadius * this.noOverlapRadius;
+      for (var ov = count - 1; ov >= 0; ov--) {
+        var existing = items[ov];
+        if (!existing.active || existing.kind === k) {
+          continue;
+        }
+        var odx = existing.x - x;
+        var ody = existing.y - y;
+        if (odx * odx + ody * ody <= noOvSq) {
+          this._pool.release(existing);
+        }
+      }
+      count = this._pool.activeCount;
+    }
+
     // 2. 单类型上限（冰/火/雷每种最多同时存在 4 个）：超出回收该类型最旧区域
     var kindCount = 0;
     var oldestSameKind = null;
@@ -357,17 +400,19 @@
       count = this._pool.activeCount;
     }
 
-    // 3. 全局硬上限（最多同时存在 10 个）：超出回收全局最旧区域
-    if (count >= this.maxCapacity) {
+    // 3. 全局硬上限（常态 10 / 高密度战斗 8）：超出回收全局最旧区域
+    while (count >= this.maxCapacity) {
       var oldest = items[0];
       for (var i = 1; i < count; i++) {
         if (items[i].spawnOrder < oldest.spawnOrder) {
           oldest = items[i];
         }
       }
-      if (oldest) {
-        this._pool.release(oldest);
+      if (!oldest) {
+        break;
       }
+      this._pool.release(oldest);
+      count = this._pool.activeCount;
     }
 
     var z = this._pool.acquire();

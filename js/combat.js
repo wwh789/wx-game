@@ -50,6 +50,8 @@
   var lightningVisitStamp = 1;
   var spawnAccumulator = 0;
   var lowPerfMode = false;
+  var highDensityMode = false;
+  var combatFrameId = 0;
 
   // 预分配复用缓冲，确保主循环零 GC 分配
   var waveSample = {
@@ -93,6 +95,71 @@
     var guard = Game.CONFIG.PERF_GUARD;
     var keepRatio = guard ? guard.DECOR_PARTICLE_KEEP_RATIO : 0.4;
     return Math.random() >= keepRatio;
+  }
+
+  function getEffectiveParticleCap() {
+    var cfg = Game.CONFIG;
+    var hdCfg = cfg.HIGH_DENSITY_GUARD;
+    if (highDensityMode && hdCfg && hdCfg.PARTICLE_HARD_CAP > 0) {
+      return hdCfg.PARTICLE_HARD_CAP;
+    }
+    return cfg.POOL.PARTICLE_HARD_CAP || cfg.POOL.PARTICLE_INITIAL_CAPACITY;
+  }
+
+  function isDotSecondaryParticleSuppressed() {
+    var hdCfg = Game.CONFIG.HIGH_DENSITY_GUARD;
+    return !!(highDensityMode && hdCfg && hdCfg.DISABLE_DOT_SECONDARY_PARTICLES);
+  }
+
+  function updateHighDensityState(state) {
+    var cfg = Game.CONFIG;
+    var hdCfg = cfg.HIGH_DENSITY_GUARD;
+    var activeEnemies = enemyPool ? enemyPool.activeCount : 0;
+    var bossActive = !!(state && state.boss && state.boss.active && !state.boss.defeated);
+    var threshold = hdCfg && hdCfg.ENEMY_COUNT_THRESHOLD !== undefined ? hdCfg.ENEMY_COUNT_THRESHOLD : 60;
+    var active = !!(
+      hdCfg &&
+      hdCfg.ENABLED &&
+      ((hdCfg.ACTIVATE_ON_BOSS && bossActive) || activeEnemies > threshold)
+    );
+    highDensityMode = active;
+
+    if (state && state.perf) {
+      state.perf.highDensityMode = active;
+    }
+
+    if (groundZonePool && groundZonePool.setDynamicLimits) {
+      if (active) {
+        groundZonePool.setDynamicLimits(
+          hdCfg.GROUND_ZONE_MAX_VISIBLE || 8,
+          hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 78
+        );
+      } else {
+        groundZonePool.setDynamicLimits(cfg.POOL.GROUND_ZONE_MAX_CAPACITY || 10, 0);
+      }
+    }
+
+    if (active) {
+      var ptCap = getEffectiveParticleCap();
+      if (particlePool && particlePool.activeCount > ptCap) {
+        while (particlePool.activeCount > ptCap) {
+          particlePool.release(particlePool.items[0]);
+        }
+      }
+      var ftCap = (hdCfg && hdCfg.FLOATING_TEXT_HARD_CAP) || 16;
+      if (floatingTextPool && floatingTextPool.activeCount > ftCap) {
+        while (floatingTextPool.activeCount > ftCap) {
+          var evictFt = floatingTextPool.items[0];
+          for (var fi = 0; fi < floatingTextPool.activeCount; fi++) {
+            if (floatingTextPool.items[fi].kind === 'normal') {
+              evictFt = floatingTextPool.items[fi];
+              break;
+            }
+          }
+          floatingTextPool.release(evictFt);
+        }
+      }
+    }
   }
 
   function sampleTimeHpMult(elapsedTime) {
@@ -196,6 +263,15 @@
     target.dmgMult = startDmg + (fullDmg - startDmg) * t;
     target.densityMult = startDensity + (fullDensity - startDensity) * t;
     target.rampProgress = t;
+
+    // v1.9.1：第 4 关起开局前 60 秒刷怪密度与怪物伤害再下调 10%
+    var lateStartStage = dynCfg.LATE_STAGE_OPENING_START_STAGE || 4;
+    var lateDur = dynCfg.LATE_STAGE_OPENING_DURATION || 60;
+    if (stageNum >= lateStartStage && elapsed < lateDur) {
+      target.densityMult *= (dynCfg.LATE_STAGE_OPENING_DENSITY_MULT || 0.90);
+      target.dmgMult *= (dynCfg.LATE_STAGE_OPENING_DAMAGE_MULT || 0.90);
+    }
+
     return target;
   }
 
@@ -291,7 +367,9 @@
       telegraphStartY: 0,
       telegraphEndX: 0,
       telegraphEndY: 0,
-      telegraphProgress: 0
+      telegraphProgress: 0,
+      isBossMinion: false,
+      isElite: false
     };
   }
 
@@ -299,6 +377,8 @@
     e._gridQueryStamp = 0;
     e._lightningStamp = 0;
     e.id = nextEnemyId++;
+    e.isBossMinion = false;
+    e.isElite = false;
     e.vx = 0;
     e.vy = 0;
     e.knockVx = 0;
@@ -534,6 +614,7 @@
     return {
       active: false,
       _poolIndex: -1,
+      kind: 'potion', // 'potion' | 'fish'
       x: 0,
       y: 0,
       vx: 0,
@@ -548,6 +629,7 @@
   }
 
   function resetPotion(ptn) {
+    ptn.kind = 'potion';
     ptn.vx = 0;
     ptn.vy = 0;
     ptn.healAmount = Game.CONFIG.POTION.HEAL_AMOUNT;
@@ -593,7 +675,9 @@
       vx: 0,
       vy: 0,
       text: '',
-      kind: 'normal', // 'normal' | 'crit' | 'ultimate' | 'heal'
+      kind: 'normal', // 'normal' | 'boss' | 'crit' | 'ultimate' | 'heal'
+      numericValue: 0,
+      frameId: 0,
       life: 0,
       maxLife: 0.62
     };
@@ -606,6 +690,8 @@
     ft.vy = 0;
     ft.text = '';
     ft.kind = 'normal';
+    ft.numericValue = 0;
+    ft.frameId = 0;
     ft.life = 0;
     ft.maxLife = Game.CONFIG.DAMAGE_TEXT.LIFETIME;
   }
@@ -628,15 +714,46 @@
     }
   }
 
-  function spawnFloatingText(x, y, text, kind, sideSign) {
+  function spawnFloatingText(x, y, text, kind, sideSign, rawDamage) {
     if (!floatingTextPool) {
       return null;
     }
-    var dtCfg = Game.CONFIG.DAMAGE_TEXT;
-    var maxCap = Game.CONFIG.POOL.FLOATING_TEXT_HARD_CAP || Game.CONFIG.POOL.FLOATING_TEXT_INITIAL_CAPACITY;
-    var normalSoftCap = dtCfg.NORMAL_TEXT_SOFT_CAP || 14;
+    var cfg = Game.CONFIG;
+    var dtCfg = cfg.DAMAGE_TEXT;
+    var hdCfg = cfg.HIGH_DENSITY_GUARD;
+    var useHighDensity = !!(highDensityMode && hdCfg && hdCfg.ENABLED);
+    var maxCap = useHighDensity
+      ? (hdCfg.FLOATING_TEXT_HARD_CAP || 16)
+      : (cfg.POOL.FLOATING_TEXT_HARD_CAP || cfg.POOL.FLOATING_TEXT_INITIAL_CAPACITY);
+    var normalSoftCap = useHighDensity
+      ? (hdCfg.NORMAL_TEXT_SOFT_CAP || 10)
+      : (dtCfg.NORMAL_TEXT_SOFT_CAP || 14);
     var k = kind || 'normal';
     var isNormal = k === 'normal';
+    var dmgVal = rawDamage > 0 ? Math.round(rawDamage) : 0;
+
+    // 高密度战斗保护：相邻 40px 同帧同类型跳伤合并为 1 条，减少同帧重叠与绘制开销
+    if (useHighDensity && dmgVal > 0 && k !== 'heal') {
+      var mergeR = hdCfg.SAME_FRAME_MERGE_RADIUS || 40;
+      var mergeRSq = mergeR * mergeR;
+      var activeItems = floatingTextPool.items;
+      var activeLen = floatingTextPool.activeCount;
+      for (var mi = 0; mi < activeLen; mi++) {
+        var existing = activeItems[mi];
+        if (existing.frameId !== combatFrameId || existing.kind !== k || existing.numericValue <= 0) {
+          continue;
+        }
+        var mdx = existing.x - x;
+        var mdy = existing.y - y;
+        if (mdx * mdx + mdy * mdy <= mergeRSq) {
+          existing.numericValue += dmgVal;
+          existing.text = k === 'crit' ? existing.numericValue + '!' : String(existing.numericValue);
+          existing.x = (existing.x + x) * 0.5;
+          existing.y = (existing.y + y) * 0.5;
+          return existing;
+        }
+      }
+    }
 
     // 普通小额伤害飘字超过软上限即让位，优先保留暴击 / Boss 伤害 / 大招激光 / 回血数字
     if (isNormal && floatingTextPool.activeCount >= normalSoftCap) {
@@ -667,6 +784,8 @@
     ft.vx = dirX * driftSpeed;
     ft.text = text;
     ft.kind = k;
+    ft.numericValue = dmgVal;
+    ft.frameId = combatFrameId;
     ft.life = 0;
 
     if (k === 'ultimate') {
@@ -685,11 +804,12 @@
     return ft;
   }
 
-  function spawnPotion(x, y) {
+  function spawnPotion(x, y, options) {
     if (!potionPool) {
       return null;
     }
     var pCfg = Game.CONFIG.POTION;
+    var opts = options || null;
     if (potionPool.activeCount >= pCfg.MAX_GROUND_POTIONS) {
       // 超过地面回血药上限时回收最旧的一瓶空闲回血药
       var items = potionPool.items;
@@ -715,15 +835,16 @@
     var dist = Math.random() * pCfg.DROP_SCATTER_RADIUS;
     ptn.x = x + Math.cos(ang) * dist;
     ptn.y = y + Math.sin(ang) * dist;
-    ptn.healAmount = pCfg.HEAL_AMOUNT;
+    ptn.kind = opts && opts.kind ? opts.kind : 'potion';
+    ptn.healAmount = opts && opts.healAmount > 0 ? opts.healAmount : pCfg.HEAL_AMOUNT;
     return ptn;
   }
 
-  // ---- 粒子与底层特效生成（硬上限 140 + 低帧率保护减产 60% 装饰粒子） ----
+  // ---- 粒子与底层特效生成（常态 140 / 高密度 80 硬上限 + 低帧率保护减产装饰粒子） ----
 
   function spawnSparkBurst(x, y, count, color, speedMin, speedMax, isCore) {
     var fxCfg = Game.CONFIG.EFFECTS;
-    var maxCap = Game.CONFIG.POOL.PARTICLE_HARD_CAP || Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var maxCap = getEffectiveParticleCap();
     var sMin = speedMin !== undefined ? speedMin : fxCfg.PARTICLE_SPEED_MIN;
     var sMax = speedMax !== undefined ? speedMax : fxCfg.PARTICLE_SPEED_MAX;
 
@@ -754,7 +875,7 @@
       return;
     }
     var sa = Game.CONFIG.PLAYER.SPRITE_ANIM;
-    var maxCap = Game.CONFIG.POOL.PARTICLE_HARD_CAP || Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var maxCap = getEffectiveParticleCap();
     var minC = sa.DUST_COUNT_MIN;
     var maxC = sa.DUST_COUNT_MAX;
     var count = minC + Math.floor(Math.random() * (maxC - minC + 1));
@@ -790,7 +911,7 @@
     if (!particlePool) {
       return;
     }
-    var maxCap = Game.CONFIG.POOL.PARTICLE_HARD_CAP || Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var maxCap = getEffectiveParticleCap();
     var sMin = speedMin !== undefined ? speedMin : 120;
     var sMax = speedMax !== undefined ? speedMax : 340;
     var rMin = radiusMin !== undefined ? radiusMin : 2.6;
@@ -824,7 +945,7 @@
     if (!particlePool) {
       return;
     }
-    var maxCap = Game.CONFIG.POOL.PARTICLE_HARD_CAP || Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var maxCap = getEffectiveParticleCap();
     for (var i = 0; i < count; i++) {
       if (particlePool.activeCount >= maxCap) {
         return;
@@ -979,8 +1100,11 @@
     if (!particlePool) {
       return;
     }
+    if (isMax && isDotSecondaryParticleSuppressed()) {
+      return;
+    }
     var frostCfg = Game.CONFIG.WEAPONS.frostNova;
-    var maxCap = Game.CONFIG.POOL.PARTICLE_HARD_CAP || Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+    var maxCap = getEffectiveParticleCap();
     var minC = isMax ? frostCfg.maxShardCountMin : frostCfg.shardCountMin;
     var maxC = isMax ? frostCfg.maxShardCountMax : frostCfg.shardCountMax;
     var count = minC + Math.floor(Math.random() * (maxC - minC + 1));
@@ -1255,7 +1379,7 @@
     state.combat.activeGemCount = expGemPool.activeCount;
   }
 
-  function applyPotionPickup(healAmount, state) {
+  function applyPotionPickup(healAmount, state, kind) {
     var player = state.player;
     var dtCfg = Game.CONFIG.DAMAGE_TEXT;
     var pCfg = Game.CONFIG.POTION;
@@ -1273,7 +1397,10 @@
       'heal',
       offsetSide
     );
-    spawnSparkBurst(player.x, player.y, pCfg.SPARK_COUNT, pCfg.SPARK_COLOR, 65, 150);
+    var sparkCol = kind === 'fish' && pCfg.LOW_HP_FISH_DROP
+      ? pCfg.LOW_HP_FISH_DROP.SPARK_COLOR
+      : pCfg.SPARK_COLOR;
+    spawnSparkBurst(player.x, player.y, pCfg.SPARK_COUNT, sparkCol, 65, 150);
     if (Game.Audio) {
       Game.Audio.playHealPickup();
     }
@@ -1325,8 +1452,9 @@
       } else {
         if (distSq <= collectRSq) {
           var healVal = ptn.healAmount;
+          var healKind = ptn.kind;
           potionPool.release(ptn);
-          applyPotionPickup(healVal, state);
+          applyPotionPickup(healVal, state, healKind);
           continue;
         }
 
@@ -1339,8 +1467,9 @@
         var stepDist = ptn.pullSpeed * dt;
         if (stepDist >= d) {
           var healFast = ptn.healAmount;
+          var healFastKind = ptn.kind;
           potionPool.release(ptn);
-          applyPotionPickup(healFast, state);
+          applyPotionPickup(healFast, state, healFastKind);
           continue;
         }
 
@@ -1573,6 +1702,7 @@
       var typeKey = Math.random() < p2.CHARGER_RATIO ? 'charger' : 'swarm';
       var minion = enemyPool.acquire();
       configureEnemyByType(minion, typeKey, state);
+      minion.isBossMinion = true;
       var ang = (TWO_PI * i) / count + (Math.random() - 0.5) * 0.25;
       var dist = rMin + Math.random() * (rMax - rMin);
       minion.x = bossEntity.x + Math.cos(ang) * dist;
@@ -1708,7 +1838,7 @@
       var sideSign = relX >= 0 ? 1 : -1;
       var textY = enemy.y - enemy.radius + dtCfg.OFFSET_Y;
       var label = textKind === 'crit' ? finalDamage + '!' : String(finalDamage);
-      spawnFloatingText(enemy.x, textY, label, textKind, sideSign);
+      spawnFloatingText(enemy.x, textY, label, textKind, sideSign, finalDamage);
     }
 
     if (knockSpeed > 0) {
@@ -1734,6 +1864,7 @@
       var deathY = enemy.y;
       var dropExp = enemy.expValue;
       var enemyType = enemy.type;
+      var wasElite = !!enemy.isElite;
       var isBoss = enemyType === 'boss';
       state.combat.killCount += 1;
 
@@ -1799,8 +1930,26 @@
         state.chest.timer = 0;
       }
 
+      // 低血续航：玩家血量 < 45% 时击杀坦克/精英怪有 15% 概率掉落 1 个回血小鱼干（+18 HP）
+      var droppedHeal = false;
+      var fishCfg = cfg.POTION && cfg.POTION.LOW_HP_FISH_DROP;
+      var playerHpRatio = state.player && state.player.maxHp > 0
+        ? state.player.hp / state.player.maxHp
+        : 1;
+      if (
+        !isBoss &&
+        fishCfg &&
+        fishCfg.ENABLED &&
+        playerHpRatio < fishCfg.HP_RATIO_THRESHOLD &&
+        (wasElite || (fishCfg.ELIGIBLE_ENEMY_TYPES && fishCfg.ELIGIBLE_ENEMY_TYPES.indexOf(enemyType) !== -1)) &&
+        Math.random() < fishCfg.DROP_CHANCE
+      ) {
+        spawnPotion(deathX, deathY, { kind: 'fish', healAmount: fishCfg.HEAL_AMOUNT });
+        droppedHeal = true;
+      }
+
       // 低概率掉落回血药
-      if (!isBoss && Math.random() < cfg.POTION.DROP_CHANCE) {
+      if (!isBoss && !droppedHeal && Math.random() < cfg.POTION.DROP_CHANCE) {
         spawnPotion(deathX, deathY);
       }
       return true;
@@ -2588,7 +2737,7 @@
     // Lv.2：冰环外缘微加闪烁碎冰颗粒，平滑过渡
     if (lv === 2) {
       var rimCount = frostCfg.lv2RimSparkCount || 10;
-      var maxCap = Game.CONFIG.POOL.PARTICLE_INITIAL_CAPACITY;
+      var maxCap = getEffectiveParticleCap();
       for (var rs = 0; rs < rimCount && particlePool.activeCount < maxCap; rs++) {
         var angR = (TWO_PI * rs) / rimCount + Math.random() * 0.25;
         var ptR = particlePool.acquire();
@@ -2798,7 +2947,9 @@
       shakeCfg.METEOR_IMPACT_DURATION
     );
     spawnGroundEffect('fireBlast', m.targetX, m.targetY, m.explosionRadius, fireCfg.maxBlastDuration, true);
-    spawnEmberBurst(m.targetX, m.targetY, fireCfg.maxExplosionSparkMax, fireCfg.maxSparkColor, 140, 395, 2.8, 5.2);
+    if (!(isMax && isDotSecondaryParticleSuppressed())) {
+      spawnEmberBurst(m.targetX, m.targetY, fireCfg.maxExplosionSparkMax, fireCfg.maxSparkColor, 140, 395, 2.8, 5.2);
+    }
 
     // 2. 地面生成熔岩焦黑凹坑（vfx_lava_crater）+ 翻滚烈焰火海（vfx_fire_blaze），走 GroundZonePool 上限 28
     if (groundZonePool) {
@@ -2864,11 +3015,13 @@
       m.x = m.startX + (m.targetX - m.startX) * ease;
       m.y = m.startY + (m.targetY - m.startY) * ease;
 
-      // 沿途喷洒高亮火星粒子与斜向火尾
+      // 沿途喷洒高亮火星粒子与斜向火尾（高密度保护下关闭满级次级火星）
       m.trailTimer += dt;
       if (m.trailTimer >= trailGap) {
         m.trailTimer = 0;
-        spawnEmberBurst(m.x + 12, m.y - 14, 2, fireCfg.maxSparkColor, 35, 130, 2.2, 4.0);
+        if (!(m.level >= Game.CONFIG.WEAPONS.MAX_LEVEL && isDotSecondaryParticleSuppressed())) {
+          spawnEmberBurst(m.x + 12, m.y - 14, 2, fireCfg.maxSparkColor, 35, 130, 2.2, 4.0);
+        }
       }
     }
   }
@@ -3017,7 +3170,8 @@
     var frostCfg = cfg.WEAPONS.frostNova;
     var fireCfg = cfg.WEAPONS.fireball;
     var lightCfg = cfg.WEAPONS.chainLightning;
-    var maxPtCap = cfg.POOL.PARTICLE_HARD_CAP || cfg.POOL.PARTICLE_INITIAL_CAPACITY;
+    var maxPtCap = getEffectiveParticleCap();
+    var suppressDotParticles = isDotSecondaryParticleSuppressed();
     var items = enemyPool.items;
 
     for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
@@ -3026,11 +3180,11 @@
         continue;
       }
 
-      // 1. 冻伤状态：-50% 减速 + 每 0.5s 持续冻伤扣血（DoT 不每帧弹字，Boss 享 35% 抗性）+ 移动时脚底碎冰拖尾
+      // 1. 冻伤状态：-50% 减速 + 每 0.5s 持续冻伤扣血（DoT 不每帧弹字，Boss 享 25% 抗性）+ 移动时脚底碎冰拖尾
       if (e.frostbiteTimer > 0) {
         e.frostbiteTimer -= dt;
         e.frostTrailTimer -= dt;
-        if (e.frostTrailTimer <= 0 && particlePool.activeCount < maxPtCap) {
+        if (!suppressDotParticles && e.frostTrailTimer <= 0 && particlePool.activeCount < maxPtCap) {
           e.frostTrailTimer = frostCfg.frostTrailInterval;
           if (!shouldSkipDecorParticle() && Math.hypot(e.vx, e.vy) > 12) {
             var fp = particlePool.acquire();
@@ -3061,11 +3215,11 @@
         }
       }
 
-      // 2. 灼伤状态：高频灼烧扣血（DoT 不每帧弹字，Boss 享 35% 抗性）+ 身上持续冒小火苗
+      // 2. 灼伤状态：高频灼烧扣血（DoT 不每帧弹字，Boss 享 25% 抗性）+ 身上持续冒小火苗
       if (e.burnTimer > 0) {
         e.burnTimer -= dt;
         e.burnFlameTimer -= dt;
-        if (e.burnFlameTimer <= 0 && particlePool.activeCount < maxPtCap) {
+        if (!suppressDotParticles && e.burnFlameTimer <= 0 && particlePool.activeCount < maxPtCap) {
           e.burnFlameTimer = fireCfg.burnFlameInterval;
           if (!shouldSkipDecorParticle()) {
             var bp = particlePool.acquire();
@@ -3096,14 +3250,14 @@
         }
       }
 
-      // 3. 感电状态：持续雷击扣血（DoT 不每帧弹字，Boss 享 35% 抗性）+ 身上跳动青紫电弧
+      // 3. 感电状态：持续雷击扣血（DoT 不每帧弹字，Boss 享 25% 抗性）+ 身上跳动青紫电弧
       if (e.shockTimer > 0) {
         e.shockTimer -= dt;
         e.shockArcPhase += dt * 26;
         e.shockTickTimer -= dt;
         if (e.shockTickTimer <= 0) {
           e.shockTickTimer += lightCfg.shockDotInterval;
-          if (particlePool.activeCount < maxPtCap && !shouldSkipDecorParticle()) {
+          if (!suppressDotParticles && particlePool.activeCount < maxPtCap && !shouldSkipDecorParticle()) {
             var spPt = particlePool.acquire();
             var sa = Math.random() * TWO_PI;
             spPt.x = e.x + Math.cos(sa) * e.radius * 0.7;
@@ -3281,7 +3435,7 @@
     var tangY = cosA * sweepSign;
     var sparkRate = ultCfg.SWEEP_SPARK_RATE * (0.65 + Math.min(1.6, Math.abs(ult.angularVel) * 0.25));
     ult.sparkAccum += sparkRate * dt;
-    var maxPtCap = cfg.POOL.PARTICLE_HARD_CAP || cfg.POOL.PARTICLE_INITIAL_CAPACITY;
+    var maxPtCap = getEffectiveParticleCap();
     while (ult.sparkAccum >= 1) {
       ult.sparkAccum -= 1;
       if (particlePool.activeCount >= maxPtCap) {
@@ -3392,6 +3546,7 @@
 
   function revivePlayer(state) {
     var revCfg = Game.CONFIG.REVIVE;
+    var chargerCfg = Game.CONFIG.ENEMIES.CHARGER;
     var player = state.player;
 
     if (state.revive) {
@@ -3399,16 +3554,20 @@
     }
 
     player.hp = player.maxHp;
-    player.invulnTimer = revCfg.INVULN_DURATION;
+    player.invulnTimer = Math.max(player.invulnTimer || 0, revCfg.INVULN_DURATION);
     player.hitFlashTimer = 0;
 
     // 播放复活净场扩散波纹与光粒
     spawnGroundEffect('reviveWave', player.x, player.y, revCfg.WAVE_RADIUS, revCfg.WAVE_DURATION);
-    spawnSparkBurst(player.x, player.y, revCfg.SPARK_COUNT, revCfg.SPARK_COLOR, 160, 380);
+    spawnSparkBurst(player.x, player.y, revCfg.SPARK_COUNT, revCfg.SPARK_COLOR, 160, 380, true);
 
-    // 清空主角周围小怪，若 Boss 贴脸则温和推至安全距离外并打断蓄力
+    // 复活瞬间：清空周围小怪 + 彻底清除全屏 Boss 召唤影卫 + 彻底打断全屏敌方与 Boss 冲锋预警/冲锋态
     var clearRSq = revCfg.CLEAR_RADIUS * revCfg.CLEAR_RADIUS;
     var bossSafeDist = revCfg.BOSS_SAFE_DISTANCE;
+    var clearAllTelegraphs = revCfg.CLEAR_ALL_CHARGER_TELEGRAPHS !== false;
+    var clearBossMinions = revCfg.CLEAR_BOSS_SUMMONED_MINIONS !== false;
+    var interruptBossCharge = revCfg.INTERRUPT_BOSS_CHARGE !== false;
+    var bossPostCd = revCfg.BOSS_POST_REVIVE_CHARGE_COOLDOWN || 2.4;
     var items = enemyPool.items;
 
     for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
@@ -3418,6 +3577,12 @@
       var distSq = dx * dx + dy * dy;
 
       if (e.type === 'boss') {
+        if (interruptBossCharge) {
+          e.aiState = AI_STATE.CHASE;
+          e.aiTimer = 0;
+          e.telegraphProgress = 0;
+          e.chargeCooldown = Math.max(e.chargeCooldown || 0, bossPostCd);
+        }
         if (distSq < bossSafeDist * bossSafeDist) {
           var dist = distSq > 0.0001 ? Math.sqrt(distSq) : 0;
           var awayX = dist > 0 ? dx / dist : 0;
@@ -3426,17 +3591,22 @@
           e.y = player.y + awayY * bossSafeDist;
           e.knockVx = 0;
           e.knockVy = 0;
-          e.aiState = AI_STATE.CHASE;
-          e.aiTimer = 0;
-          e.telegraphProgress = 0;
         }
         continue;
       }
 
-      if (distSq <= clearRSq) {
+      if ((clearBossMinions && e.isBossMinion) || distSq <= clearRSq) {
         var spec = Game.CONFIG.ENEMIES.TYPES[e.type];
         spawnSparkBurst(e.x, e.y, 4, spec ? spec.deathSparkColor : revCfg.SPARK_COLOR, 80, 190);
         enemyPool.release(e);
+        continue;
+      }
+
+      if (clearAllTelegraphs && e.type === 'charger' && e.aiState !== AI_STATE.CHASE) {
+        e.aiState = AI_STATE.CHASE;
+        e.aiTimer = 0;
+        e.telegraphProgress = 0;
+        e.chargeCooldown = Math.max(e.chargeCooldown || 0, chargerCfg.COOLDOWN_DURATION);
       }
     }
 
@@ -4096,6 +4266,54 @@
       }
     }
 
+    // v1.9.1 低血量宝箱三选一保底：当玩家血量 < 45% 时，保底包含 1 张高性价比回复或生命卡
+    var chestGuarantee = cfg.CHEST && cfg.CHEST.LOW_HP_GUARANTEE;
+    var pRef = state && state.player;
+    var hpRatio = pRef && pRef.maxHp > 0 ? pRef.hp / pRef.maxHp : 1;
+    if (
+      opts.source === 'chest' &&
+      chestGuarantee &&
+      chestGuarantee.ENABLED &&
+      hpRatio < chestGuarantee.HP_RATIO_THRESHOLD &&
+      selected.length > 0
+    ) {
+      var hasSustainCard = false;
+      for (var sc = 0; sc < selected.length; sc++) {
+        var sCard = selected[sc];
+        if (
+          sCard.id === 'passive_maxHp' ||
+          sCard.id === 'endgame_feast' ||
+          sCard.category === 'fallback_heal' ||
+          sCard.category === 'chest_heal'
+        ) {
+          hasSustainCard = true;
+          break;
+        }
+      }
+
+      if (!hasSustainCard && chestGuarantee.HEAL_CARD) {
+        var hc = chestGuarantee.HEAL_CARD;
+        var estHeal = Math.max(hc.minHealFlat || 40, Math.round((pRef ? pRef.maxHp : 100) * (hc.healRatio || 0.35)));
+        var sustainCard = {
+          id: hc.id,
+          category: 'chest_heal',
+          key: hc.key || 'fallback_heal',
+          name: hc.name,
+          badgeText: hc.badgeText || '低血保底',
+          levelText: '+' + estHeal + ' HP / +' + (hc.maxHpFlat || 0) + ' 上限',
+          desc: hc.desc,
+          accentColor: hc.accentColor || '#63E69A',
+          badgeBg: hc.badgeBg || 'rgba(99, 230, 154, 0.20)',
+          healSpec: hc
+        };
+        if (selected.length >= choiceCount) {
+          selected[choiceCount - 1] = sustainCard;
+        } else {
+          selected.push(sustainCard);
+        }
+      }
+    }
+
     return selected;
   }
 
@@ -4117,6 +4335,22 @@
     } else if (choice.category === 'fallback_heal') {
       var heal = Game.CONFIG.UPGRADE.FALLBACK_HEAL_AMOUNT;
       state.player.hp = Math.min(state.player.maxHp, state.player.hp + heal);
+    } else if (choice.category === 'chest_heal') {
+      var hcSpec = choice.healSpec || (Game.CONFIG.CHEST && Game.CONFIG.CHEST.LOW_HP_GUARANTEE && Game.CONFIG.CHEST.LOW_HP_GUARANTEE.HEAL_CARD);
+      if (hcSpec) {
+        if (hcSpec.maxHpFlat) {
+          if (!state.endgameBuffs) {
+            state.endgameBuffs = { damagePct: 0, atkSpeedPct: 0, maxHpFlat: 0 };
+          }
+          state.endgameBuffs.maxHpFlat += hcSpec.maxHpFlat;
+          recalcPlayerStats(state, 0);
+        }
+        var healAmt = Math.max(
+          hcSpec.minHealFlat || 40,
+          Math.round(state.player.maxHp * (hcSpec.healRatio || 0.35))
+        );
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + healAmt);
+      }
     } else if (choice.category === 'endgame_buff') {
       if (!state.endgameBuffs) {
         state.endgameBuffs = { damagePct: 0, atkSpeedPct: 0, maxHpFlat: 0 };
@@ -4283,6 +4517,14 @@
           state.boss.bannerTone = 'spawn';
         }
         gemAutoVacuumCooldown = 0;
+        highDensityMode = false;
+        combatFrameId = 0;
+        if (groundZonePool && groundZonePool.setDynamicLimits) {
+          groundZonePool.setDynamicLimits(Game.CONFIG.POOL.GROUND_ZONE_MAX_CAPACITY || 10, 0);
+        }
+        if (state.perf) {
+          state.perf.highDensityMode = false;
+        }
         if (state.revive) {
           state.revive.usedCount = 0;
         }
@@ -4299,7 +4541,9 @@
     },
 
     update: function (dt, state) {
+      combatFrameId += 1;
       lowPerfMode = !!(state.perf && state.perf.lowPerfMode);
+      updateHighDensityState(state);
       updateTimers(dt, state);
       updateSpawner(dt, state);
       rebuildEnemyGrid();
@@ -4312,6 +4556,7 @@
       updatePotions(dt, state);
       updateChests(dt, state);
       updateEffects(dt);
+      updateHighDensityState(state);
       state.combat.activeEnemyCount = enemyPool.activeCount;
       state.combat.activeGemCount = expGemPool.activeCount;
     },

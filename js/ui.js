@@ -86,7 +86,9 @@
   var resultTimeEl = null;
   var resultKillsEl = null;
   var resultLevelEl = null;
+  var resultWeaponsWrapEl = null;
   var resultProgressHintEl = null;
+  var resultAdviceTipEl = null;
   var resultBlessingBtnEl = null;
   var resultBlessingStatusEl = null;
   var nextStageBtnEl = null;
@@ -792,7 +794,9 @@
       resultTimeEl = document.getElementById('result-time');
       resultKillsEl = document.getElementById('result-kills');
       resultLevelEl = document.getElementById('result-level');
+      resultWeaponsWrapEl = document.getElementById('result-weapons-wrap');
       resultProgressHintEl = document.getElementById('result-progress-hint');
+      resultAdviceTipEl = document.getElementById('result-advice-tip');
       resultBlessingBtnEl = document.getElementById('btn-result-blessing');
       resultBlessingStatusEl = document.getElementById('result-blessing-status');
       nextStageBtnEl = document.getElementById('btn-next-stage');
@@ -1408,6 +1412,46 @@
       if (resultLevelEl) {
         resultLevelEl.textContent = 'Lv.' + state.progression.level;
       }
+      var wCfg = Game.CONFIG.WEAPONS || {};
+      var wOrder = wCfg.ORDER || [];
+      var maxWLv = wCfg.MAX_LEVEL || 5;
+      var highestWeaponLv = 0;
+
+      if (resultWeaponsWrapEl) {
+        if (isVictory) {
+          resultWeaponsWrapEl.classList.add('is-hidden');
+          resultWeaponsWrapEl.innerHTML = '';
+        } else {
+          var chipsHtml = '<span class="result-weapons-label">已成型武器</span>';
+          var unlockedCount = 0;
+          for (var wi = 0; wi < wOrder.length; wi++) {
+            var wKey = wOrder[wi];
+            var wLv = state.weapons ? (state.weapons[wKey] || 0) : 0;
+            if (wLv > highestWeaponLv) {
+              highestWeaponLv = wLv;
+            }
+            if (wLv <= 0) {
+              continue;
+            }
+            unlockedCount += 1;
+            var wSpec = wCfg[wKey] || {};
+            var isMaxW = wLv >= maxWLv;
+            var lvStr = isMaxW ? 'MAX' : 'Lv.' + wLv;
+            var borderCol = isMaxW ? '#FFD859' : (wSpec.accentColor || '#8AEBFF');
+            chipsHtml +=
+              '<span class="result-weapon-chip' + (isMaxW ? ' is-max' : '') + '" style="border-color:' + borderCol + '">' +
+              (wSpec.shortName || wSpec.name || wKey) + ' <strong>' + lvStr + '</strong></span>';
+          }
+          resultWeaponsWrapEl.innerHTML = unlockedCount > 0 ? chipsHtml : '';
+          resultWeaponsWrapEl.classList.toggle('is-hidden', unlockedCount === 0);
+        }
+      }
+
+      var bossActiveOnDefeat = !isVictory && !!(state.boss && state.boss.active && !state.boss.defeated);
+      var bossRemPct = bossActiveOnDefeat
+        ? Math.max(1, Math.ceil((state.boss.hp / Math.max(1, state.boss.maxHp)) * 100))
+        : 0;
+
       if (resultProgressHintEl) {
         if (isVictory) {
           resultProgressHintEl.classList.add('is-hidden');
@@ -1423,18 +1467,46 @@
               break;
             }
           }
-          if (nextEvo) {
+          if (bossActiveOnDefeat) {
+            var phaseLabel = state.boss.phase >= 2 ? '二阶段' : '一阶段';
+            hintText = '关底 Boss 仅剩 ' + bossRemPct + '% 血量（' + phaseLabel + '），下次一定拿下！';
+          } else if (nextEvo) {
             hintText = '再升 ' + (nextEvo.level - curLv) + ' 级即可解锁【' + nextEvo.name + '】';
           } else if (state.boss && !state.boss.spawned) {
             var bossSpawnAt = Game.CONFIG.SPAWN.MATCH_DURATION - Game.CONFIG.BOSS.TRIGGER_REMAINING_SECONDS;
             var secsLeft = Math.max(1, Math.ceil(bossSpawnAt - state.elapsedTime));
             hintText = '距关底 Boss 登场仅差 ' + secsLeft + ' 秒';
-          } else if (state.boss && state.boss.active && !state.boss.defeated) {
-            var bossRemPct = Math.max(1, Math.ceil((state.boss.hp / Math.max(1, state.boss.maxHp)) * 100));
-            hintText = '关底 Boss 仅剩 ' + bossRemPct + '% 血量，下次一定拿下！';
           }
           resultProgressHintEl.textContent = hintText;
           resultProgressHintEl.classList.toggle('is-hidden', !hintText);
+        }
+      }
+
+      if (resultAdviceTipEl) {
+        if (isVictory) {
+          resultAdviceTipEl.classList.add('is-hidden');
+          resultAdviceTipEl.textContent = '';
+        } else {
+          var revCfg = Game.CONFIG.RESULT_REVIEW || {};
+          var tips = revCfg.TIPS || {};
+          var adviceText = '';
+          if (bossActiveOnDefeat) {
+            if (bossRemPct <= (revCfg.BOSS_NEAR_KILL_PCT || 15)) {
+              adviceText = tips.BOSS_NEAR_KILL || '';
+            } else if (bossRemPct <= (revCfg.BOSS_PHASE2_PCT || 50)) {
+              adviceText = tips.BOSS_PHASE2 || '';
+            } else {
+              adviceText = tips.BOSS_PHASE1 || '';
+            }
+          } else if ((state.elapsedTime || 0) < (revCfg.EARLY_DEFEAT_SECONDS || 60)) {
+            adviceText = tips.EARLY_SWARM || '';
+          } else if (highestWeaponLv < (revCfg.LOW_WEAPON_MAX_LV || 3)) {
+            adviceText = tips.UNFOCUSED_BUILD || '';
+          } else {
+            adviceText = tips.PRE_BOSS_SURVIVE || '';
+          }
+          resultAdviceTipEl.textContent = adviceText ? '复盘建议：' + adviceText : '';
+          resultAdviceTipEl.classList.toggle('is-hidden', !adviceText);
         }
       }
 

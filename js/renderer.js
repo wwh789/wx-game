@@ -35,8 +35,35 @@
   var tierAuraGradients = null;
   var expGemSprites = null;
   var potionSprite = null;
+  var driedFishSprite = null;
   var chestSprite = null;
   var vfxSprites = null;
+  var mapTileCache = Object.create(null);
+
+  // v1.9.1 单帧 lighter 硬预算与地面 DoT 贴图防叠绘状态（零 GC 复用缓冲）
+  var frameLighterCalls = 0;
+  var frameLighterBudget = 9999;
+  var frameHighDensity = false;
+  var frameGroundZoneTextures = 0;
+  var drawnZoneX = new Float32Array(16);
+  var drawnZoneY = new Float32Array(16);
+  var sortedZoneIndices = new Int32Array(16);
+
+  function setLighterWithBudget(c) {
+    if (frameLighterCalls < frameLighterBudget) {
+      frameLighterCalls += 1;
+      c.globalCompositeOperation = 'lighter';
+      return true;
+    }
+    c.globalCompositeOperation = 'source-over';
+    return false;
+  }
+
+  function isOuterGlowSkipped(state) {
+    var cfg = Game.CONFIG;
+    var lowSkip = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    return lowSkip || frameHighDensity;
+  }
 
   function loadVfxSprites() {
     var assets = Game.CONFIG.VFX_ASSETS || {};
@@ -70,6 +97,117 @@
     }
     var slot = vfxSprites[key];
     return slot.loaded && !slot.failed && slot.img.naturalWidth > 0 ? slot.img : null;
+  }
+
+  var activeMapTilePath = '';
+  var mapTileEvictions = 0;
+
+  function releaseMapTileEntry(entry) {
+    if (!entry) {
+      return;
+    }
+    if (entry.img) {
+      entry.img.onload = null;
+      entry.img.onerror = null;
+      try {
+        entry.img.src = '';
+      } catch (err) {
+        // ignore
+      }
+      entry.img = null;
+    }
+    entry.pattern = null;
+    entry.patternCtx = null;
+    entry.loaded = false;
+    entry.failed = false;
+  }
+
+  function evictUnusedMapTiles(keepTilePath) {
+    var keys = Object.keys(mapTileCache);
+    var evictedAny = false;
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (k !== keepTilePath) {
+        releaseMapTileEntry(mapTileCache[k]);
+        delete mapTileCache[k];
+        evictedAny = true;
+      }
+    }
+    if (evictedAny) {
+      mapTileEvictions += 1;
+    }
+  }
+
+  /**
+   * 按当前关卡懒加载单张无缝地砖并缓存 CanvasPattern（切关时立即释放旧地砖缓存，防内存堆积）
+   */
+  function getMapTileEntry(tilePath, targetCtx) {
+    if (!tilePath) {
+      return null;
+    }
+    if (activeMapTilePath && activeMapTilePath !== tilePath) {
+      evictUnusedMapTiles(tilePath);
+    }
+    activeMapTilePath = tilePath;
+
+    var entry = mapTileCache[tilePath];
+    if (!entry) {
+      entry = {
+        path: tilePath,
+        img: new Image(),
+        loaded: false,
+        failed: false,
+        pattern: null,
+        patternCtx: null
+      };
+      (function (slot) {
+        slot.img.onload = function () {
+          if (mapTileCache[slot.path] !== slot) {
+            return;
+          }
+          if (slot.img && slot.img.naturalWidth > 0 && slot.img.naturalHeight > 0) {
+            slot.loaded = true;
+            if (ctx && ctx.createPattern) {
+              slot.pattern = ctx.createPattern(slot.img, 'repeat');
+              slot.patternCtx = ctx;
+            }
+            if (Game.Main && Game.Main.requestRedraw) {
+              Game.Main.requestRedraw();
+            }
+          }
+        };
+        slot.img.onerror = function () {
+          if (mapTileCache[slot.path] !== slot) {
+            return;
+          }
+          slot.failed = true;
+        };
+      })(entry);
+      entry.img.src = tilePath;
+      mapTileCache[tilePath] = entry;
+    }
+
+    if (entry.loaded && !entry.failed && targetCtx && targetCtx.createPattern && (!entry.pattern || entry.patternCtx !== targetCtx)) {
+      entry.pattern = targetCtx.createPattern(entry.img, 'repeat');
+      entry.patternCtx = targetCtx;
+    }
+    return entry;
+  }
+
+  function prepareStageMapTile(stageNum) {
+    var stages = (Game.CONFIG && Game.CONFIG.STAGES) || [];
+    var idx = (stageNum || 1) - 1;
+    if (idx < 0) idx = 0;
+    if (idx >= stages.length) idx = stages.length - 1;
+    var stageEntry = stages[idx];
+    var tilePath = stageEntry && stageEntry.mapTile;
+    if (!tilePath) {
+      evictUnusedMapTiles('');
+      activeMapTilePath = '';
+      return null;
+    }
+    evictUnusedMapTiles(tilePath);
+    return getMapTileEntry(tilePath, ctx);
   }
 
   function buildCachedGradients() {
@@ -246,6 +384,77 @@
     };
   }
 
+  function buildDriedFishSprite() {
+    var fishCfg = Game.CONFIG.POTION && Game.CONFIG.POTION.LOW_HP_FISH_DROP;
+    var fv = fishCfg && fishCfg.VISUAL ? fishCfg.VISUAL : {
+      WIDTH: 22,
+      HEIGHT: 13,
+      SPRITE_SCALE: 2,
+      BODY_COLOR: '#FFAD42',
+      HIGHLIGHT_COLOR: '#FFF1B8',
+      RIM_COLOR: '#6E3208',
+      TAIL_COLOR: '#F07E26',
+      EYE_COLOR: '#24120A',
+      GLOW_COLOR: 'rgba(255, 206, 98, 0.44)'
+    };
+    var scale = fv.SPRITE_SCALE || 2;
+    var logicalSize = Math.ceil(Math.max(fv.WIDTH, fv.HEIGHT) + 18);
+    var off = document.createElement('canvas');
+    off.width = Math.ceil(logicalSize * scale);
+    off.height = Math.ceil(logicalSize * scale);
+    var c = off.getContext('2d');
+    c.scale(scale, scale);
+
+    var cx = logicalSize * 0.5;
+    var cy = logicalSize * 0.5;
+    var rx = fv.WIDTH * 0.38;
+    var ry = fv.HEIGHT * 0.44;
+
+    // 柔和暖金外光晕（零 shadowBlur）
+    c.fillStyle = fv.GLOW_COLOR;
+    c.beginPath();
+    c.arc(cx, cy, fv.WIDTH * 0.64, 0, TWO_PI);
+    c.fill();
+
+    // 鱼尾（左侧分叉小尾鳍）
+    c.fillStyle = fv.TAIL_COLOR;
+    c.strokeStyle = fv.RIM_COLOR;
+    c.lineWidth = 1.6;
+    c.lineJoin = 'round';
+    c.beginPath();
+    c.moveTo(cx - rx * 0.65, cy);
+    c.lineTo(cx - rx * 1.48, cy - ry * 0.85);
+    c.lineTo(cx - rx * 1.18, cy);
+    c.lineTo(cx - rx * 1.48, cy + ry * 0.85);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // 圆润金黄烤小鱼干身体
+    c.fillStyle = fv.BODY_COLOR;
+    c.beginPath();
+    c.ellipse(cx + 1.5, cy, rx, ry, 0, 0, TWO_PI);
+    c.fill();
+    c.stroke();
+
+    // 鱼背金白高光与烤纹
+    c.fillStyle = fv.HIGHLIGHT_COLOR;
+    c.beginPath();
+    c.ellipse(cx + 1.2, cy - ry * 0.34, rx * 0.56, ry * 0.24, -0.1, 0, TWO_PI);
+    c.fill();
+
+    // 小鱼眼
+    c.fillStyle = fv.EYE_COLOR;
+    c.beginPath();
+    c.arc(cx + rx * 0.58, cy - ry * 0.14, 1.4, 0, TWO_PI);
+    c.fill();
+
+    driedFishSprite = {
+      canvas: off,
+      size: logicalSize
+    };
+  }
+
   function buildChestSprite() {
     var cv = Game.CONFIG.CHEST.VISUAL;
     var w = cv.WIDTH;
@@ -391,16 +600,22 @@
     scaleY = canvas.height / designH;
   }
 
-  function getActiveArenaTheme(state) {
-    var cfg = Game.CONFIG;
-    var stages = cfg.STAGES;
+  function getActiveStageEntry(state) {
+    var stages = Game.CONFIG.STAGES;
     if (stages && stages.length > 0 && state && state.meta) {
       var idx = (state.meta.currentStage || 1) - 1;
       if (idx < 0) idx = 0;
       if (idx >= stages.length) idx = stages.length - 1;
-      if (stages[idx] && stages[idx].theme) {
-        return stages[idx].theme;
-      }
+      return stages[idx] || null;
+    }
+    return stages && stages.length > 0 ? stages[0] : null;
+  }
+
+  function getActiveArenaTheme(state) {
+    var cfg = Game.CONFIG;
+    var stageEntry = getActiveStageEntry(state);
+    if (stageEntry && stageEntry.theme) {
+      return stageEntry.theme;
     }
     var arena = cfg.ARENA;
     return {
@@ -413,13 +628,40 @@
     };
   }
 
-  // ---- 第 1 层：深色竞技场网格背景（随关卡切换不同深色系底色与网格配色） ----
+  // ---- 第 1 层：当前关卡无缝地砖懒加载平铺（加载完成前用深色竞技场网格无缝兜底） ----
   function renderLayer1Background(c, state) {
     var cfg = Game.CONFIG;
     var w = cfg.CANVAS.DESIGN_WIDTH;
     var h = cfg.CANVAS.DESIGN_HEIGHT;
     var arena = cfg.ARENA;
+    var stageEntry = getActiveStageEntry(state);
     var theme = getActiveArenaTheme(state);
+    var tilePath = stageEntry && stageEntry.mapTile;
+    var tileEntry = tilePath ? getMapTileEntry(tilePath, c) : null;
+
+    if (tileEntry && tileEntry.loaded && !tileEntry.failed && tileEntry.pattern) {
+      var tileW = tileEntry.img.naturalWidth || arena.MAP_TILE_SIZE || 256;
+      var tileH = tileEntry.img.naturalHeight || arena.MAP_TILE_SIZE || 256;
+      var pad = arena.MAP_TILE_BLEED_PADDING || 32;
+      var viewLeftP = state.camera.x - w * 0.5;
+      var viewTopP = state.camera.y - h * 0.5;
+      var offX = -(((viewLeftP % tileW) + tileW) % tileW);
+      var offY = -(((viewTopP % tileH) + tileH) % tileH);
+
+      c.save();
+      c.translate(offX, offY);
+      if (arena.MAP_TILE_ALPHA !== undefined && arena.MAP_TILE_ALPHA < 1) {
+        c.globalAlpha = arena.MAP_TILE_ALPHA;
+      }
+      c.fillStyle = tileEntry.pattern;
+      c.fillRect(-pad - offX, -pad - offY, w + pad * 2, h + pad * 2);
+      c.restore();
+
+      c.fillStyle = vignetteGradient;
+      c.fillRect(0, 0, w, h);
+      return;
+    }
+
     var tileSize = arena.TILE_SIZE;
     var majorEvery = arena.MAJOR_GRID_EVERY;
 
@@ -575,13 +817,12 @@
       }
     }
 
-    // 2a-2. 地面回血药掉落（走对象池，带轻微漂浮呼吸效果）
+    // 2a-2. 地面回血药与低血回血小鱼干掉落（走对象池，带轻微漂浮呼吸效果）
     var potionPool = Game.Combat.getPotionPool ? Game.Combat.getPotionPool() : null;
     if (potionPool && potionPool.activeCount > 0 && potionSprite) {
       var pBobAmp = cfg.POTION.BOB_AMP;
       var pItems = potionPool.items;
       var pCount = potionPool.activeCount;
-      var pHalf = potionSprite.size * 0.5;
 
       for (var pIdx = 0; pIdx < pCount; pIdx++) {
         var ptn = pItems[pIdx];
@@ -591,7 +832,9 @@
           continue;
         }
         var pDrawY = ptn.magnetState === 0 ? py - Math.sin(ptn.bobPhase) * pBobAmp : py;
-        c.drawImage(potionSprite.canvas, px - pHalf, pDrawY - pHalf, potionSprite.size, potionSprite.size);
+        var spriteObj = ptn.kind === 'fish' && driedFishSprite ? driedFishSprite : potionSprite;
+        var sHalf = spriteObj.size * 0.5;
+        c.drawImage(spriteObj.canvas, px - sHalf, pDrawY - sHalf, spriteObj.size, spriteObj.size);
       }
     }
 
@@ -681,15 +924,58 @@
 
     var items = zPool.items;
     var count = zPool.activeCount;
+    var hdCfg = cfg.HIGH_DENSITY_GUARD || {};
+    var maxVisibleTex = frameHighDensity
+      ? (hdCfg.GROUND_ZONE_MAX_VISIBLE || 8)
+      : 9999;
+    var noOverlapR = frameHighDensity ? (hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 78) : 0;
+    var noOverlapRSq = noOverlapR * noOverlapR;
+    var drawnCentersCount = 0;
+
+    // 高密度战斗下按最新生成顺序优先绘制，保证同屏地面 DoT 贴图不超过 8 张且禁止原地叠绘
+    var orderLen = count < sortedZoneIndices.length ? count : sortedZoneIndices.length;
+    for (var oi = 0; oi < orderLen; oi++) {
+      sortedZoneIndices[oi] = oi;
+    }
+    if (frameHighDensity && orderLen > 1) {
+      for (var si = 1; si < orderLen; si++) {
+        var keyIdx = sortedZoneIndices[si];
+        var keyOrder = items[keyIdx].spawnOrder || 0;
+        var sj = si - 1;
+        while (sj >= 0 && (items[sortedZoneIndices[sj]].spawnOrder || 0) < keyOrder) {
+          sortedZoneIndices[sj + 1] = sortedZoneIndices[sj];
+          sj -= 1;
+        }
+        sortedZoneIndices[sj + 1] = keyIdx;
+      }
+    }
 
     c.save();
-    for (var i = 0; i < count; i++) {
-      var z = items[i];
+    for (var i = 0; i < orderLen; i++) {
+      if (frameGroundZoneTextures >= maxVisibleTex) {
+        break;
+      }
+      var z = items[sortedZoneIndices[i]];
       var sx = z.x - viewLeft;
       var sy = z.y - viewTop;
       var r = z.radius;
       if (sx + r * 1.4 < -36 || sx - r * 1.4 > w + 36 || sy + r * 1.4 < -36 || sy - r * 1.4 > h + 36) {
         continue;
+      }
+
+      if (noOverlapRSq > 0 && drawnCentersCount > 0) {
+        var overlapped = false;
+        for (var ov = 0; ov < drawnCentersCount; ov++) {
+          var odx = z.x - drawnZoneX[ov];
+          var ody = z.y - drawnZoneY[ov];
+          if (odx * odx + ody * ody < noOverlapRSq) {
+            overlapped = true;
+            break;
+          }
+        }
+        if (overlapped) {
+          continue;
+        }
       }
 
       var remain = z.duration - z.timer;
@@ -698,6 +984,12 @@
       var alpha = fadeIn * fadeOut;
       if (alpha <= 0.01) {
         continue;
+      }
+
+      if (drawnCentersCount < drawnZoneX.length) {
+        drawnZoneX[drawnCentersCount] = z.x;
+        drawnZoneY[drawnCentersCount] = z.y;
+        drawnCentersCount += 1;
       }
 
       var isHighLv = (z.level || 3) >= 4;
@@ -723,15 +1015,16 @@
         var arrSize = r * 2.12;
         if (imgFrostArr) {
           c.save();
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.globalAlpha = alpha * frostArrAlpha;
           c.translate(sx, sy);
           c.rotate(z.rot);
           c.drawImage(imgFrostArr, -arrSize * 0.5, -arrSize * 0.5, arrSize, arrSize);
           c.restore();
+          frameGroundZoneTextures += 1;
         } else {
           c.save();
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.globalAlpha = alpha * frostArrAlpha;
           c.strokeStyle = frostCfg.maxArrayMidColor;
           c.lineWidth = 3;
@@ -741,8 +1034,8 @@
           c.restore();
         }
 
-        // 2. 密集立体冰锥簇破土而出（vfx_ice_cluster_1/2，底部中心对齐 + scaleY 快速弹性破土缩放）
-        var spCount = z.iceSpikeCount;
+        // 2. 密集立体冰锥簇破土而出（高密度战斗跳过次级堆叠冰锥贴图，确保 DoT 贴图严格 <= 8 张）
+        var spCount = frameHighDensity ? 0 : z.iceSpikeCount;
         if (spCount > 0 && (imgIce1 || imgIce2)) {
           c.save();
           c.globalCompositeOperation = 'source-over';
@@ -777,62 +1070,70 @@
           c.restore();
         }
       } else if (z.kind === 'fire') {
-        // 1. 熔岩焦黑凹坑（vfx_lava_crater.png，Lv.4~5 透明度 0.40）
-        var craterW = r * 2.10;
-        var craterH = imgLavaCrater ? craterW * (imgLavaCrater.naturalHeight / imgLavaCrater.naturalWidth) : r * 1.60;
-        c.save();
-        c.globalCompositeOperation = 'source-over';
-        c.globalAlpha = alpha * lavaCraterAlpha;
-        c.translate(sx, sy);
-        c.rotate(z.rot);
-        if (imgLavaCrater) {
-          c.drawImage(imgLavaCrater, -craterW * 0.5, -craterH * 0.5, craterW, craterH);
-        } else {
-          c.fillStyle = cfg.WEAPONS.fireball.scorchColor;
-          c.beginPath();
-          c.ellipse(0, 0, r * 0.9, r * 0.68, 0, 0, TWO_PI);
-          c.fill();
+        // 1. 熔岩焦黑凹坑（高密度战斗仅保留 1 张主贴图，禁止焦坑 + 火海原地双贴图叠绘）
+        if (!frameHighDensity || !imgFireBlaze) {
+          var craterW = r * 2.10;
+          var craterH = imgLavaCrater ? craterW * (imgLavaCrater.naturalHeight / imgLavaCrater.naturalWidth) : r * 1.60;
+          c.save();
+          c.globalCompositeOperation = 'source-over';
+          c.globalAlpha = alpha * lavaCraterAlpha;
+          c.translate(sx, sy);
+          c.rotate(z.rot);
+          if (imgLavaCrater) {
+            c.drawImage(imgLavaCrater, -craterW * 0.5, -craterH * 0.5, craterW, craterH);
+            frameGroundZoneTextures += 1;
+          } else {
+            c.fillStyle = cfg.WEAPONS.fireball.scorchColor;
+            c.beginPath();
+            c.ellipse(0, 0, r * 0.9, r * 0.68, 0, 0, TWO_PI);
+            c.fill();
+          }
+          c.restore();
         }
-        c.restore();
 
         // 2. 烈焰灼烧火海（vfx_fire_blaze.png，Lv.4~5 透明度 0.36，避免过曝糊成一团）
-        if (imgFireBlaze) {
+        if (imgFireBlaze && frameGroundZoneTextures < maxVisibleTex) {
           var flicker = 1 + Math.sin(z.timer * 16 + z.seed) * 0.065;
           var swayX = Math.sin(z.timer * 11 + z.seed * 0.7) * 3.2;
           var blazeW = r * 2.02 * (0.96 + 0.06 * flicker);
           var blazeH = blazeW * (imgFireBlaze.naturalHeight / imgFireBlaze.naturalWidth) * flicker;
           c.save();
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.globalAlpha = alpha * fireBlazeAlpha * (0.90 + 0.10 * Math.sin(z.timer * 21 + z.seed));
           c.translate(sx + swayX, sy + r * 0.28);
           c.drawImage(imgFireBlaze, -blazeW * 0.5, -blazeH * 0.78, blazeW, blazeH);
           c.restore();
+          frameGroundZoneTextures += 1;
         }
       } else if (z.kind === 'electric') {
-        // 1. 雷击焦黑凹坑（vfx_lightning_crater.png，Lv.4~5 透明度 0.40）
-        var lCraterW = r * 1.98;
-        var lCraterH = imgLightCrater ? lCraterW * (imgLightCrater.naturalHeight / imgLightCrater.naturalWidth) : r * 1.48;
-        c.save();
-        c.globalCompositeOperation = 'source-over';
-        c.globalAlpha = alpha * lightCraterAlpha;
-        c.translate(sx, sy);
-        if (imgLightCrater) {
-          c.drawImage(imgLightCrater, -lCraterW * 0.5, -lCraterH * 0.5, lCraterW, lCraterH);
+        // 1. 雷击焦黑凹坑（高密度战斗仅保留感电电网主贴图，禁止双贴图叠绘）
+        if (!frameHighDensity || !imgElecRing) {
+          var lCraterW = r * 1.98;
+          var lCraterH = imgLightCrater ? lCraterW * (imgLightCrater.naturalHeight / imgLightCrater.naturalWidth) : r * 1.48;
+          c.save();
+          c.globalCompositeOperation = 'source-over';
+          c.globalAlpha = alpha * lightCraterAlpha;
+          c.translate(sx, sy);
+          if (imgLightCrater) {
+            c.drawImage(imgLightCrater, -lCraterW * 0.5, -lCraterH * 0.5, lCraterW, lCraterH);
+            frameGroundZoneTextures += 1;
+          }
+          c.restore();
         }
-        c.restore();
 
         // 2. 感电雷纹电网（vfx_electric_ring.png，Lv.4~5 透明度 0.38）
-        if (imgElecRing) {
+        if (imgElecRing && frameGroundZoneTextures < maxVisibleTex) {
           var elecPulse = 0.85 + 0.15 * Math.sin(z.timer * 38 + z.seed);
           var ringW = r * 2.18 * (0.97 + 0.04 * elecPulse);
           var ringH = ringW * (imgElecRing.naturalHeight / imgElecRing.naturalWidth);
           c.save();
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.globalAlpha = alpha * elecRingAlpha * elecPulse;
           c.translate(sx, sy);
           c.rotate(z.rot);
           c.drawImage(imgElecRing, -ringW * 0.5, -ringH * 0.5, ringW, ringH);
           c.restore();
+          frameGroundZoneTextures += 1;
         }
       }
     }
@@ -859,7 +1160,7 @@
     var bossCfg = cfg.BOSS;
     var revCfg = cfg.REVIVE;
     var chestCfg = cfg.CHEST;
-    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    var skipOuterGlow = isOuterGlowSkipped(state);
     var activeBoss = state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
       ? state.boss.entity
       : null;
@@ -911,8 +1212,8 @@
           c.arc(sx, sy, curR * 0.96, 0, TWO_PI);
           c.fill();
 
-          // 2. 切换 lighter 叠光渲染极寒法阵与薄环
-          c.globalCompositeOperation = 'lighter';
+          // 2. 切换 lighter 叠光渲染极寒法阵与薄环（受单帧 lighter 预算约束）
+          setLighterWithBudget(c);
           c.lineCap = 'round';
           c.lineJoin = 'miter';
 
@@ -1117,7 +1418,7 @@
           c.stroke();
 
           // 2. lighter 极亮细边金橙色能量冲击环（外晕橙红 -> 中层炽橙金 -> 内边纯白）
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.globalAlpha = effAlpha;
           var ringR = g.maxRadius * (0.20 + 0.80 * ease);
 
@@ -1187,7 +1488,7 @@
           c.stroke();
         } else if (g.kind === 'lightningSigil') {
           // 满级【九霄雷劫】落点 0.25s 渐隐青紫色极简发光几何符印
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           var sigR = g.maxRadius * (0.72 + 0.28 * ease);
           var sigRot = t * 1.2 + (g.x * 0.03);
           c.save();
@@ -1233,7 +1534,7 @@
 
           c.restore();
         } else if (g.kind === 'chestWave') {
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.beginPath();
           c.arc(sx, sy, curR, 0, TWO_PI);
           c.strokeStyle = chestCfg.WAVE_FILL_COLOR;
@@ -1250,7 +1551,7 @@
         } else if (g.kind === 'evolutionWave') {
           // 进化金色爆发冲击波（lighter 三层叠光）
           var evoCfg = cfg.EVOLUTION;
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.beginPath();
           c.arc(sx, sy, curR, 0, TWO_PI);
           c.strokeStyle = evoCfg.WAVE_INNER_COLOR;
@@ -1273,7 +1574,7 @@
             c.stroke();
           }
         } else if (g.kind === 'bossAuraBurst') {
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.fillStyle = bossCfg.WAVE_FILL_COLOR;
           c.beginPath();
           c.arc(sx, sy, curR, 0, TWO_PI);
@@ -1285,7 +1586,7 @@
           c.arc(sx, sy, curR, 0, TWO_PI);
           c.stroke();
         } else if (g.kind === 'reviveWave') {
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.beginPath();
           c.arc(sx, sy, curR, 0, TWO_PI);
           c.strokeStyle = revCfg.WAVE_FILL_COLOR;
@@ -1301,7 +1602,7 @@
           c.stroke();
         } else {
           // 「哈气清波」同步提亮：脚底展开旋转金色大法阵 + 双层极亮白金细边冲击环
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           var waveR = g.maxRadius * ease;
 
           // 1. 主角脚底旋转金色大法阵（快速展开并高速旋转后渐隐）
@@ -1541,7 +1842,8 @@
           scaleW,
           scaleH,
           e.hitFlash > 0,
-          isCrouchWindup
+          isCrouchWindup,
+          state
         );
       }
 
@@ -1588,10 +1890,12 @@
     }
   }
 
-  // ---- 辅助：灼伤火晕与感电青紫跳动电弧（lighter 零 shadowBlur） ----
+  // ---- 辅助：灼伤火晕与感电青紫跳动电弧（高密度战斗下普通怪走 source-over，避免每怪切换 lighter 拖垮帧率） ----
   function drawEnemyStatusVfx(c, cx, cy, r, e) {
     c.save();
-    c.globalCompositeOperation = 'lighter';
+    if (!frameHighDensity || r > 30) {
+      setLighterWithBudget(c);
+    }
 
     if (e.burnTimer > 0) {
       var flick = 0.72 + 0.28 * Math.sin(e.animPhase * 2.8 + e.id);
@@ -1666,9 +1970,11 @@
       c.fill();
     }
 
-    // 2. 白色高光斜切面（普通小怪展示完整冰块反光；Boss 跳过中心反光块，保本体辨识度）
+    // 2. 白色高光斜切面（普通小怪展示完整冰块反光；高密度战斗下走 source-over 省去逐怪 lighter 切换）
     if (!isBossShell) {
-      c.globalCompositeOperation = 'lighter';
+      if (!frameHighDensity) {
+        setLighterWithBudget(c);
+      }
       c.fillStyle = frostCfg.maxFrozenBevelColor;
       c.beginPath();
       c.moveTo(-outerR * 0.62, -outerR * 0.42);
@@ -1967,7 +2273,7 @@
     if (warmCatAuraGradient) {
       var auraR = drawH * 0.52;
       c.save();
-      c.globalCompositeOperation = 'lighter';
+      setLighterWithBudget(c);
       c.translate(screenX, footY - hopY - drawH * 0.44);
       c.scale(auraR * 1.08, auraR * 0.96);
       c.fillStyle = warmCatAuraGradient;
@@ -1977,11 +2283,11 @@
       c.restore();
     }
 
-    // Lv.10 霸王猫与 Lv.15 圣尊橘神移动时的 2~3 层低透明度金色运动残影（低帧降质模式自动关闭）
-    var disableTrails = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.DISABLE_TRAILS);
+    // Lv.10 霸王猫与 Lv.15 圣尊橘神移动时的 2~3 层低透明度金色运动残影（低帧降质或高密度模式自动关闭）
+    var disableTrails = frameHighDensity || !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.DISABLE_TRAILS);
     if (!disableTrails && stageIdx >= sa.TRAIL_MIN_STAGE_INDEX && p.trails && p.trails.length > 0 && Game.CharacterRig) {
       c.save();
-      c.globalCompositeOperation = 'lighter';
+      setLighterWithBudget(c);
       var trailAlphas = sa.TRAIL_ALPHAS;
       for (var ti = p.trails.length - 1; ti >= 0; ti--) {
         var tr = p.trails[ti];
@@ -2113,7 +2419,7 @@
     var swords = Game.Combat.getOrbitSwords();
     var lenMult = swordCfg.bladeVisualLengthMult || 1.20;
     var maxGlowMult = swordCfg.maxGlowWidthMult || 0.85;
-    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    var skipOuterGlow = isOuterGlowSkipped(state);
 
     c.save();
     c.lineCap = 'round';
@@ -2169,8 +2475,8 @@
         isMax ? 'rgba(60, 20, 4, 0.30)' : 'rgba(6, 22, 54, 0.34)'
       );
 
-      // 1b. lighter 发光剑气扫带（lowPerfMode 跳过最外层多余宽辉光，保留清晰中层与亮白锋芒芯）
-      c.globalCompositeOperation = 'lighter';
+      // 1b. lighter 发光剑气扫带（lowPerfMode / 高密度战斗跳过最外层多余宽辉光，受单帧 lighter 预算约束）
+      setLighterWithBudget(c);
       if (!skipOuterGlow) {
         drawCometArcRibbon(
           c, pScreenX, pScreenY,
@@ -2231,9 +2537,9 @@
       c.lineWidth = isMax ? 4.2 : 3.8;
       c.stroke();
 
-      // 2b. 外层宽光晕（lowPerfMode 下跳过多余 lighter 外晕；满级辉光收敛 15%）
-      c.globalCompositeOperation = 'lighter';
+      // 2b. 外层宽光晕（lowPerfMode / 高密度战斗跳过多余 lighter 外晕；满级辉光收敛 15%）
       if (!skipOuterGlow) {
+        setLighterWithBudget(c);
         c.strokeStyle = glowCol;
         c.lineWidth = isMax ? 9.4 * maxGlowMult : 6.8;
         c.stroke();
@@ -2280,7 +2586,9 @@
       c.fill();
 
       // 护手中心高亮宝石菱晶
-      c.globalCompositeOperation = 'lighter';
+      if (!skipOuterGlow) {
+        setLighterWithBudget(c);
+      }
       c.fillStyle = '#FFFFFF';
       var gemR = isMax ? 4.0 : 2.8;
       c.beginPath();
@@ -2412,7 +2720,7 @@
     var starImg = getVfxImg('starlightCore');
 
     c.save();
-    c.globalCompositeOperation = 'lighter';
+    setLighterWithBudget(c);
 
     if (ult.phase === 'charge') {
       // 0.12s 聚光星芒（vfx_starlight_core.png）旋转收缩蓄力
@@ -2504,7 +2812,7 @@
     var endY = oy + Math.sin(endAng) * beamLen;
 
     // 3. 三层 lighter 叠光巨型能量光束：青金外辉光 -> 炽金主光束 -> 纯白高亮核
-    var skipOuterGlowLaser = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    var skipOuterGlowLaser = isOuterGlowSkipped(state);
     c.lineCap = 'round';
     c.globalAlpha = remainFade;
     c.beginPath();
@@ -2572,12 +2880,12 @@
     var viewLeft = state.camera.x - w * 0.5;
     var viewTop = state.camera.y - h * 0.5;
     var lightCfg = cfg.WEAPONS.chainLightning;
-    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    var skipOuterGlow = isOuterGlowSkipped(state);
     var items = tsPool.items;
     var count = tsPool.activeCount;
 
     c.save();
-    c.globalCompositeOperation = 'lighter';
+    setLighterWithBudget(c);
     c.lineCap = 'round';
     c.lineJoin = 'miter';
 
@@ -2717,7 +3025,7 @@
       c.ellipse(tsx, tsy, shR, shR * 0.68, 0, 0, TWO_PI);
       c.fill();
 
-      c.globalCompositeOperation = 'lighter';
+      setLighterWithBudget(c);
       c.strokeStyle = fireCfg.maxBlastMidColor;
       c.lineWidth = 2.4;
       c.beginPath();
@@ -2736,7 +3044,7 @@
       var sz = m.size * (0.82 + 0.28 * t);
 
       c.save();
-      c.globalCompositeOperation = 'lighter';
+      setLighterWithBudget(c);
       var tailLen = sz * 2.05;
       var halfW = sz * 0.34;
       c.globalAlpha = 0.42;
@@ -2789,7 +3097,7 @@
     var h = cfg.CANVAS.DESIGN_HEIGHT;
     var viewLeft = state.camera.x - w * 0.5;
     var viewTop = state.camera.y - h * 0.5;
-    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    var skipOuterGlow = isOuterGlowSkipped(state);
 
     // 6a. 前半环径向飞剑（sin(angle) >= 0，绕至主角前下方，绝不挡脸）
     renderOrbitSwordsHalf(c, state, false);
@@ -2808,7 +3116,7 @@
       var amp = lightCfg.jaggedAmplitude;
 
       c.save();
-      c.globalCompositeOperation = 'lighter';
+      setLighterWithBudget(c);
       c.lineCap = 'round';
       c.lineJoin = 'miter';
 
@@ -2973,7 +3281,7 @@
       var pCount = pPool.activeCount;
 
       c.save();
-      c.globalCompositeOperation = 'lighter';
+      setLighterWithBudget(c);
       for (var f = 0; f < pCount; f++) {
         var proj = pItems[f];
         var fx = proj.x - viewLeft;
@@ -3079,9 +3387,9 @@
       }
       c.restore();
 
-      // Pass 2：全部战斗发光粒子（lighter 叠光，零 shadowBlur）
+      // Pass 2：全部战斗发光粒子（lighter 叠光，零 shadowBlur，受单帧 lighter 预算约束）
       c.save();
-      c.globalCompositeOperation = 'lighter';
+      setLighterWithBudget(c);
       for (var k = 0; k < ptCount; k++) {
         var pt = ptItems[k];
         if (hasDust && pt.shape === 'dust') {
@@ -3418,7 +3726,7 @@
     var bossChargeCfg = bossCfg.CHARGE;
     var bossVis = bossCfg.VISUAL;
     var windupState = Game.Combat.AI_STATE.WINDUP;
-    var skipOuterGlow = !!(state.perf && state.perf.lowPerfMode && cfg.PERF_GUARD && cfg.PERF_GUARD.SKIP_OUTER_GLOW_PASS);
+    var skipOuterGlow = isOuterGlowSkipped(state);
     var t = (state && state.elapsedTime) || 0;
 
     var items = pool.items;
@@ -3445,7 +3753,7 @@
 
         if (!skipOuterGlow) {
           c.save();
-          c.globalCompositeOperation = 'lighter';
+          setLighterWithBudget(c);
           c.strokeStyle = 'rgba(255, 42, 78, 0.44)';
           c.lineWidth = isP2 ? 7.0 : 5.6;
           c.beginPath();
@@ -3536,8 +3844,8 @@
       }
       c.stroke();
 
-      // 2d. 外框高亮红线（lowPerfMode 跳过宽外晕，保留锐利主红框与冲锋充能前沿）
-      c.globalCompositeOperation = 'lighter';
+      // 2d. 外框高亮红线（lowPerfMode / 高密度跳过宽外晕，保留锐利主红框与冲锋充能前沿）
+      setLighterWithBudget(c);
       if (!skipOuterGlow) {
         c.strokeStyle = lineCfg.TELEGRAPH_BORDER_GLOW;
         c.lineWidth = lineCfg.TELEGRAPH_BORDER_WIDTH * 2.5;
@@ -3586,8 +3894,15 @@
       }
       buildExpGemSprites();
       buildPotionSprite();
+      buildDriedFishSprite();
       buildChestSprite();
       loadVfxSprites();
+      // 仅清空旧 context 绑定的 pattern，保留图片缓存；实际地砖按当前关卡首次渲染时懒加载
+      var tileKeys = Object.keys(mapTileCache);
+      for (var tk = 0; tk < tileKeys.length; tk++) {
+        mapTileCache[tileKeys[tk]].pattern = null;
+        mapTileCache[tileKeys[tk]].patternCtx = null;
+      }
     },
 
     resize: function () {
@@ -3607,6 +3922,10 @@
       return currentDpr;
     },
 
+    useLighterIfBudget: function (targetCtx) {
+      return setLighterWithBudget(targetCtx || ctx);
+    },
+
     getVfxSpritesLoadedCount: function () {
       if (!vfxSprites) return 0;
       var keys = Object.keys(vfxSprites);
@@ -3617,6 +3936,25 @@
       return loaded;
     },
 
+    prepareStage: function (stageNum) {
+      return prepareStageMapTile(stageNum);
+    },
+
+    getMapTileCacheStats: function () {
+      var keys = Object.keys(mapTileCache);
+      var loaded = 0;
+      for (var i = 0; i < keys.length; i++) {
+        if (mapTileCache[keys[i]].loaded) loaded += 1;
+      }
+      return {
+        requested: keys.length,
+        loaded: loaded,
+        activeTilePath: activeMapTilePath,
+        evictions: mapTileEvictions,
+        keys: keys
+      };
+    },
+
     /**
      * 严格遵循渲染层级规范：敌方危险预警（红线/红框/Boss危险红圈）独立置顶于全部武器特效之上
      */
@@ -3624,6 +3962,16 @@
       if (!ctx) {
         return;
       }
+
+      var cfg = Game.CONFIG;
+      var hdCfg = cfg.HIGH_DENSITY_GUARD || {};
+      var isLowPerf = !!(state && state.perf && state.perf.lowPerfMode);
+      frameHighDensity = !!(state && state.perf && state.perf.highDensityMode);
+      frameLighterCalls = 0;
+      frameGroundZoneTextures = 0;
+      frameLighterBudget = (frameHighDensity || isLowPerf) && hdCfg.MAX_LIGHTER_CALLS_PER_FRAME > 0
+        ? hdCfg.MAX_LIGHTER_CALLS_PER_FRAME
+        : 9999;
 
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
@@ -3670,6 +4018,11 @@
 
       // (10) 干净简洁的虚拟摇杆（半透明外环 + 实心手柄 + 单一方向指示小箭头）
       renderLayer7Joystick(ctx, state);
+
+      if (state && state.perf) {
+        state.perf.lastLighterCalls = frameLighterCalls;
+        state.perf.lastGroundZoneTextures = frameGroundZoneTextures;
+      }
     }
   };
 })(window.Game = window.Game || {});

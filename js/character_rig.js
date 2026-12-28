@@ -2,24 +2,55 @@
   'use strict';
 
   /**
-   * 动漫赛璐璐 1×4 横向序列帧渲染模块（v1.7 懒加载与轻量受击闪白优化）：
-   * - 首屏仅立即预加载 cat_lv1 与 3 类小怪（mob_swarm / mob_charger / mob_tank）；
-   *   cat_lv5 / cat_lv10 / cat_lv15 与 boss_cat 在进入游戏后后台异步懒加载，缩短首屏等待时间
-   * - 8 张序列帧已离线压缩至 1:1 紧凑高清尺寸（384×96 ~ 896×224），运行期直接复用原生 Image
-   *   做 drawImage 矩形裁剪；仅在 img.onload 时一次性离屏预烘焙 1 张对应纯白/红光剪影条用于受击闪白，
-   *   严禁在每帧绘制循环中使用 ctx.filter 或新建临时 canvas（100% 兼容 file://）
-   * - 所有素材原生朝右，向左移动时使用 ctx.scale(-1, 1) 水平镜像翻转
+   * 动漫赛璐璐 1×4 横向序列帧渲染模块（全 10 关生态映射 + 按关懒加载 + 切换释放离屏缓存）：
+   * - 启动仅预加载主角 Lv.1（cat_lv1）；进入关卡准备页或切关时，仅加载当前关 3 种小怪（严禁启动全量加载 20 张怪物图）
+   * - 当前关 Boss 与主角高阶形态（cat_lv5 / cat_lv10 / cat_lv15）在正式进入战斗后后台异步错峰加载
+   * - 切换不同生态/变体关卡时，立即释放上一关的离屏受击剪影与变体着色画布（防低端真机内存堆积）
+   * - 第 3 关（猩红斗兽场）零新增包体：复用 shadow 套系并在 onload 时一次性离屏烘焙猩红暖色调变体（零 ctx.filter / 零 getImageData）
+   * - 第 2 关（幽影回廊）零新增包体：叠加轻量暗紫精英外光晕（高密度/lowPerfMode 下自动省略保 60 FPS）
    */
   var TWO_PI = Math.PI * 2;
   var HERO_KEYS = ['cat_lv1', 'cat_lv5', 'cat_lv10', 'cat_lv15'];
-  var LAZY_ORDER = ['cat_lv5', 'cat_lv10', 'cat_lv15', 'boss'];
+  var HERO_LAZY_ORDER = ['cat_lv5', 'cat_lv10', 'cat_lv15'];
+  var MOB_KEYS = ['swarm', 'charger', 'tank'];
+  var ENEMY_KEYS = ['swarm', 'charger', 'tank', 'boss'];
 
-  var spriteSlots = null;
+  var heroSlots = null;
+  var enemySlots = null;
   var initialized = false;
-  var lazyScheduled = false;
+  var heroLazyScheduled = false;
+  var activeStageNum = 0;
+  var activeThemeKey = '';
+  var activeVariantKey = null;
+  var activeCacheKey = '';
+  var stageLoadGeneration = 0;
+  var bossLazyTimerId = 0;
+  var evictionsCount = 0;
 
   function getSheetCfg() {
     return Game.CONFIG.SPRITE_SHEETS;
+  }
+
+  function getStageEntry(stageNum) {
+    var stages = (Game.CONFIG && Game.CONFIG.STAGES) || [];
+    var idx = (stageNum || 1) - 1;
+    if (idx < 0) idx = 0;
+    if (idx >= stages.length) idx = stages.length - 1;
+    return stages[idx] || null;
+  }
+
+  function getVariantSpec(variantKey) {
+    var cfg = getSheetCfg();
+    if (!variantKey || !cfg || !cfg.STAGE_VARIANTS) {
+      return null;
+    }
+    return cfg.STAGE_VARIANTS[variantKey] || null;
+  }
+
+  function notifyRedraw() {
+    if (Game.Main && Game.Main.requestRedraw) {
+      Game.Main.requestRedraw();
+    }
   }
 
   /**
@@ -43,19 +74,113 @@
     };
   }
 
-  function startLoadSlot(slot) {
-    if (!slot || slot.loading || slot.loaded || slot.failed) {
+  /**
+   * 仅在 onload 时执行一次：为第 3 关（猩红斗兽场）烘焙零新增包体的偏猩红暖色调变体（零 ctx.filter / 零 getImageData）
+   */
+  function bakeTintedSpriteStrip(img, variantSpec) {
+    var w = img.naturalWidth;
+    var h = img.naturalHeight;
+    var tintCanvas = document.createElement('canvas');
+    tintCanvas.width = w;
+    tintCanvas.height = h;
+    var tc = tintCanvas.getContext('2d');
+    tc.drawImage(img, 0, 0, w, h);
+    tc.globalCompositeOperation = 'source-atop';
+    if (variantSpec.tintColor) {
+      tc.fillStyle = variantSpec.tintColor;
+      tc.fillRect(0, 0, w, h);
+    }
+    if (variantSpec.rimHighlightColor) {
+      tc.fillStyle = variantSpec.rimHighlightColor;
+      tc.fillRect(0, 0, w, h);
+    }
+    tc.globalCompositeOperation = 'source-over';
+    return {
+      tintedCanvas: tintCanvas,
+      bytes: w * h * 4
+    };
+  }
+
+  function releaseSlotResources(slot) {
+    if (!slot) {
+      return;
+    }
+    if (slot.img) {
+      slot.img.onload = null;
+      slot.img.onerror = null;
+      try {
+        slot.img.src = '';
+      } catch (err) {
+        // ignore
+      }
+      slot.img = null;
+    }
+    if (slot.flashCanvas) {
+      slot.flashCanvas.width = 0;
+      slot.flashCanvas.height = 0;
+      slot.flashCanvas = null;
+    }
+    if (slot.tintedCanvas) {
+      slot.tintedCanvas.width = 0;
+      slot.tintedCanvas.height = 0;
+      slot.tintedCanvas = null;
+    }
+    slot.flashBytes = 0;
+    slot.tintedBytes = 0;
+    slot.loading = false;
+    slot.loaded = false;
+    slot.failed = false;
+  }
+
+  function clearBossLazyTimer() {
+    if (bossLazyTimerId) {
+      window.clearTimeout(bossLazyTimerId);
+      bossLazyTimerId = 0;
+    }
+  }
+
+  function releaseEnemyStageCache() {
+    clearBossLazyTimer();
+    stageLoadGeneration += 1;
+    if (!enemySlots) {
+      return;
+    }
+    var hadAllocated = false;
+    for (var i = 0; i < ENEMY_KEYS.length; i++) {
+      var k = ENEMY_KEYS[i];
+      if (enemySlots[k]) {
+        if (enemySlots[k].img || enemySlots[k].flashCanvas || enemySlots[k].tintedCanvas) {
+          hadAllocated = true;
+        }
+        releaseSlotResources(enemySlots[k]);
+      }
+    }
+    enemySlots = null;
+    activeThemeKey = '';
+    activeVariantKey = null;
+    activeCacheKey = '';
+    if (hadAllocated) {
+      evictionsCount += 1;
+    }
+  }
+
+  function startLoadSlot(slot, expectedGen) {
+    if (!slot || slot.loading || slot.loaded || slot.failed || !slot.path) {
       return;
     }
     var cfg = getSheetCfg();
     var frameCount = cfg.FRAME_COUNT || 4;
     var hitTint = slot.spec.isHero ? cfg.HERO_HIT_FLASH_TINT : cfg.MONSTER_HIT_FLASH_TINT;
+    var variantSpec = !slot.spec.isHero ? getVariantSpec(slot.variantKey) : null;
 
     slot.loading = true;
     var img = new Image();
     slot.img = img;
 
     img.onload = function () {
+      if (expectedGen !== undefined && expectedGen !== stageLoadGeneration) {
+        return;
+      }
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
         slot.frameW = Math.floor(img.naturalWidth / frameCount);
         slot.frameH = img.naturalHeight;
@@ -67,77 +192,167 @@
           slot.flashCanvas = null;
           slot.flashBytes = 0;
         }
+        if (variantSpec && variantSpec.mode === 'offscreen_tint') {
+          try {
+            var tinted = bakeTintedSpriteStrip(img, variantSpec);
+            slot.tintedCanvas = tinted.tintedCanvas;
+            slot.tintedBytes = tinted.bytes;
+          } catch (err2) {
+            slot.tintedCanvas = null;
+            slot.tintedBytes = 0;
+          }
+        }
         slot.loaded = true;
         slot.loading = false;
+        if (slot.key === 'cat_lv1') {
+          notifyRedraw();
+        }
       }
     };
 
     img.onerror = function () {
+      if (expectedGen !== undefined && expectedGen !== stageLoadGeneration) {
+        return;
+      }
       slot.failed = true;
       slot.loading = false;
     };
 
-    img.src = slot.spec.path;
+    img.src = slot.path;
   }
 
   function initSpriteRegistry() {
-    if (initialized && spriteSlots) {
-      return spriteSlots;
+    if (initialized && heroSlots) {
+      return heroSlots;
     }
     initialized = true;
-    spriteSlots = {};
+    heroSlots = {};
 
     var cfg = getSheetCfg();
     var assets = cfg.ASSETS;
-    var keys = Object.keys(assets);
 
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
+    // 启动仅注册并预加载主角 cat_lv1；高阶主角进战后懒加载；怪物全部交由 prepareStage 按当前关懒加载
+    for (var i = 0; i < HERO_KEYS.length; i++) {
+      var key = HERO_KEYS[i];
       var spec = assets[key];
+      if (!spec) {
+        continue;
+      }
       var slot = {
         key: key,
+        path: spec.path,
         spec: spec,
+        variantKey: null,
         lazy: !!spec.lazy,
         img: null,
         loading: false,
         loaded: false,
         failed: false,
         flashCanvas: null,
+        tintedCanvas: null,
         frameW: 0,
         frameH: 0,
-        flashBytes: 0
+        flashBytes: 0,
+        tintedBytes: 0
       };
-      spriteSlots[key] = slot;
+      heroSlots[key] = slot;
 
-      // 首屏仅立即加载非懒加载资产（cat_lv1 + 3 类小怪）
       if (!slot.lazy) {
         startLoadSlot(slot);
       }
     }
 
-    return spriteSlots;
+    return heroSlots;
   }
 
   /**
-   * 进入游戏后在后台错峰异步加载 cat_lv5 / cat_lv10 / cat_lv15 / boss_cat
+   * 关卡准备页/切关时调用：释放上一关敌人离屏缓存，并仅加载当前关 3 种小怪（不提前加载 Boss）
    */
-  function scheduleLazyLoads() {
-    if (!spriteSlots) {
+  function prepareStage(stageNum) {
+    if (!heroSlots) {
       initSpriteRegistry();
     }
-    if (lazyScheduled) {
+    var stageEntry = getStageEntry(stageNum);
+    var resolvedStage = stageEntry ? stageEntry.stage : (stageNum || 1);
+    var themeKey = (stageEntry && stageEntry.enemyTheme) || 'shadow';
+    var variantKey = (stageEntry && stageEntry.enemyVariant) || null;
+    var nextCacheKey = themeKey + '|' + (variantKey || '');
+
+    activeStageNum = resolvedStage;
+
+    if (enemySlots && activeCacheKey === nextCacheKey) {
+      // 同套系/同变体直接复用已加载小怪缓存，仅确保 3 种小怪处于加载态（不提前触发 Boss）
+      for (var mi = 0; mi < MOB_KEYS.length; mi++) {
+        var existingMob = enemySlots[MOB_KEYS[mi]];
+        if (existingMob && !existingMob.loaded && !existingMob.loading && !existingMob.failed) {
+          startLoadSlot(existingMob, stageLoadGeneration);
+        }
+      }
       return;
     }
-    lazyScheduled = true;
+
+    releaseEnemyStageCache();
+
+    var cfg = getSheetCfg();
+    var baseAssets = cfg.ASSETS;
+    var themes = cfg.ENEMY_THEMES || {};
+    var themePaths = themes[themeKey] || themes.shadow || {};
+
+    activeThemeKey = themeKey;
+    activeVariantKey = variantKey;
+    activeCacheKey = nextCacheKey;
+    enemySlots = {};
+
+    var gen = stageLoadGeneration;
+    for (var i = 0; i < ENEMY_KEYS.length; i++) {
+      var eKey = ENEMY_KEYS[i];
+      var baseSpec = baseAssets[eKey];
+      var path = themePaths[eKey] || (baseSpec ? baseSpec.path : '');
+      enemySlots[eKey] = {
+        key: eKey,
+        path: path,
+        spec: baseSpec,
+        variantKey: variantKey,
+        lazy: eKey === 'boss',
+        img: null,
+        loading: false,
+        loaded: false,
+        failed: false,
+        flashCanvas: null,
+        tintedCanvas: null,
+        frameW: 0,
+        frameH: 0,
+        flashBytes: 0,
+        tintedBytes: 0
+      };
+    }
+
+    // 准备页/进关瞬间仅加载该关 3 种小怪；Boss 留待正式开战后后台异步加载
+    for (var m = 0; m < MOB_KEYS.length; m++) {
+      startLoadSlot(enemySlots[MOB_KEYS[m]], gen);
+    }
+  }
+
+  /**
+   * 正式进入战斗后后台错峰加载主角高阶形态（cat_lv5 / cat_lv10 / cat_lv15）
+   */
+  function scheduleHeroLazyLoads() {
+    if (!heroSlots) {
+      initSpriteRegistry();
+    }
+    if (heroLazyScheduled) {
+      return;
+    }
+    heroLazyScheduled = true;
 
     var cfg = getSheetCfg();
     var baseDelay = cfg.LAZY_LOAD_START_DELAY_MS !== undefined ? cfg.LAZY_LOAD_START_DELAY_MS : 800;
     var stagger = cfg.LAZY_LOAD_STAGGER_MS !== undefined ? cfg.LAZY_LOAD_STAGGER_MS : 450;
 
-    for (var i = 0; i < LAZY_ORDER.length; i++) {
+    for (var i = 0; i < HERO_LAZY_ORDER.length; i++) {
       (function (assetKey, delayMs) {
         var trigger = function () {
-          var s = spriteSlots && spriteSlots[assetKey];
+          var s = heroSlots && heroSlots[assetKey];
           if (s && !s.loaded && !s.loading && !s.failed) {
             startLoadSlot(s);
           }
@@ -149,17 +364,65 @@
             trigger();
           }
         }, delayMs);
-      })(LAZY_ORDER[i], baseDelay + i * stagger);
+      })(HERO_LAZY_ORDER[i], baseDelay + i * stagger);
     }
   }
 
-  function ensureSlotLoading(key) {
-    if (!spriteSlots) {
+  /**
+   * 正式进入战斗后后台异步加载当前关 Boss 贴图（同时确保高阶主角已排队）
+   */
+  function scheduleStageBossLazyLoad() {
+    scheduleHeroLazyLoads();
+    if (!enemySlots) {
+      prepareStage(activeStageNum || 1);
+    }
+    clearBossLazyTimer();
+    var bossSlot = enemySlots && enemySlots.boss;
+    if (!bossSlot || bossSlot.loaded || bossSlot.loading || bossSlot.failed) {
+      return;
+    }
+
+    var cfg = getSheetCfg();
+    var delayMs = cfg.BOSS_LAZY_LOAD_DELAY_MS !== undefined ? cfg.BOSS_LAZY_LOAD_DELAY_MS : 1200;
+    var gen = stageLoadGeneration;
+
+    bossLazyTimerId = window.setTimeout(function () {
+      bossLazyTimerId = 0;
+      var trigger = function () {
+        if (gen !== stageLoadGeneration || !enemySlots || !enemySlots.boss) {
+          return;
+        }
+        var b = enemySlots.boss;
+        if (!b.loaded && !b.loading && !b.failed) {
+          startLoadSlot(b, gen);
+        }
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(trigger, { timeout: 1000 });
+      } else {
+        trigger();
+      }
+    }, delayMs);
+  }
+
+  function ensureHeroSlotLoading(key) {
+    if (!heroSlots) {
       initSpriteRegistry();
     }
-    var slot = spriteSlots[key];
+    var slot = heroSlots[key];
     if (slot && !slot.loaded && !slot.loading && !slot.failed) {
       startLoadSlot(slot);
+    }
+    return slot;
+  }
+
+  function ensureEnemySlotLoading(key) {
+    if (!enemySlots) {
+      prepareStage(activeStageNum || 1);
+    }
+    var slot = enemySlots && enemySlots[key];
+    if (slot && !slot.loaded && !slot.loading && !slot.failed) {
+      startLoadSlot(slot, stageLoadGeneration);
     }
     return slot;
   }
@@ -172,8 +435,8 @@
       return false;
     }
     var src = useFlash
-      ? (slot.flashCanvas || slot.img)
-      : slot.img;
+      ? (slot.flashCanvas || slot.tintedCanvas || slot.img)
+      : (slot.tintedCanvas || slot.img);
     if (!src) {
       return false;
     }
@@ -193,14 +456,14 @@
    * 主角 4 阶橘猫序列帧绘制（若高阶贴图仍在后台解码则平滑回退至最近已加载低阶，杜绝隐身帧）
    */
   function drawHero(c, stageIdx, animState) {
-    if (!spriteSlots) {
+    if (!heroSlots) {
       initSpriteRegistry();
     }
     var idx = stageIdx < 0 ? 0 : (stageIdx >= HERO_KEYS.length ? HERO_KEYS.length - 1 : stageIdx);
-    var slot = ensureSlotLoading(HERO_KEYS[idx]);
+    var slot = ensureHeroSlotLoading(HERO_KEYS[idx]);
     if (!slot || !slot.loaded) {
       for (var fb = idx - 1; fb >= 0; fb--) {
-        var fallbackSlot = spriteSlots[HERO_KEYS[fb]];
+        var fallbackSlot = heroSlots[HERO_KEYS[fb]];
         if (fallbackSlot && fallbackSlot.loaded) {
           slot = fallbackSlot;
           break;
@@ -230,14 +493,14 @@
   }
 
   /**
-   * 3 类小怪（影魔小兽 / 狂暴红角魔 / 重铠影魔）原生 drawImage 极速切帧绘制
-   * - 严禁每帧使用 ctx.filter 或临时 canvas：受击直接切至一次性预烘焙纯白剪影条
+   * 3 类小怪原生 drawImage 极速切帧绘制（自动按当前关生态套系 + 变体绘制）
+   * - 严禁每帧使用 ctx.filter 或临时 canvas：受击切换预烘焙纯白剪影条，第 3 关切换一次性烘焙猩红条
    */
-  function drawBakedMonster(c, typeKey, x, y, facingSign, animPhase, scaleW, scaleH, isHitFlash, isCrouchWindup) {
-    if (!spriteSlots) {
-      initSpriteRegistry();
+  function drawBakedMonster(c, typeKey, x, y, facingSign, animPhase, scaleW, scaleH, isHitFlash, isCrouchWindup, state) {
+    if (!enemySlots) {
+      prepareStage(activeStageNum || 1);
     }
-    var slot = spriteSlots[typeKey];
+    var slot = enemySlots && enemySlots[typeKey];
     if (!slot || !slot.loaded) {
       return;
     }
@@ -256,7 +519,35 @@
 
     var drawW = spec.drawSize * scaleW;
     var drawH = spec.drawSize * scaleH;
-    var src = isHitFlash ? (slot.flashCanvas || slot.img) : slot.img;
+
+    // 第 2 关（幽影回廊）零包体暗紫精英外光晕（高密度/lowPerfMode 下跳过保 60 FPS，零 shadowBlur）
+    var variantSpec = getVariantSpec(slot.variantKey);
+    if (variantSpec && variantSpec.mode === 'elite_aura' && !isHitFlash) {
+      var perf = state && state.perf;
+      var skipAura = !!(
+        perf &&
+        (perf.highDensityMode ||
+          (perf.lowPerfMode && Game.CONFIG.PERF_GUARD && Game.CONFIG.PERF_GUARD.SKIP_OUTER_GLOW_PASS))
+      );
+      if (!skipAura) {
+        var ax = drawW * (variantSpec.auraScaleX || 0.42);
+        var ay = drawH * (variantSpec.auraScaleY || 0.22);
+        var aCy = y + drawH * (variantSpec.auraOffsetY !== undefined ? variantSpec.auraOffsetY : -0.10);
+        c.fillStyle = variantSpec.auraFill;
+        c.beginPath();
+        c.ellipse(x, aCy, ax, ay, 0, 0, TWO_PI);
+        c.fill();
+        if (variantSpec.auraStroke) {
+          c.strokeStyle = variantSpec.auraStroke;
+          c.lineWidth = 1.4;
+          c.stroke();
+        }
+      }
+    }
+
+    var src = isHitFlash
+      ? (slot.flashCanvas || slot.tintedCanvas || slot.img)
+      : (slot.tintedCanvas || slot.img);
     if (!src) {
       return;
     }
@@ -285,13 +576,10 @@
   }
 
   /**
-   * 关底 BOSS · 暗影猫王序列帧绘制（放大体积 + 脚底常驻高对比脉冲危险红环 + 二阶段气焰）
+   * 关底 BOSS 序列帧绘制（按当前关生态套系绘制，含脚底接地影、气焰与二阶段减伤护盾）
    */
   function drawBoss(c, e, sx, sy, state) {
-    if (!spriteSlots) {
-      initSpriteRegistry();
-    }
-    var slot = ensureSlotLoading('boss');
+    var slot = ensureEnemySlotLoading('boss');
     var bossCfg = Game.CONFIG.BOSS;
     var chargeCfg = bossCfg.CHARGE;
     var vis = bossCfg.VISUAL;
@@ -330,7 +618,7 @@
 
     var footY = drawY + r * 0.68;
 
-    // 1. 脚底接地阴影（高对比脉冲危险红圈移至最高战斗危险层 renderLayer6bEnemyDangerTelegraphs，确保压过所有武器特效）
+    // 1. 脚底接地阴影（高对比脉冲危险红圈位于最高战斗危险层 renderLayer6bEnemyDangerTelegraphs）
     c.save();
     c.fillStyle = 'rgba(4, 6, 14, 0.54)';
     c.beginPath();
@@ -338,11 +626,30 @@
     c.fill();
     c.restore();
 
-    // 2. 周身暗紫红气焰（lowPerfMode 下跳过多余装饰外晕，仅保留冲刺残影）
-    if (!skipOuterGlow || isDash) {
+    // 第 2 关（幽影回廊）暗紫精英外光晕
+    var hideDecorAura = skipOuterGlow || !!(state && state.perf && state.perf.highDensityMode);
+    var variantSpec = slot ? getVariantSpec(slot.variantKey) : null;
+    if (!hideDecorAura && variantSpec && variantSpec.mode === 'elite_aura') {
       c.save();
-      c.globalCompositeOperation = 'lighter';
-      if (!skipOuterGlow) {
+      c.fillStyle = variantSpec.bossAuraFill || variantSpec.auraFill;
+      c.strokeStyle = variantSpec.bossAuraStroke || variantSpec.auraStroke;
+      c.lineWidth = 2.2;
+      c.beginPath();
+      c.ellipse(drawX, drawY - r * 0.12, r * 1.24, r * 0.96, 0, 0, TWO_PI);
+      c.fill();
+      c.stroke();
+      c.restore();
+    }
+
+    // 2. 周身暗紫红气焰（lowPerfMode / 高密度保护下跳过多余装饰外晕，仅保留冲刺残影）
+    if (!hideDecorAura || isDash) {
+      c.save();
+      if (Game.Renderer && Game.Renderer.useLighterIfBudget) {
+        Game.Renderer.useLighterIfBudget(c);
+      } else {
+        c.globalCompositeOperation = 'lighter';
+      }
+      if (!hideDecorAura) {
         var flameCount = isPhase2 ? 6 : 4;
         for (var fi = 0; fi < flameCount; fi++) {
           var fAng = t * (isPhase2 ? 2.6 : 1.5) + (TWO_PI * fi) / flameCount;
@@ -369,7 +676,7 @@
       c.restore();
     }
 
-    // 3. 绘制 boss_cat.png 4 帧序列帧（向左移动水平镜像，受击切换预烘焙纯白剪影）
+    // 3. 绘制当前关 Boss 4 帧序列帧（向左移动水平镜像，受击切换预烘焙纯白剪影）
     if (!slot || !slot.loaded) {
       return;
     }
@@ -386,7 +693,7 @@
     drawSpriteFrame(c, slot, frameIdx, drawSize, drawSize, isFlash);
     c.restore();
 
-    // 4. 二阶段 20% 全体减伤护盾微光（暗紫红能量护盾环，零 shadowBlur，不遮挡 Boss 本体轮廓）
+    // 4. 二阶段减伤护盾微光（暗紫红能量护盾环，零 shadowBlur，不遮挡 Boss 本体轮廓）
     if (isPhase2) {
       var p2 = bossCfg.PHASE2;
       var shieldPulse = 0.86 + Math.sin(t * 6.8) * 0.14;
@@ -394,17 +701,19 @@
       var shieldCy = drawY - r * 0.24;
       c.save();
       c.translate(drawX, shieldCy);
-      c.globalCompositeOperation = 'lighter';
+      if (Game.Renderer && Game.Renderer.useLighterIfBudget) {
+        Game.Renderer.useLighterIfBudget(c);
+      } else {
+        c.globalCompositeOperation = 'lighter';
+      }
       c.globalAlpha = 0.72 * shieldPulse;
 
-      // 柔和暗紫红球形能量微光边
       c.strokeStyle = (p2 && p2.SHIELD_COLOR) || 'rgba(182, 54, 148, 0.34)';
       c.lineWidth = skipOuterGlow ? 3.0 : 6.2;
       c.beginPath();
       c.ellipse(0, 0, shieldR, shieldR * 1.06, 0, 0, TWO_PI);
       c.stroke();
 
-      // 旋转分段护盾弧线（清晰传达减伤护盾激活态）
       c.strokeStyle = (p2 && p2.SHIELD_RIM_COLOR) || 'rgba(255, 92, 168, 0.78)';
       c.lineWidth = 2.2;
       var rot = t * 1.45;
@@ -431,15 +740,29 @@
       initSpriteRegistry();
     },
 
-    scheduleLazyLoads: scheduleLazyLoads,
+    prepareStage: prepareStage,
+    releaseEnemyStageCache: releaseEnemyStageCache,
+    scheduleStageBossLazyLoad: scheduleStageBossLazyLoad,
+    scheduleLazyLoads: function () {
+      scheduleStageBossLazyLoad();
+    },
 
     preloadAllNow: function () {
-      if (!spriteSlots) {
+      if (!heroSlots) {
         initSpriteRegistry();
       }
-      var keys = Object.keys(spriteSlots);
-      for (var i = 0; i < keys.length; i++) {
-        startLoadSlot(spriteSlots[keys[i]]);
+      for (var i = 0; i < HERO_KEYS.length; i++) {
+        if (heroSlots[HERO_KEYS[i]]) {
+          startLoadSlot(heroSlots[HERO_KEYS[i]]);
+        }
+      }
+      if (!enemySlots) {
+        prepareStage(activeStageNum || 1);
+      }
+      for (var j = 0; j < ENEMY_KEYS.length; j++) {
+        if (enemySlots && enemySlots[ENEMY_KEYS[j]]) {
+          startLoadSlot(enemySlots[ENEMY_KEYS[j]], stageLoadGeneration);
+        }
       }
     },
 
@@ -448,40 +771,71 @@
     drawBoss: drawBoss,
 
     getSpriteStats: function () {
-      if (!spriteSlots) {
+      if (!heroSlots) {
         initSpriteRegistry();
       }
-      var keys = Object.keys(spriteSlots);
       var loadedCount = 0;
       var eagerLoaded = 0;
       var lazyLoaded = 0;
+      var enemyRequested = 0;
+      var enemyLoaded = 0;
       var totalFlashBytes = 0;
+      var totalTintedBytes = 0;
       var details = {};
-      for (var i = 0; i < keys.length; i++) {
-        var k = keys[i];
-        var s = spriteSlots[k];
-        if (s.loaded) {
-          loadedCount += 1;
-          if (s.lazy) lazyLoaded += 1;
-          else eagerLoaded += 1;
+      var allGroups = [
+        { map: heroSlots, keys: HERO_KEYS },
+        { map: enemySlots || {}, keys: ENEMY_KEYS }
+      ];
+
+      for (var g = 0; g < allGroups.length; g++) {
+        var grp = allGroups[g];
+        for (var i = 0; i < grp.keys.length; i++) {
+          var k = grp.keys[i];
+          var s = grp.map[k];
+          if (!s) continue;
+          if (g === 1) {
+            if (s.loading || s.loaded || s.failed) enemyRequested += 1;
+            if (s.loaded) enemyLoaded += 1;
+          }
+          if (s.loaded) {
+            loadedCount += 1;
+            if (s.lazy) lazyLoaded += 1;
+            else eagerLoaded += 1;
+          }
+          totalFlashBytes += s.flashBytes || 0;
+          totalTintedBytes += s.tintedBytes || 0;
+          details[k] = {
+            path: s.path,
+            variant: s.variantKey,
+            lazy: s.lazy,
+            loading: s.loading,
+            loaded: s.loaded,
+            failed: s.failed,
+            hasTintCache: !!s.tintedCanvas,
+            framePixels: s.frameW + 'x' + s.frameH,
+            drawSize: s.spec ? s.spec.drawSize : 0,
+            flashMemoryKB: Math.round(((s.flashBytes || 0) / 1024) * 10) / 10,
+            tintedMemoryKB: Math.round(((s.tintedBytes || 0) / 1024) * 10) / 10
+          };
         }
-        totalFlashBytes += s.flashBytes || 0;
-        details[k] = {
-          lazy: s.lazy,
-          loading: s.loading,
-          loaded: s.loaded,
-          failed: s.failed,
-          framePixels: s.frameW + 'x' + s.frameH,
-          drawSize: s.spec.drawSize,
-          flashMemoryKB: Math.round(((s.flashBytes || 0) / 1024) * 10) / 10
-        };
       }
+
+      var bossSlot = enemySlots && enemySlots.boss;
       return {
-        totalSheets: keys.length,
+        activeStage: activeStageNum,
+        activeTheme: activeThemeKey,
+        activeVariant: activeVariantKey,
+        totalSheets: Object.keys(details).length,
         loadedSheets: loadedCount,
         eagerLoaded: eagerLoaded,
         lazyLoaded: lazyLoaded,
+        enemyRequested: enemyRequested,
+        enemyLoaded: enemyLoaded,
+        bossLoading: !!(bossSlot && bossSlot.loading),
+        bossLoaded: !!(bossSlot && bossSlot.loaded),
+        evictions: evictionsCount,
         totalFlashMB: Math.round((totalFlashBytes / (1024 * 1024)) * 100) / 100,
+        totalTintedMB: Math.round((totalTintedBytes / (1024 * 1024)) * 100) / 100,
         details: details
       };
     }

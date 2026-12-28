@@ -198,6 +198,9 @@
       },
       perf: {
         lowPerfMode: false,
+        highDensityMode: false,
+        lastLighterCalls: 0,
+        lastGroundZoneTextures: 0,
         lowFpsAccum: 0,
         recoverFpsAccum: 0
       },
@@ -503,7 +506,7 @@
     if (state.chest && state.chest.blessingPendingOpens > 0) {
       state.chest.blessingPendingOpens -= 1;
       setPauseState(true, 'levelup');
-      var blessingChoices = Game.Combat.rollUpgradeChoices(state);
+      var blessingChoices = Game.Combat.rollUpgradeChoices(state, { source: 'blessing' });
       if (Game.UI) {
         Game.UI.forceRefresh(state);
         Game.UI.showUpgradeModal(state, blessingChoices, 'blessing', {
@@ -514,11 +517,11 @@
       return true;
     }
 
-    // 1. 优先弹出「奇遇宝箱 · 免费三选一」（不消耗也不重置当前经验条）
+    // 1. 优先弹出「奇遇宝箱 · 免费三选一」（不消耗也不重置当前经验条；低血 <45% 保底含 1 张高性价比回复/生命卡）
     if (state.chest && state.chest.pendingOpens > 0) {
       state.chest.pendingOpens -= 1;
       setPauseState(true, 'levelup');
-      var chestChoices = Game.Combat.rollUpgradeChoices(state);
+      var chestChoices = Game.Combat.rollUpgradeChoices(state, { source: 'chest' });
       if (Game.UI) {
         Game.UI.forceRefresh(state);
         Game.UI.showUpgradeModal(state, chestChoices, 'chest', {
@@ -536,7 +539,7 @@
       if (Game.Audio) {
         Game.Audio.playLevelUp();
       }
-      var choices = Game.Combat.rollUpgradeChoices(state);
+      var choices = Game.Combat.rollUpgradeChoices(state, { source: 'levelup' });
       if (Game.UI) {
         Game.UI.forceRefresh(state);
         Game.UI.showUpgradeModal(state, choices, 'levelup', {
@@ -568,6 +571,7 @@
       }
     }
     var nextChoices = Game.Combat.rollUpgradeChoices(state, {
+      source: 'chest',
       excludeIds: excludeIds,
       preferHighTier: true
     });
@@ -650,6 +654,20 @@
     enterResult(false, 'defeat');
   }
 
+  function prepareStageAssets(stageNum) {
+    var targetStage = stageNum || (state.meta ? state.meta.currentStage : 1);
+    if (Game.Renderer && Game.Renderer.prepareStage) {
+      Game.Renderer.prepareStage(targetStage);
+    }
+    if (Game.CharacterRig && Game.CharacterRig.prepareStage) {
+      Game.CharacterRig.prepareStage(targetStage);
+    }
+  }
+
+  function requestRedraw() {
+    canvasNeedsRedraw = true;
+  }
+
   function handleReadySwitchStage(delta) {
     if (state.pauseReason !== 'ready' || !state.meta) {
       return;
@@ -663,6 +681,7 @@
       return;
     }
     state.meta.currentStage = nextStage;
+    prepareStageAssets(nextStage);
     if (Game.Combat) {
       Game.Combat.reset(state);
       state.progression.expToNext = Game.Combat.getExpForLevel(state.progression.level);
@@ -689,6 +708,7 @@
     if (Game.UI) {
       Game.UI.hideReadyModal();
     }
+    prepareStageAssets(state.meta ? state.meta.currentStage : 1);
     consumePendingBlessingIfAny();
     resetFpsWindow();
     if (Game.Input) {
@@ -696,6 +716,9 @@
     }
     if (!openNextUpgradeIfPending(false)) {
       setPauseState(false, '');
+    }
+    if (Game.CharacterRig && Game.CharacterRig.scheduleStageBossLazyLoad) {
+      Game.CharacterRig.scheduleStageBossLazyLoad();
     }
     if (Game.UI) {
       Game.UI.forceRefresh(state);
@@ -706,6 +729,7 @@
     var opts = options || {};
     var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
     resetStateInPlace(state, stageNum);
+    prepareStageAssets(state.meta ? state.meta.currentStage : stageNum);
     if (opts.withBuffer) {
       state.stageBufferTimer = uiQueueCfg.STAGE_ENTRY_BUFFER_SECONDS || 1.0;
     }
@@ -723,6 +747,9 @@
       Game.Input.reset();
     }
     setPauseState(false, '');
+    if (Game.CharacterRig && Game.CharacterRig.scheduleStageBossLazyLoad) {
+      Game.CharacterRig.scheduleStageBossLazyLoad();
+    }
     if (Game.UI) {
       Game.UI.reset(state);
     }
@@ -1297,6 +1324,9 @@
       ro.observe(document.documentElement);
     }
 
+    // 进入准备页时仅按当前关卡预加载「该关地砖 + 该关 3 种小怪」，不预载 Boss 或其他生态贴图
+    prepareStageAssets(state.meta ? state.meta.currentStage : 1);
+
     // 页面加载完成后先停在轻量「关卡准备确认层」，不提前刷怪也不开始倒计时，玩家点击「开始第 X 关」再正式开战
     setPauseState(true, 'ready');
     if (Game.UI) {
@@ -1309,11 +1339,6 @@
     running = true;
     lastTimestamp = 0;
     rafId = window.requestAnimationFrame(frameLoop);
-
-    // 进入游戏后再后台错峰异步加载 cat_lv5 / cat_lv10 / cat_lv15 / boss_cat，缩短首屏等待
-    if (Game.CharacterRig && Game.CharacterRig.scheduleLazyLoads) {
-      Game.CharacterRig.scheduleLazyLoads();
-    }
   }
 
   function stop() {
@@ -1332,7 +1357,8 @@
     nextStage: handleNextStage,
     startStage: startStage,
     confirmReady: handleReadyStart,
-    switchReadyStage: handleReadySwitchStage
+    switchReadyStage: handleReadySwitchStage,
+    requestRedraw: requestRedraw
   };
 
   if (document.readyState === 'loading') {

@@ -111,6 +111,21 @@
       SKIP_OUTER_GLOW_PASS: true
     },
 
+    // v1.9.1 后期与 Boss 段高密度战斗渲染保护（同屏怪物 > 60 或 Boss 在场时自动启用，零改动前 30 秒体验）
+    HIGH_DENSITY_GUARD: {
+      ENABLED: true,
+      ENEMY_COUNT_THRESHOLD: 60, // 同屏存活怪物 > 60 触发
+      ACTIVATE_ON_BOSS: true, // Boss 在场时自动启用
+      FLOATING_TEXT_HARD_CAP: 16, // 高密度战斗飘字硬上限压低至 16（优先保暴击/Boss/大招/回血）
+      NORMAL_TEXT_SOFT_CAP: 10, // 普通小额飘字软上限收紧至 10，预留至少 6 槽给高优伤害
+      SAME_FRAME_MERGE_RADIUS: 40, // 相邻 40px 同帧跳伤合并为 1 条
+      PARTICLE_HARD_CAP: 80, // 粒子硬上限动态收紧至 80
+      DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
+      MAX_LIGHTER_CALLS_PER_FRAME: 24, // 单帧 globalCompositeOperation = 'lighter' 严格上限
+      GROUND_ZONE_MAX_VISIBLE: 8, // 同屏地面 DoT 贴图硬上限不超过 8 张
+      GROUND_ZONE_NO_OVERLAP_RADIUS: 78 // 禁止原地叠绘的最小中心间距（px）
+    },
+
     // 地面 DoT 区域降噪透明度配置（Lv.3 约 0.42~0.46；Lv.4~5 进一步压低至 0.35~0.42，杜绝满级糊屏）
     GROUND_ZONE_VISUAL: {
       BASE_ALPHA: 0.42,
@@ -169,7 +184,10 @@
       ORIGIN_LINE_WIDTH: 1.8,
       VIGNETTE_INNER_RATIO: 0.36,
       VIGNETTE_OUTER_RATIO: 0.88,
-      VIGNETTE_EDGE_COLOR: 'rgba(3, 6, 10, 0.62)'
+      VIGNETTE_EDGE_COLOR: 'rgba(3, 6, 10, 0.62)',
+      MAP_TILE_SIZE: 256,
+      MAP_TILE_ALPHA: 1.0,
+      MAP_TILE_BLEED_PADDING: 32
     },
 
     // 第 5 层：主角（Q 版橘猫）基础属性、受击反馈与矢量绘制配置
@@ -447,10 +465,62 @@
       FRAME_COUNT: 4,
       HERO_WALK_PHASE_TO_FRAME: 0.92, // walkPhase 驱动 0->1->2->3->0 平滑步频系数
       HERO_FLY_IDLE_FPS: 5.2, // Lv.15 圣尊橘神待机羽翼扇动帧率
-      LAZY_LOAD_START_DELAY_MS: 800, // 进入游戏后延迟启动后台懒加载
+      LAZY_LOAD_START_DELAY_MS: 800, // 进入战斗后延迟启动高阶主角后台懒加载
       LAZY_LOAD_STAGGER_MS: 450, // 每张懒加载资产错峰间隔
+      BOSS_LAZY_LOAD_DELAY_MS: 1200, // 进入战斗后后台异步加载当前关 Boss 贴图
       HERO_HIT_FLASH_TINT: 'rgba(255, 72, 92, 0.56)',
       MONSTER_HIT_FLASH_TINT: 'rgba(255, 255, 255, 0.90)',
+      // 5 大生态敌人贴图套系（按关懒加载，严禁启动时全量加载）
+      ENEMY_THEMES: {
+        shadow: {
+          swarm: 'assets/sprites/mob_swarm.png',
+          charger: 'assets/sprites/mob_charger.png',
+          tank: 'assets/sprites/mob_tank.png',
+          boss: 'assets/sprites/boss_cat.png'
+        },
+        poison: {
+          swarm: 'assets/sprites/mob_poison_swarm.png',
+          charger: 'assets/sprites/mob_poison_charger.png',
+          tank: 'assets/sprites/mob_poison_tank.png',
+          boss: 'assets/sprites/boss_poison.png'
+        },
+        frost: {
+          swarm: 'assets/sprites/mob_frost_swarm.png',
+          charger: 'assets/sprites/mob_frost_charger.png',
+          tank: 'assets/sprites/mob_frost_tank.png',
+          boss: 'assets/sprites/boss_frost.png'
+        },
+        lava: {
+          swarm: 'assets/sprites/mob_lava_swarm.png',
+          charger: 'assets/sprites/mob_lava_charger.png',
+          tank: 'assets/sprites/mob_lava_tank.png',
+          boss: 'assets/sprites/boss_lava.png'
+        },
+        void: {
+          swarm: 'assets/sprites/mob_void_swarm.png',
+          charger: 'assets/sprites/mob_void_charger.png',
+          tank: 'assets/sprites/mob_void_tank.png',
+          boss: 'assets/sprites/boss_void.png'
+        }
+      },
+      // 零新增包体关卡变体配置（第2关暗紫精英光晕 / 第3关离屏一次性猩红暖色烘焙）
+      STAGE_VARIANTS: {
+        shadow_elite: {
+          mode: 'elite_aura',
+          auraFill: 'rgba(138, 62, 232, 0.24)',
+          auraStroke: 'rgba(196, 128, 255, 0.42)',
+          auraScaleX: 0.42,
+          auraScaleY: 0.22,
+          auraOffsetY: -0.10,
+          bossAuraFill: 'rgba(164, 72, 255, 0.26)',
+          bossAuraStroke: 'rgba(216, 148, 255, 0.48)'
+        },
+        crimson_tint: {
+          mode: 'offscreen_tint',
+          tintColor: 'rgba(208, 34, 52, 0.36)',
+          rimHighlightColor: 'rgba(255, 118, 86, 0.16)'
+        }
+      },
       ASSETS: {
         cat_lv1: {
           path: 'assets/sprites/cat_lv1.png',
@@ -494,7 +564,7 @@
           drawSize: 44, // 对应碰撞半径 11px（~3.0x 视觉实高）
           anchorY: 0.88,
           bakeFrameSize: 96,
-          lazy: false,
+          lazy: true,
           phaseScale: 1.05
         },
         charger: {
@@ -502,7 +572,7 @@
           drawSize: 76, // 对应碰撞半径 15px（修长四足恶兽）
           anchorY: 0.80,
           bakeFrameSize: 112,
-          lazy: false,
+          lazy: true,
           phaseScale: 1.25
         },
         tank: {
@@ -510,7 +580,7 @@
           drawSize: 78, // 对应碰撞半径 23px（厚重魁梧石魔）
           anchorY: 0.93,
           bakeFrameSize: 128,
-          lazy: false,
+          lazy: true,
           phaseScale: 0.85
         },
         boss: {
@@ -650,6 +720,23 @@
         BG_COLOR: 'rgba(42, 26, 8, 0.88)',
         BORDER_COLOR: '#FFE066',
         ARROW_COLOR: '#FFF2A8'
+      },
+      // v1.9.1 低血量宝箱三选一保底回复/生命卡（血量 < 45% 时保底包含 1 张高性价比回复或生命卡）
+      LOW_HP_GUARANTEE: {
+        ENABLED: true,
+        HP_RATIO_THRESHOLD: 0.45,
+        HEAL_CARD: {
+          id: 'chest_low_hp_fish_feast',
+          key: 'fallback_heal',
+          name: '秘制小鱼干大餐',
+          badgeText: '低血保底',
+          desc: '回复 35% 最大生命（至少 40 HP）并提升 +10 最大生命',
+          accentColor: '#63E69A',
+          badgeBg: 'rgba(99, 230, 154, 0.20)',
+          healRatio: 0.35,
+          minHealFlat: 40,
+          maxHpFlat: 10
+        }
       }
     },
 
@@ -1049,7 +1136,7 @@
       BURST_PARTICLE_COUNT: 32
     },
 
-    // 关底 Boss 基础配置（v1.8 校准：第 1 关基础血量 4400 / 接触伤害 20 / 二阶段 20% 全体减伤护盾 / 超 Lv.15 每级 +10% / Boss 战普通小怪上限 25）
+    // 关底 Boss 基础配置（v1.9.1 校准：第 1 关及后续关卡基础血量统一下调 10% 至 3960 / 接触伤害 20 / 二阶段 20% 减伤护盾）
     BOSS: {
       NAME: '暗影猫王',
       WARNING_REMAINING_SECONDS: 40, // 02:20（倒计时剩 00:40，Boss 登场前 10 秒）弹出暗红预警横幅
@@ -1057,7 +1144,7 @@
       SPAWN_OFFSET_Y: -310,
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 340,
-      MAX_HP: 4400, // 第 1 关校准基础血量（目标 Lv.15~17 玩家 25~35 秒紧张击杀）
+      MAX_HP: 3960, // v1.9.1：4400 -> 3960（第 1 关及后续关卡 Boss 基础血量统一下调 10%）
       DYNAMIC_HP_START_LEVEL: 15,
       DYNAMIC_HP_PER_LEVEL: 0.10, // 超过 Lv.15 每级额外 +10% 血量：1 + Math.max(0, playerLevel - 15) * 0.10
       GROUND_DOT_DAMAGE_RESIST: 0.25, // 对冰霜/火海/雷电网地面 DoT 具备 25% 减伤抗性
@@ -1179,13 +1266,33 @@
       BLESSING_AD_DURATION: 0.5
     },
 
-    // 死亡模拟看广告复活配置（每局限 1 次）
+    // v1.9.1 失败结算页针对性复盘提示配置（已成型武器等级 + 动态复盘建议）
+    RESULT_REVIEW: {
+      BOSS_NEAR_KILL_PCT: 15, // Boss 剩余 <= 15% 时给出斩杀冲刺建议
+      BOSS_PHASE2_PCT: 50, // Boss 剩余 <= 50%（二阶段）建议
+      EARLY_DEFEAT_SECONDS: 60, // 开局前 60 秒内阵亡提示
+      LOW_WEAPON_MAX_LV: 3, // 最高武器等级 < 3 时提示集中升级
+      TIPS: {
+        BOSS_NEAR_KILL: '只差最后一口气！优先升级核心输出或留大招斩杀二阶段',
+        BOSS_PHASE2: '已打进二阶段！留意红线冲锋走位，把大招留到护盾期集中爆发',
+        BOSS_PHASE1: 'Boss 血量较厚：中后期优先把 1~2 把主力武器冲到满级觉醒',
+        EARLY_SWARM: '前期承压偏高：开局先绕圈拾取经验豆，优先强化飞剑或冰霜保命',
+        UNFOCUSED_BUILD: '火力偏分散：升级优先把 1~2 把核心武器拉到 Lv.4~5 质变',
+        PRE_BOSS_SURVIVE: '即将迎来关底 Boss！低血时留意坦克小鱼干与宝箱回复，留好大招进场'
+      }
+    },
+
+    // 死亡模拟看广告复活配置（每局限 1 次；v1.9.1 无敌延至 3.0s，复活清全屏冲锋预警与 Boss 影卫）
     REVIVE: {
       MAX_USES: 1,
       AD_LOAD_DURATION: 0.5, // 点击后模拟 0.5 秒加载
-      INVULN_DURATION: 2.0, // 复活后 2 秒无敌帧
+      INVULN_DURATION: 3.0, // v1.9.1：复活后无敌时间延长至 3.0 秒
       CLEAR_RADIUS: 245, // 清空主角周围小怪范围
       BOSS_SAFE_DISTANCE: 220, // 复活时将贴身 Boss 推至安全距离外（不清空 Boss）
+      CLEAR_ALL_CHARGER_TELEGRAPHS: true, // 复活瞬间彻底清除全屏敌方冲锋预警与冲锋态
+      CLEAR_BOSS_SUMMONED_MINIONS: true, // 复活瞬间彻底清除全屏 Boss 召唤影卫
+      INTERRUPT_BOSS_CHARGE: true, // 复活瞬间无论距离均打断 Boss 当前冲锋预警/冲锋
+      BOSS_POST_REVIVE_CHARGE_COOLDOWN: 2.4, // 复活后 Boss 短暂暂缓下一次冲锋，避免二次被秒
       WAVE_RADIUS: 260,
       WAVE_DURATION: 0.58,
       WAVE_FILL_COLOR: 'rgba(94, 242, 168, 0.16)',
@@ -1194,7 +1301,7 @@
       SPARK_COLOR: '#8EFFC4'
     },
 
-    // 回血药掉落与磁吸拾取配置（走对象池，低概率掉落，靠近磁吸回血并飘绿字）
+    // 回血药与低血小鱼干掉落配置（走对象池，靠近磁吸回血并飘绿字）
     POTION: {
       DROP_CHANCE: 0.028, // 普通怪死亡 2.8% 低概率掉落
       MAX_GROUND_POTIONS: 20,
@@ -1210,6 +1317,26 @@
       BOB_AMP: 2.4,
       SPARK_COUNT: 8,
       SPARK_COLOR: '#6EFFA8',
+      // v1.9.1 低血续航：玩家血量 < 45% 时击杀坦克/精英怪 15% 概率掉落回血小鱼干（+18 HP）
+      LOW_HP_FISH_DROP: {
+        ENABLED: true,
+        HP_RATIO_THRESHOLD: 0.45,
+        DROP_CHANCE: 0.15,
+        HEAL_AMOUNT: 18,
+        ELIGIBLE_ENEMY_TYPES: ['tank', 'elite'],
+        SPARK_COLOR: '#FFD57A',
+        VISUAL: {
+          WIDTH: 22,
+          HEIGHT: 13,
+          SPRITE_SCALE: 2,
+          BODY_COLOR: '#FFAD42',
+          HIGHLIGHT_COLOR: '#FFF1B8',
+          RIM_COLOR: '#6E3208',
+          TAIL_COLOR: '#F07E26',
+          EYE_COLOR: '#24120A',
+          GLOW_COLOR: 'rgba(255, 206, 98, 0.44)'
+        }
+      },
       VISUAL: {
         RADIUS: 10,
         SPRITE_SCALE: 2,
@@ -1353,6 +1480,11 @@
       CROSS_STAGE_OPENING_DENSITY_FACTOR: 0.90, // 开局刷怪密度起跳：max(1.0, prevStage.spawnDensityMult * 0.90)
       CROSS_STAGE_OPENING_DAMAGE_FACTOR: 0.85, // 开局怪物伤害起跳：max(1.0, prevStageDmgMult * 0.85)
       CROSS_STAGE_OPENING_HP_FACTOR: 0.85, // 开局怪物血量起跳：max(1.0, prevStage.enemyHpMult * 0.85)
+      // v1.9.1 第 4 关起开局前 60 秒刷怪密度与怪物伤害再下调 10%
+      LATE_STAGE_OPENING_START_STAGE: 4,
+      LATE_STAGE_OPENING_DURATION: 60,
+      LATE_STAGE_OPENING_DENSITY_MULT: 0.90,
+      LATE_STAGE_OPENING_DAMAGE_MULT: 0.90,
       // 随时间波次增长的基础血量倍率（前 60s 温和递增，保前期清怪爽感）
       TIME_HP_TIMELINE: [
         { time: 0, hpMult: 1.00 },
@@ -1485,7 +1617,7 @@
         boss: {
           key: 'boss',
           name: '暗影猫王',
-          maxHp: 4400,
+          maxHp: 3960,
           speed: 90,
           radius: 42,
           contactDamage: 20,
@@ -1529,12 +1661,15 @@
       ]
     },
 
-    // 1~10 关递进配置（v1.3：深青黑/暗雾系仙侠竞技场，网格透明度统一压暗约 30% 衬托霓虹光效）
+    // 1~10 关递进配置（全 10 关专属无缝深色地砖 + 5 大生态怪物套系按关懒加载 + 零新增包体变体）
     STAGES: [
       {
         stage: 1,
         arenaName: '暗影竞技场',
         bossName: '暗影猫王',
+        enemyTheme: 'shadow',
+        enemyVariant: null,
+        mapTile: 'assets/maps/tile_lv1.png',
         enemyHpMult: 1.00,
         bossHpMult: 1.00,
         spawnDensityMult: 1.00,
@@ -1550,8 +1685,11 @@
       },
       {
         stage: 2,
-        arenaName: '幽冥回廊',
-        bossName: '幽冥爪皇',
+        arenaName: '幽影回廊',
+        bossName: '幽影猫王',
+        enemyTheme: 'shadow',
+        enemyVariant: 'shadow_elite',
+        mapTile: 'assets/maps/tile_lv2.png',
         enemyHpMult: 1.25,
         bossHpMult: 1.35,
         spawnDensityMult: 1.05,
@@ -1569,6 +1707,9 @@
         stage: 3,
         arenaName: '猩红斗兽场',
         bossName: '猩红影尊',
+        enemyTheme: 'shadow',
+        enemyVariant: 'crimson_tint',
+        mapTile: 'assets/maps/tile_lv3.png',
         enemyHpMult: 1.50,
         bossHpMult: 1.70,
         spawnDensityMult: 1.10,
@@ -1586,6 +1727,9 @@
         stage: 4,
         arenaName: '翠毒古墓',
         bossName: '翠毒魔喵',
+        enemyTheme: 'poison',
+        enemyVariant: null,
+        mapTile: 'assets/maps/tile_lv4.png',
         enemyHpMult: 1.75,
         bossHpMult: 2.05,
         spawnDensityMult: 1.15,
@@ -1601,25 +1745,31 @@
       },
       {
         stage: 5,
-        arenaName: '烬炎熔渊',
-        bossName: '烬炎黑豹',
+        arenaName: '霜裂冻原',
+        bossName: '霜翼猫皇',
+        enemyTheme: 'frost',
+        enemyVariant: null,
+        mapTile: 'assets/maps/tile_lv5.png',
         enemyHpMult: 2.00,
         bossHpMult: 2.40,
         spawnDensityMult: 1.20,
         theme: {
-          bgColor: '#120C0A',
-          mistCenterColor: 'rgba(58, 30, 16, 0.24)',
-          tileAltColor: 'rgba(248, 162, 88, 0.014)',
-          gridLineColor: 'rgba(218, 142, 84, 0.075)',
-          majorGridLineColor: 'rgba(248, 168, 100, 0.15)',
-          intersectionDotColor: 'rgba(255, 198, 138, 0.19)',
-          originColor: 'rgba(255, 186, 98, 0.12)'
+          bgColor: '#09111A',
+          mistCenterColor: 'rgba(22, 48, 72, 0.24)',
+          tileAltColor: 'rgba(118, 206, 246, 0.014)',
+          gridLineColor: 'rgba(104, 178, 220, 0.075)',
+          majorGridLineColor: 'rgba(134, 210, 248, 0.15)',
+          intersectionDotColor: 'rgba(176, 232, 255, 0.19)',
+          originColor: 'rgba(154, 228, 255, 0.12)'
         }
       },
       {
         stage: 6,
-        arenaName: '极寒霜渊',
-        bossName: '霜渊魅影',
+        arenaName: '寒冰圣殿',
+        bossName: '霜翼猫皇',
+        enemyTheme: 'frost',
+        enemyVariant: null,
+        mapTile: 'assets/maps/tile_lv6.png',
         enemyHpMult: 2.25,
         bossHpMult: 2.75,
         spawnDensityMult: 1.24,
@@ -1635,65 +1785,77 @@
       },
       {
         stage: 7,
-        arenaName: '虚空星台',
-        bossName: '虚空猫帝',
+        arenaName: '黑曜火山',
+        bossName: '炼狱炎魔猫',
+        enemyTheme: 'lava',
+        enemyVariant: null,
+        mapTile: 'assets/maps/tile_lv7.png',
         enemyHpMult: 2.50,
         bossHpMult: 3.10,
         spawnDensityMult: 1.28,
         theme: {
-          bgColor: '#090B19',
-          mistCenterColor: 'rgba(24, 30, 70, 0.24)',
-          tileAltColor: 'rgba(128, 148, 248, 0.015)',
-          gridLineColor: 'rgba(118, 138, 228, 0.08)',
-          majorGridLineColor: 'rgba(150, 168, 248, 0.16)',
-          intersectionDotColor: 'rgba(190, 200, 255, 0.20)',
-          originColor: 'rgba(182, 196, 255, 0.12)'
+          bgColor: '#120B09',
+          mistCenterColor: 'rgba(58, 28, 16, 0.24)',
+          tileAltColor: 'rgba(248, 146, 86, 0.014)',
+          gridLineColor: 'rgba(216, 128, 78, 0.075)',
+          majorGridLineColor: 'rgba(248, 152, 92, 0.15)',
+          intersectionDotColor: 'rgba(255, 186, 128, 0.19)',
+          originColor: 'rgba(255, 168, 94, 0.12)'
         }
       },
       {
         stage: 8,
-        arenaName: '炼狱铜殿',
-        bossName: '炼狱狮王',
+        arenaName: '炼狱熔炉',
+        bossName: '炼狱炎魔猫',
+        enemyTheme: 'lava',
+        enemyVariant: null,
+        mapTile: 'assets/maps/tile_lv8.png',
         enemyHpMult: 2.75,
         bossHpMult: 3.45,
         spawnDensityMult: 1.32,
         theme: {
-          bgColor: '#100E0A',
-          mistCenterColor: 'rgba(54, 42, 20, 0.22)',
-          tileAltColor: 'rgba(236, 192, 102, 0.014)',
-          gridLineColor: 'rgba(196, 160, 94, 0.075)',
-          majorGridLineColor: 'rgba(232, 192, 114, 0.15)',
-          intersectionDotColor: 'rgba(248, 218, 146, 0.19)',
-          originColor: 'rgba(255, 214, 112, 0.12)'
+          bgColor: '#110B0A',
+          mistCenterColor: 'rgba(62, 24, 22, 0.22)',
+          tileAltColor: 'rgba(244, 134, 92, 0.014)',
+          gridLineColor: 'rgba(208, 118, 86, 0.075)',
+          majorGridLineColor: 'rgba(242, 142, 102, 0.15)',
+          intersectionDotColor: 'rgba(255, 178, 138, 0.19)',
+          originColor: 'rgba(255, 176, 108, 0.12)'
         }
       },
       {
         stage: 9,
-        arenaName: '蚀月神域',
-        bossName: '蚀月魔神',
+        arenaName: '星界废墟',
+        bossName: '终焉虚空猫神',
+        enemyTheme: 'void',
+        enemyVariant: null,
+        mapTile: 'assets/maps/tile_lv9.png',
         enemyHpMult: 3.00,
         bossHpMult: 3.80,
         spawnDensityMult: 1.36,
         theme: {
-          bgColor: '#110915',
-          mistCenterColor: 'rgba(56, 22, 58, 0.24)',
-          tileAltColor: 'rgba(248, 112, 204, 0.015)',
-          gridLineColor: 'rgba(210, 106, 180, 0.08)',
-          majorGridLineColor: 'rgba(242, 134, 212, 0.16)',
-          intersectionDotColor: 'rgba(248, 172, 228, 0.20)',
-          originColor: 'rgba(255, 154, 216, 0.12)'
+          bgColor: '#0A0B18',
+          mistCenterColor: 'rgba(28, 30, 70, 0.24)',
+          tileAltColor: 'rgba(154, 162, 246, 0.015)',
+          gridLineColor: 'rgba(132, 142, 224, 0.08)',
+          majorGridLineColor: 'rgba(182, 172, 248, 0.16)',
+          intersectionDotColor: 'rgba(232, 208, 154, 0.20)',
+          originColor: 'rgba(238, 202, 126, 0.12)'
         }
       },
       {
         stage: 10,
-        arenaName: '终焉王座',
-        bossName: '终焉暗影尊主',
+        arenaName: '终焉猫神殿',
+        bossName: '终焉虚空猫神',
+        enemyTheme: 'void',
+        enemyVariant: null,
+        mapTile: 'assets/maps/tile_lv10.png',
         enemyHpMult: 3.25,
         bossHpMult: 4.15,
         spawnDensityMult: 1.40,
         theme: {
-          bgColor: '#0B0B10',
-          mistCenterColor: 'rgba(48, 38, 22, 0.24)',
+          bgColor: '#0E0A14',
+          mistCenterColor: 'rgba(54, 34, 66, 0.24)',
           tileAltColor: 'rgba(248, 210, 108, 0.016)',
           gridLineColor: 'rgba(216, 176, 88, 0.082)',
           majorGridLineColor: 'rgba(248, 206, 110, 0.17)',
