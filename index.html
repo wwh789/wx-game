@@ -151,7 +151,10 @@
       <!-- 轻量关卡准备确认层（零毛玻璃纯静态半透明遮罩；加载完暂停等待玩家点击开战） -->
       <div id="ready-modal" class="modal-backdrop ready-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="ready-title">
         <div class="modal-panel ready-panel">
-          <span class="ready-kicker">ORANGE CAT SURVIVOR</span>
+          <div class="ready-top-bar">
+            <span class="ready-kicker">ORANGE CAT SURVIVOR</span>
+            <button id="btn-ready-fullscreen" class="ready-fs-btn is-prominent" type="button">⛶ 全屏畅玩</button>
+          </div>
           <h1 id="ready-title" class="ready-game-title">橘猫割草</h1>
           <div class="ready-stage-switcher">
             <button id="btn-ready-prev" class="ready-stage-nav" type="button" aria-label="上一关">◀</button>
@@ -171,8 +174,7 @@
           <div id="ready-blessing-badge" class="ready-blessing-badge is-hidden">下局开局赐福已激活：进场免费三选一</div>
           <button id="btn-ready-start" class="primary-btn ready-start-btn" type="button">开始第 1 关</button>
           <div class="ready-footer-row">
-            <div class="ready-hint">拖动屏幕移动 · 02:30 斩杀关底 Boss 通关</div>
-            <button id="btn-ready-fullscreen" class="ready-fs-btn" type="button">全屏畅玩</button>
+            <div class="ready-hint">拖动屏幕移动 · 击败关底 Boss 即可通关</div>
           </div>
         </div>
       </div>

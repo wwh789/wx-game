@@ -676,10 +676,18 @@
       c.restore();
     }
 
-    // 3. 绘制当前关 Boss 4 帧序列帧（向左移动水平镜像，受击切换预烘焙纯白剪影）
+    // 3. 绘制当前关 Boss 高对比轮廓光环 + 4 帧序列帧（确保满屏技能特效下 Boss 本体全程清晰可辨）
     if (!slot || !slot.loaded) {
       return;
     }
+    c.save();
+    c.strokeStyle = isPhase2 ? 'rgba(255, 76, 132, 0.92)' : 'rgba(255, 206, 84, 0.86)';
+    c.lineWidth = isPhase2 ? 3.2 : 2.6;
+    c.beginPath();
+    c.ellipse(drawX, drawY, r * 1.18, r * 1.12, 0, 0, TWO_PI);
+    c.stroke();
+    c.restore();
+
     var cfg = getSheetCfg();
     var spec = slot.spec;
     var frameCount = cfg.FRAME_COUNT || 4;

@@ -1990,18 +1990,45 @@
     }
   }
 
-  // ---- 第 6 层：关底 Boss「暗影猫王」（严格压过所有地面 DoT、普通怪物与技能特效层，且位于主角之下） ----
+  // ---- 第 6 层：关底 Boss + 精英领主置顶描边（严格压过所有地面 DoT、普通怪物与技能特效层，且位于主角之下） ----
   function renderLayer6Boss(c, state) {
-    if (!state || !state.boss || !state.boss.active || !state.boss.entity || !state.boss.entity.active) {
-      return;
-    }
-    var bossToDraw = state.boss.entity;
     var cfg = Game.CONFIG;
     var w = cfg.CANVAS.DESIGN_WIDTH;
     var h = cfg.CANVAS.DESIGN_HEIGHT;
     var viewLeft = state.camera.x - w * 0.5;
     var viewTop = state.camera.y - h * 0.5;
     var cullPad = cfg.ENEMIES.SEPARATION.VIEW_CULL_PADDING;
+
+    // 6a. 精英领主置顶重绘高对比金/红描边环，确保满屏特效下精英不被遮挡
+    var ePool = Game.Combat && Game.Combat.getEnemyPool ? Game.Combat.getEnemyPool() : null;
+    if (ePool && ePool.activeCount > 0) {
+      var eItems = ePool.items;
+      var eCount = ePool.activeCount;
+      var rigE = Game.CharacterRig;
+      for (var ei = 0; ei < eCount; ei++) {
+        var el = eItems[ei];
+        if (!el.isElite || el.type === 'boss') continue;
+        var ex = el.x - viewLeft;
+        var ey = el.y - viewTop;
+        var er = el.radius;
+        if (ex < -er - cullPad || ex > w + er + cullPad || ey < -er - cullPad || ey > h + er + cullPad) continue;
+        c.save();
+        c.strokeStyle = el.affix === 'frenzy' ? 'rgba(255, 86, 118, 0.94)' : 'rgba(255, 218, 86, 0.94)';
+        c.lineWidth = 2.8;
+        c.beginPath();
+        c.arc(ex, ey, er * 1.18, 0, TWO_PI);
+        c.stroke();
+        if (rigE && rigE.drawBakedMonster) {
+          rigE.drawBakedMonster(c, el.type, ex, ey + er * 0.68, el.facingSign, el.animPhase, 1, 1, el.hitFlash > 0, false, state);
+        }
+        c.restore();
+      }
+    }
+
+    if (!state || !state.boss || !state.boss.active || !state.boss.entity || !state.boss.entity.active) {
+      return;
+    }
+    var bossToDraw = state.boss.entity;
     var bsx = bossToDraw.x - viewLeft;
     var bsy = bossToDraw.y - viewTop;
     var br = bossToDraw.radius;
@@ -2758,16 +2785,8 @@
     c.restore();
   }
 
-  // ---- 辅助：屏外奇遇宝箱边缘金色指向箭头 ----
+  // ---- 辅助：屏外奇遇宝箱与关底 Boss 边缘指向箭头 ----
   function renderOffscreenChestArrows(c, state) {
-    if (!Game.Combat || !Game.Combat.getChestPool) {
-      return;
-    }
-    var cPool = Game.Combat.getChestPool();
-    if (!cPool || cPool.activeCount === 0) {
-      return;
-    }
-
     var cfg = Game.CONFIG;
     var w = cfg.CANVAS.DESIGN_WIDTH;
     var h = cfg.CANVAS.DESIGN_HEIGHT;
@@ -2780,6 +2799,61 @@
     var maxX = w - ea.MARGIN_X;
     var minY = ea.MARGIN_TOP;
     var maxY = h - ea.MARGIN_BOTTOM;
+
+    // 1. 关底 Boss 离屏醒目猩红方向箭头（严格保留防丢失 Boss 位置）
+    var activeBoss = state && state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
+      ? state.boss.entity
+      : null;
+    if (activeBoss) {
+      var bsx = activeBoss.x - viewLeft;
+      var bsy = activeBoss.y - viewTop;
+      if (bsx < 10 || bsx > w - 10 || bsy < 10 || bsy > h - 10) {
+        var bAng = Math.atan2(bsy - cyCenter, bsx - cxCenter);
+        var bCos = Math.cos(bAng);
+        var bSin = Math.sin(bAng);
+        var btX = bCos > 0.0001 ? (maxX - cxCenter) / bCos : (bCos < -0.0001 ? (minX - cxCenter) / bCos : 1e9);
+        var btY = bSin > 0.0001 ? (maxY - cyCenter) / bSin : (bSin < -0.0001 ? (minY - cyCenter) / bSin : 1e9);
+        var btHit = btX < btY ? btX : btY;
+        var bax = Math.max(minX, Math.min(maxX, cxCenter + bCos * btHit));
+        var bay = Math.max(minY, Math.min(maxY, cyCenter + bSin * btHit));
+        var br = ea.RADIUS + 2;
+        c.save();
+        c.fillStyle = 'rgba(42, 8, 18, 0.92)';
+        c.strokeStyle = '#FF4C72';
+        c.lineWidth = 2.6;
+        c.beginPath();
+        c.arc(bax, bay, br, 0, TWO_PI);
+        c.fill();
+        c.stroke();
+        c.fillStyle = '#FFE48C';
+        c.font = '900 10px system-ui, sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText('BOSS', bax, bay + 0.5);
+        var bTip = br + ea.ARROW_SIZE + 2;
+        var bBase = br + 2;
+        var bSide = ea.ARROW_SIZE * 0.68;
+        c.fillStyle = '#FF4C72';
+        c.strokeStyle = '#3A0612';
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.moveTo(bax + bCos * bTip, bay + bSin * bTip);
+        c.lineTo(bax + bCos * bBase - bSin * bSide, bay + bSin * bBase + bCos * bSide);
+        c.lineTo(bax + bCos * bBase + bSin * bSide, bay + bSin * bBase - bCos * bSide);
+        c.closePath();
+        c.fill();
+        c.stroke();
+        c.restore();
+      }
+    }
+
+    if (!Game.Combat || !Game.Combat.getChestPool) {
+      return;
+    }
+    var cPool = Game.Combat.getChestPool();
+    if (!cPool || cPool.activeCount === 0) {
+      return;
+    }
 
     var items = cPool.items;
     var count = cPool.activeCount;

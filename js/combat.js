@@ -308,11 +308,15 @@
   }
 
   function getPlayerAtkMult(state) {
-    var bonusPerClear = Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0;
+    var cfg = Game.CONFIG;
+    var bonusPerClear = cfg.PERMA_ATK_BONUS_PER_CLEAR || 0;
     var clears = state && state.meta ? state.meta.clearedStageCount : 0;
     if (clears < 0) clears = 0;
     var dailyPct = state && state.meta ? (state.meta.dailyBonusAtkPct || 0) : 0;
-    var permaMult = 1 + clears * bonusPerClear + (dailyPct / 100);
+    var capPct = cfg.META_ATTACK_CAP_PCT !== undefined ? cfg.META_ATTACK_CAP_PCT : 24;
+    var rawMetaBonusPct = clears * bonusPerClear * 100 + dailyPct;
+    var cappedMetaBonusPct = rawMetaBonusPct > capPct ? capPct : rawMetaBonusPct;
+    var permaMult = 1 + cappedMetaBonusPct / 100;
     var runPct = state && state.endgameBuffs ? (state.endgameBuffs.damagePct || 0) : 0;
     return permaMult * (1 + runPct / 100);
   }
@@ -1769,10 +1773,9 @@
     var bossName = state.boss.name || getStageConfig(state).bossName || bossCfg.NAME;
     state.boss.phase = 2;
     bossEntity.bossPhase = 2;
+    bossEntity.phase2ArmorTimer = (p2 && p2.ROAR_ARMOR_DURATION) || 3.2;
     bossEntity.speed = bossCfg.SPEED_P2;
-    if (bossEntity.chargeCooldown > bossCfg.CHARGE.COOLDOWN_P2 * 0.5) {
-      bossEntity.chargeCooldown = bossCfg.CHARGE.COOLDOWN_P2 * 0.45;
-    }
+    bossEntity.chargeCooldown = Math.min(bossEntity.chargeCooldown || 1.2, 0.9);
 
     triggerScreenShake(state, shakeCfg.BOSS_PHASE2_INTENSITY, shakeCfg.BOSS_PHASE2_DURATION);
     spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, p2.BURST_WAVE_RADIUS, p2.BURST_WAVE_DURATION);
@@ -1802,6 +1805,8 @@
     var bossEntity = enemyPool.acquire();
     configureEnemyByType(bossEntity, 'boss', state);
     bossEntity.bossPhase = 1;
+    bossEntity.secDamageAccum = 0;
+    bossEntity.phase2ArmorTimer = 0;
     bossEntity.x = state.player.x;
     bossEntity.y = state.player.y + bossCfg.SPAWN_OFFSET_Y;
 
@@ -1854,11 +1859,28 @@
       effectiveDamage *= (1 - resist);
     }
 
-    // Boss 二阶段（<=50% 血）激活 20% 全体减伤护盾，确保二阶段召唤与冲锋完整打出来
-    if (enemy.type === 'boss' && (enemy.bossPhase >= 2 || (state.boss && state.boss.phase >= 2))) {
-      var p2Reduce = (cfg.BOSS.PHASE2 && cfg.BOSS.PHASE2.DAMAGE_REDUCTION) || 0;
-      if (p2Reduce > 0) {
-        effectiveDamage *= (1 - p2Reduce);
+    // Boss 二阶段（<=50% 血）激活全体减伤护盾 + 开盾 3.2s 重甲，再叠加漏桶承伤软封顶确保 30~45s 完整决战节奏
+    if (enemy.type === 'boss') {
+      if (enemy.bossPhase >= 2 || (state.boss && state.boss.phase >= 2)) {
+        var p2Cfg = cfg.BOSS.PHASE2 || {};
+        var p2Reduce = (enemy.phase2ArmorTimer > 0 && p2Cfg.ROAR_ARMOR_REDUCTION)
+          ? p2Cfg.ROAR_ARMOR_REDUCTION
+          : (p2Cfg.DAMAGE_REDUCTION || 0);
+        if (p2Reduce > 0) {
+          effectiveDamage *= (1 - p2Reduce);
+        }
+      }
+      var maxDpsRatio = cfg.BOSS.MAX_DPS_RATIO_PER_SEC || 0;
+      if (maxDpsRatio > 0 && enemy.maxHp > 0) {
+        var bucketCap = enemy.maxHp * maxDpsRatio;
+        var curBucket = enemy.secDamageAccum || 0;
+        var avail = bucketCap - curBucket;
+        if (avail <= 0) {
+          effectiveDamage *= (cfg.BOSS.OVERFLOW_DAMAGE_MULT || 0.16);
+        } else if (effectiveDamage > avail) {
+          effectiveDamage = avail + (effectiveDamage - avail) * (cfg.BOSS.OVERFLOW_DAMAGE_MULT || 0.16);
+        }
+        enemy.secDamageAccum = Math.min(bucketCap * 1.4, curBucket + effectiveDamage);
       }
     }
 
@@ -2173,14 +2195,25 @@
         chargerCfg.INITIAL_COOLDOWN_MIN +
         Math.random() * (chargerCfg.INITIAL_COOLDOWN_MAX - chargerCfg.INITIAL_COOLDOWN_MIN);
     } else if (spec.key === 'boss') {
-      var bossStartLv = bossCfg.DYNAMIC_HP_START_LEVEL !== undefined ? bossCfg.DYNAMIC_HP_START_LEVEL : 14;
-      var bossLvPer = bossCfg.DYNAMIC_HP_PER_LEVEL !== undefined ? bossCfg.DYNAMIC_HP_PER_LEVEL : 0.12;
+      var bossStartLv = bossCfg.DYNAMIC_HP_START_LEVEL !== undefined ? bossCfg.DYNAMIC_HP_START_LEVEL : 13;
+      var bossLvPer = bossCfg.DYNAMIC_HP_PER_LEVEL !== undefined ? bossCfg.DYNAMIC_HP_PER_LEVEL : 0.08;
       var bossLevelHpMult = 1 + Math.max(0, playerLevel - bossStartLv) * bossLvPer;
-      var scaledBossHp = Math.round(bossCfg.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1) * bossLevelHpMult);
+      var totalWLv = 0;
+      var wOrd = (cfg.WEAPONS && cfg.WEAPONS.ORDER) || [];
+      for (var wi = 0; wi < wOrd.length; wi++) {
+        totalWLv += (state && state.weapons && state.weapons[wOrd[wi]]) || 0;
+      }
+      var wStart = bossCfg.WEAPON_LV_HP_START !== undefined ? bossCfg.WEAPON_LV_HP_START : 10;
+      var wPer = bossCfg.WEAPON_LV_HP_PER_LV !== undefined ? bossCfg.WEAPON_LV_HP_PER_LV : 0.11;
+      var wMaxM = bossCfg.WEAPON_LV_HP_MAX_MULT !== undefined ? bossCfg.WEAPON_LV_HP_MAX_MULT : 2.25;
+      var bossWeaponHpMult = Math.min(wMaxM, 1 + Math.max(0, totalWLv - wStart) * wPer);
+      var scaledBossHp = Math.round(bossCfg.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1) * bossLevelHpMult * bossWeaponHpMult);
       enemy.radius = bossCfg.RADIUS;
       enemy.speed = bossCfg.SPEED_P1;
       enemy.hp = scaledBossHp;
       enemy.maxHp = scaledBossHp;
+      enemy.secDamageAccum = 0;
+      enemy.phase2ArmorTimer = 0;
       enemy.contactDamage = Math.round(bossCfg.CONTACT_DAMAGE * stageDmgMult * levelDmgMult);
       enemy.expValue = bossCfg.EXP_VALUE;
       enemy.knockbackResist = bossCfg.KNOCKBACK_RESIST;
@@ -2331,9 +2364,12 @@
           var elite = spawnEnemy('tank', camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
           if (elite) {
             elite.isElite = true;
+            elite.affix = wv.affix || '';
             var hpMul = wv.hpMult || 1.45;
             elite.hp = Math.round(elite.hp * hpMul);
             elite.maxHp = elite.hp;
+            if (wv.speedMult) elite.speed *= wv.speedMult;
+            if (wv.dmgMult) elite.contactDamage = Math.round(elite.contactDamage * wv.dmgMult);
             elite.expValue = wv.expValue || 18;
             elite.radius = Math.round(elite.radius * 1.12);
           }
@@ -5146,6 +5182,16 @@
       if (lowHpFishCooldown > 0) {
         lowHpFishCooldown -= dt;
         if (lowHpFishCooldown < 0) lowHpFishCooldown = 0;
+      }
+      if (state && state.boss && state.boss.active && state.boss.entity && state.boss.entity.active) {
+        var bEnt = state.boss.entity;
+        var bMaxRatio = (Game.CONFIG.BOSS && Game.CONFIG.BOSS.MAX_DPS_RATIO_PER_SEC) || 0.029;
+        if (bEnt.secDamageAccum > 0) {
+          bEnt.secDamageAccum = Math.max(0, bEnt.secDamageAccum - bEnt.maxHp * bMaxRatio * dt);
+        }
+        if (bEnt.phase2ArmorTimer > 0) {
+          bEnt.phase2ArmorTimer = Math.max(0, bEnt.phase2ArmorTimer - dt);
+        }
       }
       lowPerfMode = !!(state.perf && state.perf.lowPerfMode);
       updateHighDensityState(state);

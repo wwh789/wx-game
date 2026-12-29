@@ -5,8 +5,10 @@
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
   Game.CONFIG = {
-    // 局外轻继承：每首通 1 关永久增加基础攻击力比例（0.08 = +8%，乘算到所有武器和大招伤害）
+    // 局外轻继承：每首通 1 关永久增加基础攻击力比例（0.08 = +8%），叠加封顶 +24%（防满叠加开局碾压裸开局 >20%）
     PERMA_ATK_BONUS_PER_CLEAR: 0.08,
+    META_ATTACK_CAP_PCT: 24, // 永久攻击 + 签到/每日攻击加成总上限 24%，超额奖励转为非输出向（额外刷新券/猫神碎片）
+    MAX_OPENING_BLESSINGS: 1, // 开局免费赐福上限 1 次，防叠加 2~3 次开局三选一拉大裸开局差距
 
     // 局外持久化存档配置（localStorage）
     META: {
@@ -126,8 +128,8 @@
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true,
-      MOBILE_TARGET_ENEMY_CAP: 86, // 移动端同屏怪群软上限（稳住 p95 < 20ms，同时按比例补足单怪经验）
-      LOW_PERF_TARGET_ENEMY_CAP: 68, // 触发低帧保护后进一步下调同屏怪上限至 68，释放 CPU/绘制预算
+      MOBILE_TARGET_ENEMY_CAP: 72, // 移动端同屏怪群软上限（v2.4.1：86->72，真机密集期稳 45+ / Boss 段稳 40+）
+      LOW_PERF_TARGET_ENEMY_CAP: 56, // 触发低帧保护后进一步下调同屏怪上限至 56，激进释放 CPU/绘制预算
       LOW_FPS_EXP_COMP_MAX_MULT: 1.85, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
       SEVERE_LOW_FPS_THRESHOLD: 26, // 持续低于 26 FPS 触发极端弱机输出兜底
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
@@ -152,16 +154,16 @@
       ACTIVATE_ON_BOSS: true, // Boss 在场时自动启用
       FLOATING_TEXT_HARD_CAP: 16, // 高密度战斗飘字硬上限压低至 16（优先保暴击/Boss/大招/回血）
       NORMAL_TEXT_SOFT_CAP: 10, // 普通小额飘字软上限收紧至 10，预留至少 6 槽给高优伤害
-      ULTRA_FLOATING_TEXT_HARD_CAP: 12, // 极限高密度飘字硬上限 12
-      ULTRA_NORMAL_TEXT_SOFT_CAP: 6, // 极限高密度普通小额飘字软上限 6
-      SAME_FRAME_MERGE_RADIUS: 40, // 相邻 40px 同帧同类型跳伤合并为 1 条
-      PARTICLE_HARD_CAP: 80, // 粒子硬上限动态收紧至 80
-      ULTRA_PARTICLE_HARD_CAP: 48, // 极限高密度粒子硬上限收紧至 48
+      ULTRA_FLOATING_TEXT_HARD_CAP: 10, // 极限高密度飘字硬上限 10
+      ULTRA_NORMAL_TEXT_SOFT_CAP: 5, // 极限高密度普通小额飘字软上限 5
+      SAME_FRAME_MERGE_RADIUS: 64, // 相邻 64px 同帧同类型跳伤强力合并为 1 条
+      PARTICLE_HARD_CAP: 68, // 粒子硬上限动态收紧至 68
+      ULTRA_PARTICLE_HARD_CAP: 36, // 极限高密度粒子硬上限收紧至 36
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
-      MAX_LIGHTER_CALLS_PER_FRAME: 24, // 单帧 globalCompositeOperation = 'lighter' 严格上限
-      ULTRA_MAX_LIGHTER_CALLS: 14, // 极限高密度单帧 lighter 上限 14
-      GROUND_ZONE_MAX_VISIBLE: 8, // 同屏地面 DoT 贴图硬上限不超过 8 张
-      GROUND_ZONE_NO_OVERLAP_RADIUS: 78 // 禁止原地叠绘的最小中心间距（px）
+      MAX_LIGHTER_CALLS_PER_FRAME: 20, // 单帧 globalCompositeOperation = 'lighter' 严格上限
+      ULTRA_MAX_LIGHTER_CALLS: 10, // 极限高密度单帧 lighter 上限 10
+      GROUND_ZONE_MAX_VISIBLE: 6, // 同屏地面 DoT 贴图硬上限不超过 6 张（保 Boss 本体全程可辨与真机 45+ FPS）
+      GROUND_ZONE_NO_OVERLAP_RADIUS: 84 // 禁止原地叠绘的最小中心间距（px）
     },
 
     // 地面 DoT 区域降噪透明度配置（Lv.3 约 0.42~0.46；Lv.4~5 进一步压低至 0.35~0.42，杜绝满级糊屏）
@@ -215,13 +217,13 @@
     RETENTION: {
       MAX_LEADERBOARD_ENTRIES: 5,
       DAILY_CHECKIN_REWARDS: [
-        { day: 1, title: '免费开局三选一赐福', blessingOpens: 1, bonusAtkPct: 0 },
-        { day: 2, title: '免费赐福 + 首局攻击+5%', blessingOpens: 1, bonusAtkPct: 5 },
-        { day: 3, title: '双倍开局赐福（2 次三选一）', blessingOpens: 2, bonusAtkPct: 0 },
-        { day: 4, title: '免费赐福 + 首局攻击+6%', blessingOpens: 1, bonusAtkPct: 6 },
-        { day: 5, title: '免费赐福 + 首局攻击+8%', blessingOpens: 1, bonusAtkPct: 8 },
-        { day: 6, title: '双倍开局赐福（2 次三选一）', blessingOpens: 2, bonusAtkPct: 5 },
-        { day: 7, title: '七日大礼：双倍赐福 + 攻击+10%', blessingOpens: 2, bonusAtkPct: 10 }
+        { day: 1, title: '开局赐福 ×1 + 刷新券 ×1', blessingOpens: 1, bonusRerolls: 1, bonusAtkPct: 0, shards: 10 },
+        { day: 2, title: '开局赐福 ×1 + 猫神碎片 ×15', blessingOpens: 1, bonusRerolls: 1, bonusAtkPct: 4, shards: 15 },
+        { day: 3, title: '开局赐福 ×1 + 额外刷新 ×2', blessingOpens: 1, bonusRerolls: 2, bonusAtkPct: 4, shards: 20 },
+        { day: 4, title: '开局赐福 ×1 + 猫神碎片 ×20', blessingOpens: 1, bonusRerolls: 1, bonusAtkPct: 6, shards: 20 },
+        { day: 5, title: '开局赐福 ×1 + 额外刷新 ×2', blessingOpens: 1, bonusRerolls: 2, bonusAtkPct: 6, shards: 25 },
+        { day: 6, title: '开局赐福 ×1 + 猫神碎片 ×30', blessingOpens: 1, bonusRerolls: 2, bonusAtkPct: 8, shards: 30 },
+        { day: 7, title: '七日大礼：赐福 + 刷新 ×2 + 碎片 ×50', blessingOpens: 1, bonusRerolls: 2, bonusAtkPct: 8, shards: 50 }
       ],
       AD_POLICY: {
         MAX_REWARDED_PER_RUN: 2,
@@ -268,9 +270,10 @@
           title: '今日击败任意 Boss',
           metric: 'bossKills',
           target: 1,
-          rewardType: 'blessing',
-          rewardAmount: 2,
-          rewardLabel: '领双倍赐福'
+          rewardType: 'reroll_shards',
+          rewardAmount: 1,
+          shardsAmount: 30,
+          rewardLabel: '领刷新券+30碎片'
         }
       ],
       // v2.4 收藏图鉴目录（4 阶猫形态 + 4 把满级觉醒武器 + 7 位关底 Boss，共 15 项）
@@ -308,11 +311,11 @@
       }
     },
 
-    // v2.4 局内三幕式精英突袭节点（60s / 110s 制造节奏起伏，不动 0~30s 开局手感与第 4~5 关平滑）
+    // v2.4.1 局内三幕式精英突袭节点（60s / 110s，第 2 波附带狂暴词缀增强后期压迫）
     ELITE_WAVES: {
       ENABLED: true,
       BANNER_DURATION: 2.4,
-      FISH_DROP_HP_THRESHOLD: 0.75,
+      FISH_DROP_HP_THRESHOLD: 0.55,
       WAVES: [
         {
           id: 1,
@@ -321,17 +324,22 @@
           subtitle: '击败金色精英领主必掉高价值金晶与续航补给',
           eliteCount: 1,
           escortChargers: 2,
-          hpMult: 1.42,
+          hpMult: 1.55,
+          speedMult: 1.08,
+          dmgMult: 1.10,
           expValue: 18
         },
         {
           id: 2,
           triggerTime: 110,
-          title: '决战前哨 · 双精英潮！',
-          subtitle: '斩杀双精英领主，为 02:30 关底 Boss 冲刺满级战力！',
+          title: '决战前哨 · 狂暴双精英！',
+          subtitle: '【狂暴词缀】移速与伤害提升！注意走位躲避高危冲锋！',
+          affix: 'frenzy',
           eliteCount: 2,
-          escortChargers: 2,
-          hpMult: 1.52,
+          escortChargers: 3,
+          hpMult: 1.80,
+          speedMult: 1.22,
+          dmgMult: 1.24,
           expValue: 24
         }
       ]
@@ -988,7 +996,7 @@
         perLevelPct: 12,
         descTemplate: '移动速度 +{pct}%',
         roleType: 'utility',
-        roleTag: '走位向 · 不直接提升打Boss伤害'
+        roleTag: '走位机动 · 生存辅助'
       },
       pickupRange: {
         key: 'pickupRange',
@@ -999,7 +1007,7 @@
         perLevelPct: 30,
         descTemplate: '经验磁吸范围 +{pct}%',
         roleType: 'utility',
-        roleTag: '拾取向 · 不提升打Boss伤害'
+        roleTag: '全屏吸豆 · 发育辅助'
       },
       maxHp: {
         key: 'maxHp',
@@ -1010,7 +1018,7 @@
         perLevelFlat: 15,
         descTemplate: '生命上限 +{val} 并回复等量生命',
         roleType: 'survive',
-        roleTag: '生存向 · 不提升打Boss伤害'
+        roleTag: '承伤续航 · 生存辅助'
       },
       attackSpeed: {
         key: 'attackSpeed',
@@ -1021,7 +1029,7 @@
         perLevelPct: 14,
         descTemplate: '全部武器攻速与冷却效率 +{pct}%',
         roleType: 'dps_assist',
-        roleTag: '输出辅助 · 显著提升全武器DPS'
+        roleTag: '攻速增幅 · 输出辅助'
       }
     },
 
@@ -1339,18 +1347,23 @@
       BURST_PARTICLE_COUNT: 32
     },
 
-    // 关底 Boss 基础配置（v1.9.1 校准：第 1 关及后续关卡基础血量统一下调 10% 至 3960 / 接触伤害 20 / 二阶段 20% 减伤护盾）
+    // 关底 Boss 基础配置（v2.4.1：按玩家总武器等级动态缩放 + 每秒承伤软封顶 + 二阶段护盾，确保全 MAX 构筑下 Boss 存活 30~42s 且完整放出二阶段技能，单局仍 <= 3 分钟）
     BOSS: {
       NAME: '暗影猫王',
-      WARNING_REMAINING_SECONDS: 40, // 02:20（倒计时剩 00:40，Boss 登场前 10 秒）弹出暗红预警横幅
-      TRIGGER_REMAINING_SECONDS: 30, // 倒计时剩余 30 秒时登场
+      WARNING_REMAINING_SECONDS: 52, // 02:08（Boss 登场前 10 秒）弹出暗红预警横幅
+      TRIGGER_REMAINING_SECONDS: 42, // 02:18（倒计时剩 00:42）登场，留足 32~40s Boss 决战窗口，单局总时长稳控 <= 03:00
       SPAWN_OFFSET_Y: -310,
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 340,
-      MAX_HP: 3960, // v1.9.1：4400 -> 3960（第 1 关及后续关卡 Boss 基础血量统一下调 10%）
-      DYNAMIC_HP_START_LEVEL: 15,
-      DYNAMIC_HP_PER_LEVEL: 0.10, // 超过 Lv.15 每级额外 +10% 血量：1 + Math.max(0, playerLevel - 15) * 0.10
-      GROUND_DOT_DAMAGE_RESIST: 0.25, // 对冰霜/火海/雷电网地面 DoT 具备 25% 减伤抗性
+      MAX_HP: 5200, // 基础血量 5200（按玩家总武器等级与等级平滑缩放，弱构筑不卡死、全满构筑不 6 秒秒杀）
+      DYNAMIC_HP_START_LEVEL: 13,
+      DYNAMIC_HP_PER_LEVEL: 0.08,
+      WEAPON_LV_HP_START: 10, // 总武器等级超过 10 级起每级 +11% Boss 血量（全 4 把 MAX = 20 级时自动抬升至 2.1x）
+      WEAPON_LV_HP_PER_LV: 0.11,
+      WEAPON_LV_HP_MAX_MULT: 2.25,
+      MAX_DPS_RATIO_PER_SEC: 0.0275, // Boss 漏桶每秒满额承伤阈值 2.75% maxHp（超额部分按 16% 折算，确保全 MAX 仍稳定打满 31~42s）
+      OVERFLOW_DAMAGE_MULT: 0.16,
+      GROUND_DOT_DAMAGE_RESIST: 0.30, // 对冰霜/火海/雷电网地面 DoT 具备 30% 减伤抗性
       VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
       VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见
       RADIUS: 42,
@@ -1399,10 +1412,12 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
       },
 
-      // 血量降至 50% 以下触发二阶段：激活 14% 全体减伤暗影护盾并召唤伴生影卫（v2.1：柔化前松后陡断崖）
+      // 血量降至 50% 以下触发二阶段：激活 28% 全体减伤护盾 + 3.2s 狂暴开盾重甲，确保二阶段召唤与冲锋完整放至少一轮
       PHASE2: {
         HP_RATIO_THRESHOLD: 0.5,
-        DAMAGE_REDUCTION: 0.14, // v2.1：20% -> 14% 减伤护盾，匹配 Lv.12~13 终局节奏并消除二阶段骤降断崖
+        DAMAGE_REDUCTION: 0.28,
+        ROAR_ARMOR_DURATION: 3.2,
+        ROAR_ARMOR_REDUCTION: 0.55,
         SHIELD_COLOR: 'rgba(182, 54, 148, 0.34)',
         SHIELD_RIM_COLOR: 'rgba(255, 92, 168, 0.80)',
         SHIELD_CORE_COLOR: 'rgba(255, 184, 224, 0.56)',
@@ -1426,7 +1441,7 @@
         SPAWN_TITLE: '关底 Boss 降临',
         SPAWN_SUBTITLE: '「{bossName}」现身！亲手击败它方可通关！',
         PHASE2_TITLE: '{bossName} · 狂暴二阶段',
-        PHASE2_SUBTITLE: '暗影护盾开启（减伤 14%），小心高频红线冲锋！',
+        PHASE2_SUBTITLE: '暗影护盾开启（减伤 28%），小心高频红线冲锋！',
         DUEL_TITLE: 'BOSS 最终决战',
         DUEL_SUBTITLE: '倒计时归零，全力斩杀「{bossName}」赢取通关！'
       },
@@ -1507,7 +1522,7 @@
 
     // 回血药与低血小鱼干掉落配置（走对象池，靠近磁吸回血并飘绿字）
     POTION: {
-      DROP_CHANCE: 0.028, // 普通怪死亡 2.8% 低概率掉落
+      DROP_CHANCE: 0.018, // 普通怪死亡 1.8% 掉落（消除 90s 后长期满血问题，保留关键走位承压）
       MAX_GROUND_POTIONS: 20,
       HEAL_AMOUNT: 25,
       DROP_SCATTER_RADIUS: 14,
@@ -1530,9 +1545,9 @@
         ELIGIBLE_ENEMY_TYPES: ['tank', 'elite'],
         PITY_ENABLED: true,
         PITY_START_ELAPSED: 45,
-        PITY_HP_RATIO_THRESHOLD: 0.55,
-        PITY_KILLS_REQUIRED: 28,
-        PITY_COOLDOWN_SECONDS: 14,
+        PITY_HP_RATIO_THRESHOLD: 0.42,
+        PITY_KILLS_REQUIRED: 34,
+        PITY_COOLDOWN_SECONDS: 18,
         SPARK_COLOR: '#FFD57A',
         VISUAL: {
           WIDTH: 22,
@@ -1698,25 +1713,26 @@
       TIME_HP_TIMELINE: [
         { time: 0, hpMult: 1.00 },
         { time: 30, hpMult: 1.04 },
-        { time: 60, hpMult: 1.20 },
-        { time: 90, hpMult: 1.42 },
-        { time: 120, hpMult: 1.66 },
-        { time: 180, hpMult: 2.12 }
+        { time: 60, hpMult: 1.24 },
+        { time: 90, hpMult: 1.56 },
+        { time: 120, hpMult: 1.98 },
+        { time: 180, hpMult: 2.45 }
       ],
       TIME_DAMAGE_TIMELINE: [
         { time: 0, dmgMult: 1.00 },
         { time: 35, dmgMult: 1.00 },
-        { time: 60, dmgMult: 1.08 },
-        { time: 90, dmgMult: 1.20 },
-        { time: 120, dmgMult: 1.34 },
-        { time: 165, dmgMult: 1.48 }
+        { time: 60, dmgMult: 1.10 },
+        { time: 90, dmgMult: 1.30 },
+        { time: 120, dmgMult: 1.52 },
+        { time: 165, dmgMult: 1.68 }
       ],
       TIME_SPEED_TIMELINE: [
         { time: 0, speedMult: 1.00 },
         { time: 35, speedMult: 1.00 },
         { time: 60, speedMult: 1.06 },
-        { time: 120, speedMult: 1.13 },
-        { time: 165, speedMult: 1.17 }
+        { time: 90, speedMult: 1.12 },
+        { time: 120, speedMult: 1.20 },
+        { time: 165, speedMult: 1.25 }
       ]
     },
 
@@ -1882,9 +1898,9 @@
         { time: 5, targetCount: 12, spawnRate: 2.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
         { time: 30, targetCount: 24, spawnRate: 5.0, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
         { time: 60, targetCount: 44, spawnRate: 8.6, weights: { swarm: 0.70, tank: 0.16, charger: 0.14 } },
-        { time: 90, targetCount: 80, spawnRate: 14.6, weights: { swarm: 0.63, tank: 0.19, charger: 0.18 } },
-        { time: 120, targetCount: 118, spawnRate: 19.6, weights: { swarm: 0.56, tank: 0.23, charger: 0.21 } },
-        { time: 180, targetCount: 158, spawnRate: 25.5, weights: { swarm: 0.53, tank: 0.24, charger: 0.23 } }
+        { time: 90, targetCount: 96, spawnRate: 16.5, weights: { swarm: 0.60, tank: 0.20, charger: 0.20 } },
+        { time: 120, targetCount: 138, spawnRate: 22.0, weights: { swarm: 0.52, tank: 0.24, charger: 0.24 } },
+        { time: 180, targetCount: 172, spawnRate: 27.0, weights: { swarm: 0.50, tank: 0.25, charger: 0.25 } }
       ]
     },
 

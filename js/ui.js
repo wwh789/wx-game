@@ -292,8 +292,12 @@
   }
 
   function getAtkBonusPct(state) {
+    var cfg = Game.CONFIG;
     var clears = state && state.meta ? state.meta.clearedStageCount : 0;
-    return Math.round(clears * (Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0) * 100);
+    var dailyPct = state && state.meta ? (state.meta.dailyBonusAtkPct || 0) : 0;
+    var capPct = cfg.META_ATTACK_CAP_PCT !== undefined ? cfg.META_ATTACK_CAP_PCT : 24;
+    var raw = Math.round(clears * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0) * 100) + dailyPct;
+    return raw > capPct ? capPct : raw;
   }
 
   function getStageMetaInfo(state) {
@@ -978,6 +982,14 @@
       nextStageBtnEl = document.getElementById('btn-next-stage');
       restartBtnEl = document.getElementById('btn-restart');
 
+      // 全局根治移动端/桌面端长按弹窗卡牌触发系统复制/全选/上下文菜单
+      function preventSystemLongPressMenu(e) {
+        e.preventDefault();
+      }
+      document.addEventListener('contextmenu', preventSystemLongPressMenu, { passive: false });
+      document.addEventListener('selectstart', preventSystemLongPressMenu, { passive: false });
+      document.addEventListener('dragstart', preventSystemLongPressMenu, { passive: false });
+
       // 所有 HUD 展示块、按钮区与弹窗遮罩一律阻止冒泡，绝不穿透触发画布摇杆
       blockHudPassthrough(document.getElementById('exp-bar-wrap'), true);
       blockHudPassthrough(document.getElementById('hud-left'), true);
@@ -1259,6 +1271,13 @@
           if (recordsModalEl) recordsModalEl.classList.add('is-hidden');
         });
       }
+      if (recordsModalEl) {
+        recordsModalEl.addEventListener('click', function (e) {
+          if (e.target === recordsModalEl) {
+            recordsModalEl.classList.add('is-hidden');
+          }
+        });
+      }
 
       if (readyFullscreenBtnEl) {
         readyFullscreenBtnEl.addEventListener('pointerdown', stopPointerPropagation);
@@ -1328,6 +1347,22 @@
           if (posterModalEl) posterModalEl.classList.add('is-hidden');
         });
       }
+      if (posterModalEl) {
+        posterModalEl.addEventListener('click', function (e) {
+          if (e.target === posterModalEl) {
+            posterModalEl.classList.add('is-hidden');
+          }
+        });
+      }
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          if (posterModalEl && !posterModalEl.classList.contains('is-hidden')) {
+            posterModalEl.classList.add('is-hidden');
+          } else if (recordsModalEl && !recordsModalEl.classList.contains('is-hidden')) {
+            recordsModalEl.classList.add('is-hidden');
+          }
+        }
+      });
 
       if (readyPrevBtnEl) {
         readyPrevBtnEl.addEventListener('pointerdown', stopPointerPropagation);
@@ -1821,13 +1856,16 @@
       if (chestRerollBtnEl) {
         var maxRerolls = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.MAX_REROLLS_PER_RUN) || 1;
         var usedRerolls = (state && state.chest && state.chest.rerollUsed) || 0;
-        var remRerolls = Math.max(0, maxRerolls - usedRerolls);
-        var showReroll = isChest && remRerolls > 0;
+        var freeTickets = (state && state.meta && state.meta.bonusRerolls) || 0;
+        var remAdRerolls = Math.max(0, maxRerolls - usedRerolls);
+        var showReroll = isChest && (freeTickets > 0 || remAdRerolls > 0);
         chestRerollBtnEl.classList.toggle('is-hidden', !showReroll);
         chestRerollBtnEl.classList.remove('is-loading');
         chestRerollBtnEl.disabled = !showReroll;
         if (showReroll) {
-          chestRerollBtnEl.textContent = '看广告刷新奖励（本局剩余 ' + remRerolls + ' 次）';
+          chestRerollBtnEl.textContent = freeTickets > 0
+            ? ('免费刷新奖励（刷新券剩余 ' + freeTickets + ' 张）')
+            : ('看广告刷新奖励（本局剩余 ' + remAdRerolls + ' 次）');
         }
       }
 
@@ -2031,7 +2069,8 @@
       if (resultCodexBadgeEl) {
         var newEntries = (res && res.newCodexEntries && res.newCodexEntries.length) ? res.newCodexEntries : [];
         if (newEntries.length > 0) {
-          resultCodexBadgeEl.textContent = '✨ 新图鉴点亮：' + newEntries.slice(0, 3).join(' · ');
+          var suffix = newEntries.length > 3 ? (' 等 ' + newEntries.length + ' 项') : '';
+          resultCodexBadgeEl.textContent = '✨ 新图鉴点亮：' + newEntries.slice(0, 3).join(' · ') + suffix;
           resultCodexBadgeEl.classList.remove('is-hidden');
         } else {
           resultCodexBadgeEl.textContent = '';
@@ -2167,6 +2206,27 @@
         resultInputGuardTimerId = window.setTimeout(function () {
           clearResultInputGuard();
         }, Math.round(resGuardSec * 1000));
+      }
+    },
+
+    refreshResultQuests: function (state) {
+      lastUiStateRef = state;
+      if (resultQuestsWrapEl && Game.Main && Game.Main.getRetentionSummary) {
+        var resRetSum = Game.Main.getRetentionSummary();
+        resultQuestsWrapEl.innerHTML = buildDailyQuestsHtml(resRetSum, '今日挑战进度');
+      }
+      if (resultAtkEl) {
+        var atkPctR = getAtkBonusPct(state);
+        resultAtkEl.textContent = '永久攻击加成：+' + atkPctR + '%（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）';
+      }
+      var res = state && state.result;
+      var hasBlessing = !!(res && res.blessingClaimed) || !!(state && state.meta && state.meta.pendingNextRunBlessing);
+      if (resultBlessingBtnEl) {
+        resultBlessingBtnEl.classList.toggle('is-hidden', hasBlessing);
+        resultBlessingBtnEl.disabled = hasBlessing;
+      }
+      if (resultBlessingStatusEl) {
+        resultBlessingStatusEl.classList.toggle('is-hidden', !hasBlessing);
       }
     },
 

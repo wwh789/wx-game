@@ -167,7 +167,9 @@
       dailyQuestDate: initDq.date,
       dailyQuestProgress: initDq.progress,
       dailyQuestClaimed: initDq.claimed,
-      codex: sanitizeCodex(null, 0)
+      codex: sanitizeCodex(null, 0),
+      bonusRerolls: 0,
+      catShards: 0
     };
 
     try {
@@ -210,6 +212,8 @@
             result.dailyQuestProgress = dqLoaded.progress;
             result.dailyQuestClaimed = dqLoaded.claimed;
             result.codex = sanitizeCodex(parsed.codex, result.clearedStageCount);
+            result.bonusRerolls = Math.max(0, parseInt(parsed.bonusRerolls, 10) || 0);
+            result.catShards = Math.max(0, parseInt(parsed.catShards, 10) || 0);
           }
         }
       }
@@ -245,7 +249,9 @@
             dailyQuestDate: dqClean.date,
             dailyQuestProgress: dqClean.progress,
             dailyQuestClaimed: dqClean.claimed,
-            codex: sanitizeCodex(meta.codex, meta.clearedStageCount)
+            codex: sanitizeCodex(meta.codex, meta.clearedStageCount),
+            bonusRerolls: Math.max(0, parseInt(meta.bonusRerolls, 10) || 0),
+            catShards: Math.max(0, parseInt(meta.catShards, 10) || 0)
           })
         );
       }
@@ -328,7 +334,9 @@
       ? Math.min(totalStages, Math.max(1, targetStage))
       : maxUnlocked;
     var stageSpec = getStageSpecByNum(curStage);
-    var atkMult = 1 + clearedCount * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0) + (dailyAtkPct / 100);
+    var atkCapRatio = ((cfg.META_ATTACK_CAP_PCT || 24) / 100);
+    var rawMetaAtk = clearedCount * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0) + (dailyAtkPct / 100);
+    var atkMult = 1 + Math.min(atkCapRatio, rawMetaAtk);
     var scaledBossHp = Math.round(cfg.BOSS.MAX_HP * (stageSpec ? stageSpec.bossHpMult : 1));
     var shouldShowMoveTip = !onbSaved.moveDone && curStage === 1;
 
@@ -354,7 +362,9 @@
         dailyQuestDate: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).date,
         dailyQuestProgress: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).progress,
         dailyQuestClaimed: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).claimed,
-        codex: sanitizeCodex(loaded.codex, clearedCount)
+        codex: sanitizeCodex(loaded.codex, clearedCount),
+        bonusRerolls: Math.max(0, parseInt(loaded.bonusRerolls, 10) || 0),
+        catShards: Math.max(0, parseInt(loaded.catShards, 10) || 0)
       },
       onboarding: {
         moveDone: !!onbSaved.moveDone,
@@ -574,7 +584,9 @@
       dailyQuestDate: target.meta.dailyQuestDate,
       dailyQuestProgress: target.meta.dailyQuestProgress,
       dailyQuestClaimed: target.meta.dailyQuestClaimed,
-      codex: target.meta.codex
+      codex: target.meta.codex,
+      bonusRerolls: target.meta.bonusRerolls || 0,
+      catShards: target.meta.catShards || 0
     };
     var keepOnb = target.onboarding
       ? { moveDone: target.onboarding.moveDone, ultDone: target.onboarding.ultDone }
@@ -616,7 +628,8 @@
 
   function consumePendingBlessingIfAny() {
     if (state.meta && (state.meta.pendingNextRunBlessing || state.meta.pendingBlessingCount > 0)) {
-      var count = Math.max(1, state.meta.pendingBlessingCount || 1);
+      var maxBless = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
+      var count = Math.min(maxBless, Math.max(1, state.meta.pendingBlessingCount || 1));
       state.meta.pendingNextRunBlessing = false;
       state.meta.pendingBlessingCount = 0;
       saveMetaProgress(state.meta);
@@ -639,10 +652,17 @@
     var nextStreak = ((state.meta.checkInStreak || 0) % table.length) + 1;
     var reward = table[nextStreak - 1] || table[0];
 
+    var maxBlessCap = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
     state.meta.lastCheckInDate = today;
     state.meta.checkInStreak = nextStreak;
     state.meta.pendingNextRunBlessing = true;
-    state.meta.pendingBlessingCount = Math.max(state.meta.pendingBlessingCount || 0, reward.blessingOpens || 1);
+    state.meta.pendingBlessingCount = Math.min(maxBlessCap, Math.max(state.meta.pendingBlessingCount || 0, reward.blessingOpens || 1));
+    if (reward.shards > 0) {
+      state.meta.catShards = (state.meta.catShards || 0) + reward.shards;
+    }
+    if (reward.bonusRerolls > 0) {
+      state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + reward.bonusRerolls;
+    }
     if (reward.bonusAtkPct > 0) {
       state.meta.dailyBonusAtkPct = Math.max(state.meta.dailyBonusAtkPct || 0, reward.bonusAtkPct);
       state.meta.dailyBonusDate = today;
@@ -691,13 +711,17 @@
       return null;
     }
 
+    var maxBlessQ = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
     state.meta.dailyQuestClaimed[questId] = true;
     if (spec.rewardType === 'blessing') {
       state.meta.pendingNextRunBlessing = true;
-      state.meta.pendingBlessingCount = Math.max(
-        state.meta.pendingBlessingCount || 0,
-        spec.rewardAmount || 1
+      state.meta.pendingBlessingCount = Math.min(
+        maxBlessQ,
+        Math.max(state.meta.pendingBlessingCount || 0, spec.rewardAmount || 1)
       );
+    } else if (spec.rewardType === 'reroll_shards') {
+      state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + (spec.rewardAmount || 1);
+      state.meta.catShards = (state.meta.catShards || 0) + (spec.shardsAmount || 30);
     } else if (spec.rewardType === 'dailyAtk') {
       var todayKey = getTodayDateKey();
       var baseDaily = state.meta.dailyBonusDate === todayKey ? (state.meta.dailyBonusAtkPct || 0) : 0;
@@ -713,7 +737,11 @@
       if (state.pauseReason === 'ready') {
         Game.UI.showReadyModal(state);
       } else if (state.pauseReason === 'result') {
-        Game.UI.showResultModal(state);
+        if (Game.UI.refreshResultQuests) {
+          Game.UI.refreshResultQuests(state);
+        } else {
+          Game.UI.showResultModal(state);
+        }
       }
     }
     return spec;
@@ -1016,10 +1044,16 @@
       return null;
     }
     var maxRerolls = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.MAX_REROLLS_PER_RUN) || 1;
-    if (state.chest.rerollUsed >= maxRerolls) {
+    var hasFreeTicket = !!(state.meta && state.meta.bonusRerolls > 0);
+    if (!hasFreeTicket && state.chest.rerollUsed >= maxRerolls) {
       return null;
     }
-    state.chest.rerollUsed += 1;
+    if (hasFreeTicket) {
+      state.meta.bonusRerolls = Math.max(0, (state.meta.bonusRerolls || 0) - 1);
+      saveMetaProgress(state.meta);
+    } else {
+      state.chest.rerollUsed += 1;
+    }
     var excludeIds = [];
     if (currentChoices && currentChoices.length) {
       for (var i = 0; i < currentChoices.length; i++) {
@@ -2035,6 +2069,8 @@
         state.meta.dailyQuestProgress = reloaded.dailyQuestProgress;
         state.meta.dailyQuestClaimed = reloaded.dailyQuestClaimed;
         state.meta.codex = reloaded.codex;
+        state.meta.bonusRerolls = reloaded.bonusRerolls || 0;
+        state.meta.catShards = reloaded.catShards || 0;
         if (Game.Combat && Game.Combat.recalcPlayerStats) {
           Game.Combat.recalcPlayerStats(state, 0);
         }

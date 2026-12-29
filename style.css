@@ -4,6 +4,13 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-drag: none;
 }
 
 html,
@@ -1873,16 +1880,35 @@ body {
   flex: 1;
 }
 
+.ready-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .ready-fs-btn {
-  padding: 4px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(148, 186, 242, 0.34);
-  background: rgba(18, 26, 46, 0.85);
-  color: #b8d8ff;
-  font: 700 10px/1.2 system-ui, -apple-system, sans-serif;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(134, 212, 255, 0.58);
+  background: rgba(20, 40, 74, 0.92);
+  color: #c8ecff;
+  font: 800 10.5px/1.2 system-ui, -apple-system, sans-serif;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.ready-fs-btn.is-prominent {
+  box-shadow: 0 2px 8px rgba(72, 184, 255, 0.25);
+}
+
+#records-modal {
+  z-index: 40;
+}
+
+#poster-modal {
+  z-index: 45;
 }
 
 .records-panel {
@@ -2125,6 +2151,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-height: 36px;
   padding: 4px 6px;
   border-radius: 6px;
   background: rgba(18, 26, 46, 0.85);
