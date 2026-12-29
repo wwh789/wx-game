@@ -62,6 +62,7 @@
       <!-- 关卡徽章与永久基础攻击加成条（位于左上角 HUD 下方，紧凑不遮挡） -->
       <div id="sub-hud">
         <span id="hud-stage" class="hud-stage-badge">第1关 · 暗影竞技场</span>
+        <span id="hud-next-evo" class="hud-evo-badge">距剑侠猫差4级</span>
         <span id="hud-atk-bonus" class="hud-atk-badge">永久攻击 +0%</span>
       </div>
 
@@ -161,10 +162,12 @@
             <button id="btn-ready-next" class="ready-stage-nav" type="button" aria-label="下一关">▶</button>
           </div>
           <div id="ready-atk-bonus" class="ready-meta-pill">永久攻击加成：+0%（已首通 0 关）</div>
+          <div id="ready-star-perk" class="ready-star-perk">星级天赋：距【橘猫健体(血+10)】还差 3★</div>
           <div class="ready-retention-row">
             <button id="btn-ready-checkin" class="ready-mini-btn is-accent" type="button">每日签到 · 领赐福</button>
-            <button id="btn-ready-records" class="ready-mini-btn" type="button">★ 0/30 · 战绩榜</button>
+            <button id="btn-ready-records" class="ready-mini-btn" type="button">★ 0/30 · 战绩图鉴</button>
           </div>
+          <div id="ready-quests-wrap" class="daily-quests-box" aria-label="今日挑战任务"></div>
           <div id="ready-blessing-badge" class="ready-blessing-badge is-hidden">下局开局赐福已激活：进场免费三选一</div>
           <button id="btn-ready-start" class="primary-btn ready-start-btn" type="button">开始第 1 关</button>
           <div class="ready-footer-row">
@@ -178,9 +181,11 @@
       <div id="records-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="records-title">
         <div class="modal-panel records-panel">
           <div class="records-header">
-            <h2 id="records-title">三星总览 &amp; 战绩榜</h2>
+            <h2 id="records-title">三星总览 &amp; 图鉴战绩</h2>
             <span id="records-total-stars" class="records-total-stars">总星级 ★ 0 / 30</span>
           </div>
+          <div id="records-milestones" class="records-milestones"></div>
+          <div id="records-codex-bar" class="records-codex-bar">图鉴进度：形态 1/4 · 觉醒 0/4 · Boss 0/7</div>
           <div id="records-stars-grid" class="records-stars-grid"></div>
           <div class="records-sub-title">本地最佳战绩 Top 5</div>
           <div id="records-board-list" class="records-board-list"></div>
@@ -256,8 +261,10 @@
             </div>
           </div>
           <div id="result-weapons-wrap" class="result-weapons-wrap is-hidden" aria-label="本局已成型武器等级"></div>
+          <div id="result-codex-badge" class="result-codex-badge is-hidden"></div>
           <div id="result-progress-hint" class="result-progress-hint is-hidden"></div>
           <div id="result-advice-tip" class="result-advice-tip is-hidden"></div>
+          <div id="result-quests-wrap" class="daily-quests-box is-compact" aria-label="今日挑战进度"></div>
           <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">看广告领下局赐福：开局免费三选一</button>
           <div id="result-blessing-status" class="result-blessing-status is-hidden">已领取下局赐福：下局开局立刻免费三选一！</div>
           <button id="btn-result-share" class="result-share-btn" type="button">生成战报分享图</button>

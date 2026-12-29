@@ -82,10 +82,75 @@
     return out;
   }
 
+  function sanitizeCodex(rawCodex, clearedCount) {
+    var forms = [0];
+    var maxWeapons = [];
+    var bosses = [];
+    var stages = (Game.CONFIG && Game.CONFIG.STAGES) || [];
+    if (rawCodex && typeof rawCodex === 'object') {
+      if (Array.isArray(rawCodex.forms)) {
+        for (var fi = 0; fi < rawCodex.forms.length; fi++) {
+          var fv = parseInt(rawCodex.forms[fi], 10);
+          if (!isNaN(fv) && fv >= 0 && fv <= 3 && forms.indexOf(fv) === -1) forms.push(fv);
+        }
+      }
+      if (Array.isArray(rawCodex.maxWeapons)) {
+        for (var wi = 0; wi < rawCodex.maxWeapons.length; wi++) {
+          var wv = String(rawCodex.maxWeapons[wi] || '');
+          if (wv && maxWeapons.indexOf(wv) === -1) maxWeapons.push(wv);
+        }
+      }
+      if (Array.isArray(rawCodex.bosses)) {
+        for (var bi = 0; bi < rawCodex.bosses.length; bi++) {
+          var bv = String(rawCodex.bosses[bi] || '');
+          if (bv && bosses.indexOf(bv) === -1) bosses.push(bv);
+        }
+      }
+    }
+    var clr = Math.max(0, parseInt(clearedCount, 10) || 0);
+    for (var s = 0; s < clr && s < stages.length; s++) {
+      var bn = stages[s] && stages[s].bossName;
+      if (bn && bosses.indexOf(bn) === -1) bosses.push(bn);
+    }
+    return { forms: forms, maxWeapons: maxWeapons, bosses: bosses };
+  }
+
+  function createEmptyDailyQuestState(todayKey) {
+    return {
+      date: todayKey,
+      progress: { kills: 0, powerRun: 0, bossKills: 0 },
+      claimed: {}
+    };
+  }
+
+  function sanitizeDailyQuestState(rawDate, rawProgress, rawClaimed) {
+    var todayKey = getTodayDateKey();
+    if (rawDate !== todayKey) {
+      return createEmptyDailyQuestState(todayKey);
+    }
+    var prog = rawProgress && typeof rawProgress === 'object' ? rawProgress : {};
+    var clm = rawClaimed && typeof rawClaimed === 'object' ? rawClaimed : {};
+    var cleanClaimed = {};
+    var cKeys = Object.keys(clm);
+    for (var i = 0; i < cKeys.length; i++) {
+      if (clm[cKeys[i]]) cleanClaimed[cKeys[i]] = true;
+    }
+    return {
+      date: todayKey,
+      progress: {
+        kills: Math.max(0, parseInt(prog.kills, 10) || 0),
+        powerRun: Math.max(0, parseInt(prog.powerRun, 10) || 0),
+        bossKills: Math.max(0, parseInt(prog.bossKills, 10) || 0)
+      },
+      claimed: cleanClaimed
+    };
+  }
+
   function loadMetaProgress() {
     var cfg = Game.CONFIG;
     var totalStages = cfg.STAGES ? cfg.STAGES.length : 10;
     var defStage = (cfg.META && cfg.META.DEFAULT_STAGE) || 1;
+    var initDq = createEmptyDailyQuestState(getTodayDateKey());
     var result = {
       maxUnlockedStage: defStage,
       clearedStageCount: 0,
@@ -98,7 +163,11 @@
       checkInStreak: 0,
       dailyFirstClearDate: '',
       totalRuns: 0,
-      bestRecords: []
+      bestRecords: [],
+      dailyQuestDate: initDq.date,
+      dailyQuestProgress: initDq.progress,
+      dailyQuestClaimed: initDq.claimed,
+      codex: sanitizeCodex(null, 0)
     };
 
     try {
@@ -136,6 +205,11 @@
             result.dailyFirstClearDate = typeof parsed.dailyFirstClearDate === 'string' ? parsed.dailyFirstClearDate : '';
             result.totalRuns = Math.max(0, parseInt(parsed.totalRuns, 10) || 0);
             result.bestRecords = sanitizeBestRecords(parsed.bestRecords);
+            var dqLoaded = sanitizeDailyQuestState(parsed.dailyQuestDate, parsed.dailyQuestProgress, parsed.dailyQuestClaimed);
+            result.dailyQuestDate = dqLoaded.date;
+            result.dailyQuestProgress = dqLoaded.progress;
+            result.dailyQuestClaimed = dqLoaded.claimed;
+            result.codex = sanitizeCodex(parsed.codex, result.clearedStageCount);
           }
         }
       }
@@ -152,6 +226,7 @@
     try {
       var key = Game.CONFIG.META && Game.CONFIG.META.STORAGE_KEY;
       if (key && window.localStorage) {
+        var dqClean = sanitizeDailyQuestState(meta.dailyQuestDate, meta.dailyQuestProgress, meta.dailyQuestClaimed);
         window.localStorage.setItem(
           key,
           JSON.stringify({
@@ -166,7 +241,11 @@
             checkInStreak: Math.max(0, parseInt(meta.checkInStreak, 10) || 0),
             dailyFirstClearDate: meta.dailyFirstClearDate || '',
             totalRuns: Math.max(0, parseInt(meta.totalRuns, 10) || 0),
-            bestRecords: sanitizeBestRecords(meta.bestRecords)
+            bestRecords: sanitizeBestRecords(meta.bestRecords),
+            dailyQuestDate: dqClean.date,
+            dailyQuestProgress: dqClean.progress,
+            dailyQuestClaimed: dqClean.claimed,
+            codex: sanitizeCodex(meta.codex, meta.clearedStageCount)
           })
         );
       }
@@ -271,7 +350,11 @@
         checkInStreak: loaded.checkInStreak || 0,
         dailyFirstClearDate: loaded.dailyFirstClearDate || '',
         totalRuns: loaded.totalRuns || 0,
-        bestRecords: sanitizeBestRecords(loaded.bestRecords)
+        bestRecords: sanitizeBestRecords(loaded.bestRecords),
+        dailyQuestDate: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).date,
+        dailyQuestProgress: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).progress,
+        dailyQuestClaimed: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).claimed,
+        codex: sanitizeCodex(loaded.codex, clearedCount)
       },
       onboarding: {
         moveDone: !!onbSaved.moveDone,
@@ -388,6 +471,13 @@
         frostNova: wInit.frostNova || 0,
         fireball: wInit.fireball || 0
       },
+      synergies: {
+        stormFlame: false,
+        frostBlade: false
+      },
+      eliteWaves: {
+        triggeredMask: 0
+      },
       passives: {
         moveSpeed: 0,
         pickupRange: 0,
@@ -447,7 +537,8 @@
         isFirstClear: false,
         starsEarned: 0,
         bestStars: stageStars[String(curStage)] || 0,
-        blessingClaimed: false
+        blessingClaimed: false,
+        newCodexEntries: []
       },
       combat: {
         activeEnemyCount: 0,
@@ -479,7 +570,11 @@
       checkInStreak: target.meta.checkInStreak,
       dailyFirstClearDate: target.meta.dailyFirstClearDate,
       totalRuns: target.meta.totalRuns,
-      bestRecords: target.meta.bestRecords
+      bestRecords: target.meta.bestRecords,
+      dailyQuestDate: target.meta.dailyQuestDate,
+      dailyQuestProgress: target.meta.dailyQuestProgress,
+      dailyQuestClaimed: target.meta.dailyQuestClaimed,
+      codex: target.meta.codex
     };
     var keepOnb = target.onboarding
       ? { moveDone: target.onboarding.moveDone, ultDone: target.onboarding.ultDone }
@@ -502,6 +597,8 @@
     target.progression = fresh.progression;
     target.chest = fresh.chest;
     target.weapons = fresh.weapons;
+    target.synergies = fresh.synergies;
+    target.eliteWaves = fresh.eliteWaves;
     target.passives = fresh.passives;
     target.weaponState = fresh.weaponState;
     target.ultimate = fresh.ultimate;
@@ -561,6 +658,158 @@
       }
     }
     return reward;
+  }
+
+  function ensureTodayDailyQuests(meta) {
+    var dq = sanitizeDailyQuestState(meta.dailyQuestDate, meta.dailyQuestProgress, meta.dailyQuestClaimed);
+    meta.dailyQuestDate = dq.date;
+    meta.dailyQuestProgress = dq.progress;
+    meta.dailyQuestClaimed = dq.claimed;
+  }
+
+  function handleClaimDailyQuest(questId) {
+    if (!state.meta || !questId) {
+      return null;
+    }
+    ensureTodayDailyQuests(state.meta);
+    var quests = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.DAILY_QUESTS) || [];
+    var spec = null;
+    for (var i = 0; i < quests.length; i++) {
+      if (quests[i].id === questId) {
+        spec = quests[i];
+        break;
+      }
+    }
+    if (!spec) {
+      return null;
+    }
+    if (state.meta.dailyQuestClaimed[questId]) {
+      return null;
+    }
+    var curVal = (state.meta.dailyQuestProgress && state.meta.dailyQuestProgress[spec.metric]) || 0;
+    if (curVal < spec.target) {
+      return null;
+    }
+
+    state.meta.dailyQuestClaimed[questId] = true;
+    if (spec.rewardType === 'blessing') {
+      state.meta.pendingNextRunBlessing = true;
+      state.meta.pendingBlessingCount = Math.max(
+        state.meta.pendingBlessingCount || 0,
+        spec.rewardAmount || 1
+      );
+    } else if (spec.rewardType === 'dailyAtk') {
+      var todayKey = getTodayDateKey();
+      var baseDaily = state.meta.dailyBonusDate === todayKey ? (state.meta.dailyBonusAtkPct || 0) : 0;
+      state.meta.dailyBonusDate = todayKey;
+      state.meta.dailyBonusAtkPct = Math.max(baseDaily, spec.rewardAmount || 6);
+    }
+    saveMetaProgress(state.meta);
+    if (Game.Combat && Game.Combat.recalcPlayerStats) {
+      Game.Combat.recalcPlayerStats(state, 0);
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+      if (state.pauseReason === 'ready') {
+        Game.UI.showReadyModal(state);
+      } else if (state.pauseReason === 'result') {
+        Game.UI.showResultModal(state);
+      }
+    }
+    return spec;
+  }
+
+  function updateDailyQuestsAndCodexOnFinish(victory) {
+    var newlyUnlocked = [];
+    if (!state.meta) {
+      return newlyUnlocked;
+    }
+    ensureTodayDailyQuests(state.meta);
+    var prog = state.meta.dailyQuestProgress;
+    var runKills = (state.combat && state.combat.killCount) || 0;
+    prog.kills = (prog.kills || 0) + runKills;
+
+    var wCfg = Game.CONFIG.WEAPONS || {};
+    var maxLv = wCfg.MAX_LEVEL || 5;
+    var wOrder = wCfg.ORDER || [];
+    var hasMaxW = false;
+    state.meta.codex = sanitizeCodex(state.meta.codex, state.meta.clearedStageCount);
+    var codex = state.meta.codex;
+
+    for (var wi = 0; wi < wOrder.length; wi++) {
+      var wk = wOrder[wi];
+      if (state.weapons && (state.weapons[wk] || 0) >= maxLv) {
+        hasMaxW = true;
+        if (codex.maxWeapons.indexOf(wk) === -1) {
+          codex.maxWeapons.push(wk);
+          var wSpec = wCfg[wk];
+          newlyUnlocked.push('觉醒武器·' + ((wSpec && (wSpec.shortName || wSpec.name)) || wk));
+        }
+      }
+    }
+    if (((state.progression && state.progression.level) || 1) >= 10 || hasMaxW) {
+      prog.powerRun = Math.max(prog.powerRun || 0, 1);
+    }
+    if (victory) {
+      prog.bossKills = (prog.bossKills || 0) + 1;
+      var stageSpec = getStageSpecByNum(state.meta.currentStage);
+      var bossName = (state.boss && state.boss.name) || (stageSpec && stageSpec.bossName) || '';
+      if (bossName && codex.bosses.indexOf(bossName) === -1) {
+        codex.bosses.push(bossName);
+        newlyUnlocked.push('首克 Boss·' + bossName);
+      }
+    }
+    var evoIdx = (state.evolution && state.evolution.stageIndex) || 0;
+    var evoStages = Game.CONFIG.EVOLUTION_STAGES || [];
+    for (var ei = 0; ei <= evoIdx && ei < evoStages.length; ei++) {
+      if (codex.forms.indexOf(ei) === -1) {
+        codex.forms.push(ei);
+        newlyUnlocked.push('进化形态·' + (evoStages[ei].name || ('形态' + ei)));
+      }
+    }
+    return newlyUnlocked;
+  }
+
+  function getRetentionSummary() {
+    var meta = state.meta || {};
+    ensureTodayDailyQuests(meta);
+    var starInfo = Game.Combat && Game.Combat.getStarMilestoneBonuses
+      ? Game.Combat.getStarMilestoneBonuses(state)
+      : { totalStars: 0, unlockedCount: 0, totalCount: 0, nextMilestone: null };
+    var qDefs = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.DAILY_QUESTS) || [];
+    var quests = [];
+    var claimableCount = 0;
+    for (var i = 0; i < qDefs.length; i++) {
+      var q = qDefs[i];
+      var cur = (meta.dailyQuestProgress && meta.dailyQuestProgress[q.metric]) || 0;
+      var done = cur >= q.target;
+      var claimed = !!(meta.dailyQuestClaimed && meta.dailyQuestClaimed[q.id]);
+      if (done && !claimed) claimableCount += 1;
+      quests.push({
+        id: q.id,
+        title: q.title,
+        current: Math.min(q.target, cur),
+        target: q.target,
+        done: done,
+        claimed: claimed,
+        rewardLabel: q.rewardLabel
+      });
+    }
+    var codex = sanitizeCodex(meta.codex, meta.clearedStageCount);
+    var bossCatalog = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.CODEX && Game.CONFIG.RETENTION.CODEX.BOSS_NAMES) || [];
+    return {
+      stars: starInfo,
+      quests: quests,
+      claimableQuestCount: claimableCount,
+      codex: {
+        forms: codex.forms.length,
+        formsTotal: (Game.CONFIG.EVOLUTION_STAGES && Game.CONFIG.EVOLUTION_STAGES.length) || 4,
+        maxWeapons: codex.maxWeapons.length,
+        maxWeaponsTotal: (Game.CONFIG.WEAPONS && Game.CONFIG.WEAPONS.ORDER && Game.CONFIG.WEAPONS.ORDER.length) || 4,
+        bosses: codex.bosses.length,
+        bossesTotal: bossCatalog.length || 7
+      }
+    };
   }
 
   function recordRunToLeaderboard(victory, starsEarned) {
@@ -657,6 +906,7 @@
         }
       }
       recordRunToLeaderboard(victory, starsEarned);
+      var newCodex = updateDailyQuestsAndCodexOnFinish(victory);
       saveMetaProgress(state.meta);
     }
 
@@ -667,6 +917,7 @@
     state.result.starsEarned = starsEarned;
     state.result.bestStars = bestStars;
     state.result.blessingClaimed = false;
+    state.result.newCodexEntries = newCodex || [];
 
     setPauseState(true, 'result');
     if (Game.UI) {
@@ -920,6 +1171,16 @@
       Game.UI.hideReadyModal();
     }
     prepareStageAssets(state.meta ? state.meta.currentStage : 1);
+    if (Game.Combat && Game.Combat.getStarMilestoneBonuses) {
+      var readySb = Game.Combat.getStarMilestoneBonuses(state);
+      if (state.weapons && readySb.startSwordLv > (state.weapons.orbitSword || 0)) {
+        state.weapons.orbitSword = readySb.startSwordLv;
+      }
+      Game.Combat.recalcPlayerStats(state, 0);
+      if (state.player) {
+        state.player.hp = state.player.maxHp;
+      }
+    }
     consumePendingBlessingIfAny();
     resetFpsWindow();
     if (Game.Input) {
@@ -946,7 +1207,10 @@
     }
     resetFpsWindow();
     if (Game.Renderer && Game.Renderer.setDprCap) {
-      Game.Renderer.setDprCap(Game.CONFIG.CANVAS.MAX_DPR);
+      var startDprCap = (state.perf && state.perf.isMobile && Game.CONFIG.CANVAS.MOBILE_MAX_DPR)
+        ? Game.CONFIG.CANVAS.MOBILE_MAX_DPR
+        : Game.CONFIG.CANVAS.MAX_DPR;
+      Game.Renderer.setDprCap(startDprCap);
     }
     if (Game.Combat) {
       Game.Combat.reset(state);
@@ -1144,7 +1408,7 @@
       var recoverMs = guardCfg.FRAME_TIME_RECOVER_MS || 17.5;
       var frameTimeExceeded = p95Ms >= budgetMs || state.perf.avgFrameMs >= warnMs;
       var isLowFps = rawSlidingFps < guardCfg.LOW_FPS_THRESHOLD;
-      var triggerDur = frameTimeExceeded && !isLowFps
+      var triggerDur = frameTimeExceeded
         ? (guardCfg.FRAME_TIME_TRIGGER_DURATION || 0.6)
         : guardCfg.LOW_FPS_TRIGGER_DURATION;
 
@@ -1156,7 +1420,8 @@
           dbg.lowPerfMode = true;
           dbg.fps = Math.round(clampedDisplayFps);
           dbg.fpsText = 'FPS: ' + dbg.fps + ' [LP]';
-          if (Game.Renderer && Game.Renderer.setDprCap) {
+          var skipMidResize = !!(state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.DISABLE_MID_COMBAT_DPR_RESIZE);
+          if (!skipMidResize && Game.Renderer && Game.Renderer.setDprCap) {
             Game.Renderer.setDprCap(cfg.CANVAS.LOW_PERF_DPR || 1.0);
           }
           if (typeof console !== 'undefined' && console.info) {
@@ -1177,7 +1442,8 @@
             state.perf.recoverFpsAccum = 0;
             dbg.fps = Math.round(clampedDisplayFps);
             dbg.fpsText = 'FPS: ' + dbg.fps;
-            if (Game.Renderer && Game.Renderer.setDprCap) {
+            var skipMidRecoverResize = !!(state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.DISABLE_MID_COMBAT_DPR_RESIZE);
+            if (!skipMidRecoverResize && Game.Renderer && Game.Renderer.setDprCap) {
               Game.Renderer.setDprCap(cfg.CANVAS.MAX_DPR);
             }
             if (typeof console !== 'undefined' && console.info) {
@@ -1676,6 +1942,7 @@
         onChestReroll: handleChestReroll,
         onClaimBlessing: handleClaimNextRunBlessing,
         onClaimDailyCheckIn: handleClaimDailyCheckIn,
+        onClaimDailyQuest: handleClaimDailyQuest,
         onReadyStart: handleReadyStart,
         onReadySwitchStage: handleReadySwitchStage,
         onConfirmRevive: handleConfirmRevive,
@@ -1738,10 +2005,12 @@
     confirmReady: handleReadyStart,
     switchReadyStage: handleReadySwitchStage,
     claimDailyCheckIn: handleClaimDailyCheckIn,
+    claimDailyQuest: handleClaimDailyQuest,
+    getRetentionSummary: getRetentionSummary,
     requestRedraw: requestRedraw,
     exportSaveSnapshot: function () {
       return JSON.stringify({
-        version: 22,
+        version: 24,
         meta: state.meta,
         onboarding: state.onboarding
       });
@@ -1757,9 +2026,18 @@
         state.meta.stageStars = reloaded.stageStars;
         state.meta.pendingNextRunBlessing = reloaded.pendingNextRunBlessing;
         state.meta.pendingBlessingCount = reloaded.pendingBlessingCount;
+        state.meta.dailyBonusAtkPct = reloaded.dailyBonusAtkPct;
+        state.meta.dailyBonusDate = reloaded.dailyBonusDate;
         state.meta.lastCheckInDate = reloaded.lastCheckInDate;
         state.meta.checkInStreak = reloaded.checkInStreak;
         state.meta.bestRecords = reloaded.bestRecords;
+        state.meta.dailyQuestDate = reloaded.dailyQuestDate;
+        state.meta.dailyQuestProgress = reloaded.dailyQuestProgress;
+        state.meta.dailyQuestClaimed = reloaded.dailyQuestClaimed;
+        state.meta.codex = reloaded.codex;
+        if (Game.Combat && Game.Combat.recalcPlayerStats) {
+          Game.Combat.recalcPlayerStats(state, 0);
+        }
         if (Game.UI) Game.UI.forceRefresh(state);
         return true;
       } catch (err) {

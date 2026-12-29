@@ -1829,7 +1829,7 @@
 
   // ---- 伤害结算、受击闪白、伤害飘字、击退与死亡掉落 ----
 
-  function damageEnemy(enemy, damage, knockDirX, knockDirY, knockSpeed, sparkColor, state, hitStyle) {
+  function damageEnemy(enemy, damage, knockDirX, knockDirY, knockSpeed, sparkColor, state, hitStyle, extraCritBonus) {
     if (!enemy || !enemy.active) {
       return false;
     }
@@ -1866,11 +1866,13 @@
     var textKind = 'normal';
     // 地面 DoT 持续跳伤不每帧弹字，仅保留直伤、暴击和大招激光伤害飘字（35 硬上限）
     var showText = hitStyle !== 'silent_text' && !isDot;
+    var starBonuses = getStarMilestoneBonuses(state);
+    var critChance = dtCfg.CRIT_CHANCE + (starBonuses.critPct || 0) / 100 + (extraCritBonus || 0);
 
     if (hitStyle === 'ultimate') {
       finalDamage = Math.round(effectiveDamage);
       textKind = 'ultimate';
-    } else if (showText && Math.random() < dtCfg.CRIT_CHANCE) {
+    } else if (showText && Math.random() < critChance) {
       finalDamage = Math.round(effectiveDamage * dtCfg.CRIT_MULTIPLIER);
       textKind = 'crit';
     } else {
@@ -1997,13 +1999,25 @@
         state.chest.timer = 0;
       }
 
-      // 低血续航：血量 < 45% 杀坦克/精英 15% 掉小鱼干 + 45s 后血量 < 55% 累计击杀保底 1 个小鱼干（防 60~90s 血线崩盘）
+      // 低血续航：血量 < 45% 杀坦克/精英 15% 掉小鱼干 + 精英领主低血(<75%)必掉小鱼干 + 45s 后血量 < 55% 每 28 杀保底 1 个小鱼干
       var droppedHeal = false;
       var fishCfg = cfg.POTION && cfg.POTION.LOW_HP_FISH_DROP;
+      var eliteWaveCfg = cfg.ELITE_WAVES || {};
       var playerHpRatio = state.player && state.player.maxHp > 0
         ? state.player.hp / state.player.maxHp
         : 1;
       if (
+        !isBoss &&
+        wasElite &&
+        fishCfg &&
+        fishCfg.ENABLED &&
+        playerHpRatio < (eliteWaveCfg.FISH_DROP_HP_THRESHOLD || 0.75)
+      ) {
+        spawnPotion(deathX, deathY, { kind: 'fish', healAmount: fishCfg.HEAL_AMOUNT });
+        droppedHeal = true;
+        lowHpKillPity = 0;
+        lowHpFishCooldown = fishCfg.PITY_COOLDOWN_SECONDS || 14;
+      } else if (
         !isBoss &&
         fishCfg &&
         fishCfg.ENABLED &&
@@ -2199,6 +2213,147 @@
   var expCompFracAccum = 0;
   var lowHpKillPity = 0;
   var lowHpFishCooldown = 0;
+  var ultSectorCounts = new Int32Array(8);
+  var ultSectorSumX = new Float32Array(8);
+  var ultSectorSumY = new Float32Array(8);
+
+  // ---- v2.4 猫神殿 30 星级里程碑永久天赋汇总 ----
+  function getStarMilestoneBonuses(state) {
+    var cfg = Game.CONFIG;
+    var milestones = (cfg.RETENTION && cfg.RETENTION.STAR_MILESTONES) || [];
+    var stages = cfg.STAGES || [];
+    var starsMap = (state && state.meta && state.meta.stageStars) || {};
+    var totalStars = 0;
+    for (var s = 1; s <= stages.length; s++) {
+      totalStars += Math.max(0, Math.min(3, starsMap[String(s)] || 0));
+    }
+    var out = {
+      totalStars: totalStars,
+      maxHpFlat: 0,
+      pickupPct: 0,
+      critPct: 0,
+      ultCdPct: 0,
+      startSwordLv: 1,
+      unlockedCount: 0,
+      totalCount: milestones.length,
+      nextMilestone: null
+    };
+    for (var i = 0; i < milestones.length; i++) {
+      var m = milestones[i];
+      if (totalStars >= m.stars) {
+        out.unlockedCount += 1;
+        if (m.maxHpFlat) out.maxHpFlat += m.maxHpFlat;
+        if (m.pickupPct) out.pickupPct += m.pickupPct;
+        if (m.critPct) out.critPct += m.critPct;
+        if (m.ultCdPct) out.ultCdPct += m.ultCdPct;
+        if (m.startSwordLv && m.startSwordLv > out.startSwordLv) {
+          out.startSwordLv = m.startSwordLv;
+        }
+      } else if (!out.nextMilestone) {
+        out.nextMilestone = m;
+      }
+    }
+    return out;
+  }
+
+  // ---- v2.4 武器羁绊共鸣检测与激活演出 ----
+  function checkWeaponSynergies(state) {
+    var synCfg = Game.CONFIG.SYNERGIES;
+    if (!synCfg || !synCfg.ENABLED || !state || !state.weapons) {
+      return;
+    }
+    if (!state.synergies) {
+      state.synergies = { stormFlame: false, frostBlade: false };
+    }
+    var order = synCfg.ORDER || [];
+    for (var i = 0; i < order.length; i++) {
+      var key = order[i];
+      if (state.synergies[key]) {
+        continue;
+      }
+      var spec = synCfg[key];
+      if (!spec || !spec.weapons) continue;
+      var minLv = spec.minLevel || 3;
+      var met = true;
+      for (var w = 0; w < spec.weapons.length; w++) {
+        if ((state.weapons[spec.weapons[w]] || 0) < minLv) {
+          met = false;
+          break;
+        }
+      }
+      if (met) {
+        state.synergies[key] = true;
+        if (state.player) {
+          spawnGroundEffect('evolutionWave', state.player.x, state.player.y, 175, 0.48, true);
+          spawnStarSparkBurst(state.player.x, state.player.y, 12, spec.accentColor || '#FFD859');
+        }
+        if (Game.Audio && Game.Audio.playLevelUp) {
+          Game.Audio.playLevelUp();
+        }
+        if (state.boss && state.boss.bannerTimer <= 0) {
+          setBossBanner(
+            state,
+            (spec.badgeText || spec.name) + ' 已激活！',
+            spec.desc || '',
+            'warning',
+            synCfg.BANNER_DURATION || 2.8
+          );
+        }
+      }
+    }
+  }
+
+  // ---- v2.4 局内三幕式精英突袭节点（60s / 110s） ----
+  function updateEliteWaves(state) {
+    var ewCfg = Game.CONFIG.ELITE_WAVES;
+    if (!ewCfg || !ewCfg.ENABLED || !state || (state.boss && state.boss.spawned)) {
+      return;
+    }
+    if (!state.eliteWaves) {
+      state.eliteWaves = { triggeredMask: 0 };
+    }
+    var waves = ewCfg.WAVES || [];
+    var elapsed = state.elapsedTime || 0;
+    var spawnCfg = Game.CONFIG.SPAWN;
+    var camX = state.camera ? state.camera.x : 0;
+    var camY = state.camera ? state.camera.y : 0;
+
+    for (var i = 0; i < waves.length; i++) {
+      var wv = waves[i];
+      var bit = 1 << i;
+      if ((state.eliteWaves.triggeredMask & bit) !== 0) {
+        continue;
+      }
+      if (elapsed >= wv.triggerTime) {
+        state.eliteWaves.triggeredMask |= bit;
+        var eCount = wv.eliteCount || 1;
+        for (var eIdx = 0; eIdx < eCount; eIdx++) {
+          var elite = spawnEnemy('tank', camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+          if (elite) {
+            elite.isElite = true;
+            var hpMul = wv.hpMult || 1.45;
+            elite.hp = Math.round(elite.hp * hpMul);
+            elite.maxHp = elite.hp;
+            elite.expValue = wv.expValue || 18;
+            elite.radius = Math.round(elite.radius * 1.12);
+          }
+        }
+        var escCount = wv.escortChargers || 0;
+        for (var cIdx = 0; cIdx < escCount; cIdx++) {
+          spawnEnemy('charger', camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+        }
+        if (state.boss && state.boss.bannerTimer <= 0) {
+          setBossBanner(
+            state,
+            wv.title || '精英突袭！',
+            wv.subtitle || '击败金色精英领主必掉高价值金晶',
+            'warning',
+            ewCfg.BANNER_DURATION || 2.4
+          );
+        }
+      }
+    }
+  }
 
   // ---- v2.2 构筑强度估算与 Boss 前构筑陷阱预警 ----
 
@@ -2330,6 +2485,8 @@
 
     // v2.2 Boss 前构筑强度巡检（约 01:55 与 02:20）：被动堆叠输出不足时弹预警并空投武器强化应急宝箱
     maybeTriggerBuildWarning(state);
+    // v2.4 局内三幕式精英突袭节点（60s / 110s）
+    updateEliteWaves(state);
 
     var remainingTime = spawnCfg.MATCH_DURATION - state.elapsedTime;
 
@@ -2561,7 +2718,12 @@
         if (isMax) {
           spawnStarSparkBurst(e.x, e.y, swordCfg.maxStarSparkCount, swordCfg.maxStarSparkColor);
         }
-        damageEnemy(e, scaledDamage, outX, outY, kb, sparkColor, state);
+        var swordHitDmg = scaledDamage;
+        var fbSyn = Game.CONFIG.SYNERGIES && Game.CONFIG.SYNERGIES.frostBlade;
+        if (state.synergies && state.synergies.frostBlade && fbSyn && (e.slowTimer > 0 || e.frostbiteTimer > 0)) {
+          swordHitDmg *= (1 + (fbSyn.damageBonusMult || 0.22));
+        }
+        damageEnemy(e, swordHitDmg, outX, outY, kb, sparkColor, state);
       }
     }
   }
@@ -2778,7 +2940,22 @@
       if (applyShockStatus && lvSpec.shockDuration > 0) {
         applyShock(cur, lvSpec.shockDuration, shockDot * mobTrim);
       }
-      damageEnemy(cur, scaledDamage * mobTrim, outX, outY, kb, sparkColor, state);
+      var sfSyn = Game.CONFIG.SYNERGIES && Game.CONFIG.SYNERGIES.stormFlame;
+      var sfActive = !!(state.synergies && state.synergies.stormFlame && sfSyn && cur.burnTimer > 0);
+      var hitDmg = scaledDamage * mobTrim;
+      damageEnemy(cur, hitDmg, outX, outY, kb, sparkColor, state, undefined, sfActive ? (sfSyn.critBonusChance || 0.25) : 0);
+      if (sfActive) {
+        var blastR = sfSyn.blastRadius || 72;
+        var blastDmg = hitDmg * (sfSyn.blastDamageRatio || 0.38);
+        spawnGroundEffect('lightningSigil', curX, curY, blastR * 0.72, 0.22, false);
+        var nearby = enemyGrid.queryRadius(curX, curY, blastR, sepQueryBuf);
+        var bCap = nearby.length < 6 ? nearby.length : 6;
+        for (var bi = 0; bi < bCap; bi++) {
+          var be = nearby[bi];
+          if (!be || !be.active || be === cur) continue;
+          damageEnemy(be, blastDmg, outX, outY, 24, '#FFB85C', state, 'silent_text');
+        }
+      }
       cur = nextTarget;
     }
   }
@@ -3549,17 +3726,64 @@
     var ultCfg = cfg.ULTIMATE;
     var sa = cfg.PLAYER.SPRITE_ANIM;
     var player = state.player;
+    var starBonuses = getStarMilestoneBonuses(state);
+    var cdMult = 1 - Math.min(0.4, (starBonuses.ultCdPct || 0) / 100);
 
-    ult.cooldownTimer = ultCfg.COOLDOWN;
+    ult.cooldownTimer = Math.round(ultCfg.COOLDOWN * cdMult * 10) / 10;
     ult.phase = 'charge';
     ult.timer = 0;
     ult.duration = ultCfg.CHARGE_DURATION;
 
-    // 确定初始喷射方向（优先取当前操作/朝向角度）
+    // v2.4 智能锁敌起手：优先锁定 Boss 或 420px 内最密怪群方向（彻底解决后撤逃跑时激光扫空痛点），发射后仍可拖动摇杆自由扫射
     var initAngle = player.aimAngle !== undefined
       ? player.aimAngle
       : (player.facingSign < 0 ? Math.PI : 0);
-    if (Game.Input && Game.Input.isMoving()) {
+    var lockedAuto = false;
+    if (ultCfg.SMART_AUTO_AIM_ON_CAST) {
+      var activeBoss = state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
+        ? state.boss.entity
+        : null;
+      if (activeBoss) {
+        initAngle = Math.atan2(activeBoss.y - player.y, activeBoss.x - player.x);
+        lockedAuto = true;
+      } else if (enemyGrid) {
+        var searchR = ultCfg.SMART_AIM_SEARCH_RANGE || 420;
+        var nearList = enemyGrid.queryRadius(player.x, player.y, searchR, aoeQueryBuf);
+        if (nearList && nearList.length > 0) {
+          for (var si = 0; si < 8; si++) {
+            ultSectorCounts[si] = 0;
+            ultSectorSumX[si] = 0;
+            ultSectorSumY[si] = 0;
+          }
+          for (var ni = 0; ni < nearList.length; ni++) {
+            var ne = nearList[ni];
+            if (!ne || !ne.active) continue;
+            var ndx = ne.x - player.x;
+            var ndy = ne.y - player.y;
+            var nang = Math.atan2(ndy, ndx);
+            if (nang < 0) nang += TWO_PI;
+            var bin = Math.floor((nang / TWO_PI) * 8) & 7;
+            var wWeight = ne.isElite ? 3 : (ne.type === 'tank' ? 2 : 1);
+            ultSectorCounts[bin] += wWeight;
+            ultSectorSumX[bin] += ndx * wWeight;
+            ultSectorSumY[bin] += ndy * wWeight;
+          }
+          var bestBin = -1;
+          var bestCount = 0;
+          for (var bi = 0; bi < 8; bi++) {
+            if (ultSectorCounts[bi] > bestCount) {
+              bestCount = ultSectorCounts[bi];
+              bestBin = bi;
+            }
+          }
+          if (bestBin >= 0 && bestCount > 0) {
+            initAngle = Math.atan2(ultSectorSumY[bestBin], ultSectorSumX[bestBin]);
+            lockedAuto = true;
+          }
+        }
+      }
+    }
+    if (!lockedAuto && Game.Input && Game.Input.isMoving()) {
       var inDir = Game.Input.getDirection();
       initAngle = Math.atan2(inDir.y, inDir.x);
     }
@@ -4307,13 +4531,14 @@
     var pickupLv = pas.pickupRange || 0;
     var hpLv = pas.maxHp || 0;
     var atkLv = pas.attackSpeed || 0;
+    var starBonuses = getStarMilestoneBonuses(state);
 
     player.speed = pCfg.MOVE_SPEED * (1 + (speedLv * pasCfg.moveSpeed.perLevelPct) / 100);
-    player.pickupRadius = pCfg.PICKUP_RADIUS * (1 + (pickupLv * pasCfg.pickupRange.perLevelPct) / 100);
+    player.pickupRadius = pCfg.PICKUP_RADIUS * (1 + (pickupLv * pasCfg.pickupRange.perLevelPct + (starBonuses.pickupPct || 0)) / 100);
     player.attackSpeedMult = 1 + (atkLv * pasCfg.attackSpeed.perLevelPct + (eg.atkSpeedPct || 0)) / 100;
     player.atkMult = getPlayerAtkMult(state);
 
-    var newMaxHp = pCfg.MAX_HP + hpLv * pasCfg.maxHp.perLevelFlat + (eg.maxHpFlat || 0);
+    var newMaxHp = pCfg.MAX_HP + hpLv * pasCfg.maxHp.perLevelFlat + (eg.maxHpFlat || 0) + (starBonuses.maxHpFlat || 0);
     player.maxHp = newMaxHp;
     if (healDelta > 0) {
       player.hp = Math.min(newMaxHp, player.hp + healDelta);
@@ -4686,6 +4911,7 @@
 
     if (choice.category === 'weapon_unlock' || choice.category === 'weapon_upgrade') {
       Game.Combat.upgradeWeapon(state, choice.key);
+      checkWeaponSynergies(state);
     } else if (choice.category === 'passive') {
       var pCfg = Game.CONFIG.PASSIVES;
       var cur = state.passives[choice.key] || 0;
@@ -4902,7 +5128,16 @@
           state.evolution.bannerSubtitle = '';
           state.evolution.bannerTimer = 0;
         }
+        state.synergies = { stormFlame: false, frostBlade: false };
+        state.eliteWaves = { triggeredMask: 0 };
+        var sbReset = getStarMilestoneBonuses(state);
+        if (state.weapons && sbReset.startSwordLv > (state.weapons.orbitSword || 0)) {
+          state.weapons.orbitSword = sbReset.startSwordLv;
+        }
         recalcPlayerStats(state, 0);
+        if (state.player) {
+          state.player.hp = state.player.maxHp;
+        }
       }
     },
 
@@ -4952,7 +5187,8 @@
     rollUpgradeChoices: rollUpgradeChoices,
     applyUpgradeChoice: applyUpgradeChoice,
     getBuildDiagnostics: getBuildDiagnostics,
-    spawnChest: spawnChest,
+    getStarMilestoneBonuses: getStarMilestoneBonuses,
+    checkWeaponSynergies: checkWeaponSynergies,
 
     upgradeWeapon: function (state, weaponKey) {
       var maxLv = Game.CONFIG.WEAPONS.MAX_LEVEL;

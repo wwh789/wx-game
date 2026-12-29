@@ -21,6 +21,7 @@
   var muteBtnEl = null;
   var pauseBtnEl = null;
   var stageBadgeEl = null;
+  var nextEvoBadgeEl = null;
   var atkBonusEl = null;
 
   var bossHudEl = null;
@@ -48,14 +49,18 @@
   var readyStageNameEl = null;
   var readyStageStarsEl = null;
   var readyAtkBonusEl = null;
+  var readyStarPerkEl = null;
   var readyCheckInBtnEl = null;
   var readyRecordsBtnEl = null;
+  var readyQuestsWrapEl = null;
   var readyFullscreenBtnEl = null;
   var readyBlessingBadgeEl = null;
   var readyStartBtnEl = null;
 
   var recordsModalEl = null;
   var recordsTotalStarsEl = null;
+  var recordsMilestonesEl = null;
+  var recordsCodexBarEl = null;
   var recordsStarsGridEl = null;
   var recordsBoardListEl = null;
   var recordsCloseBtnEl = null;
@@ -105,8 +110,10 @@
   var resultKillsEl = null;
   var resultLevelEl = null;
   var resultWeaponsWrapEl = null;
+  var resultCodexBadgeEl = null;
   var resultProgressHintEl = null;
   var resultAdviceTipEl = null;
+  var resultQuestsWrapEl = null;
   var resultBlessingBtnEl = null;
   var resultBlessingStatusEl = null;
   var nextStageBtnEl = null;
@@ -119,6 +126,7 @@
   var onChestRerollCb = null;
   var onClaimBlessingCb = null;
   var onClaimDailyCheckInCb = null;
+  var onClaimDailyQuestCb = null;
   var onReadyStartCb = null;
   var onReadySwitchStageCb = null;
   var reviveLoading = false;
@@ -176,6 +184,8 @@
   var lastTimerUrgent = null;
   var lastTimerDuel = null;
   var lastStageText = '';
+  var lastNextEvoText = '';
+  var lastNextEvoIsSynergy = null;
   var lastAtkBonusText = '';
   var lastFpsText = '';
   var lastSkillSig = '';
@@ -295,6 +305,42 @@
     return stages[idx];
   }
 
+  function buildDailyQuestsHtml(retSum, titleLabel) {
+    if (!retSum || !retSum.quests || retSum.quests.length === 0) {
+      return '';
+    }
+    var doneCnt = 0;
+    for (var di = 0; di < retSum.quests.length; di++) {
+      if (retSum.quests[di].done) doneCnt += 1;
+    }
+    var headerRight = retSum.claimableQuestCount > 0
+      ? ('可领奖 ' + retSum.claimableQuestCount + ' 项')
+      : ('已完成 ' + doneCnt + '/' + retSum.quests.length);
+    var html = '<div class="dq-header"><span>' + (titleLabel || '今日挑战') + '</span><span>' + headerRight + '</span></div>';
+    for (var i = 0; i < retSum.quests.length; i++) {
+      var q = retSum.quests[i];
+      var pct = q.target > 0 ? Math.min(100, Math.round((q.current / q.target) * 100)) : 0;
+      var claimable = q.done && !q.claimed;
+      var rightHtml;
+      if (q.claimed) {
+        rightHtml = '<span class="dq-done-tag">已领取</span>';
+      } else if (claimable) {
+        rightHtml = '<button class="dq-claim-btn" type="button" data-quest-id="' + q.id + '">' + q.rewardLabel + '</button>';
+      } else {
+        rightHtml = '<span class="dq-meta">' + q.current + '/' + q.target + '</span>';
+      }
+      html +=
+        '<div class="dq-row' + (claimable ? ' is-claimable' : '') + '">' +
+        '<div class="dq-info">' +
+        '<div class="dq-title">' + q.title + '</div>' +
+        '<div class="dq-bar-wrap"><div class="dq-bar-fill" style="width:' + pct + '%"></div></div>' +
+        '</div>' +
+        rightHtml +
+        '</div>';
+    }
+    return html;
+  }
+
   function resetDirtyCaches() {
     lastExpPct = -1;
     lastLevel = -1;
@@ -306,6 +352,8 @@
     lastTimerUrgent = null;
     lastTimerDuel = null;
     lastStageText = '';
+    lastNextEvoText = '';
+    lastNextEvoIsSynergy = null;
     lastAtkBonusText = '';
     lastFpsText = '';
     lastSkillSig = '';
@@ -406,6 +454,40 @@
       lastAtkBonusText = atkStr;
       if (atkBonusEl) {
         atkBonusEl.textContent = atkStr;
+      }
+    }
+
+    // 3c. 局内下一进化里程碑 / 已激活羁绊徽标（零每帧 DOM 抖动，仅文本变更时写入）
+    if (nextEvoBadgeEl) {
+      var synTags = [];
+      var synCfg = Game.CONFIG.SYNERGIES;
+      if (state.synergies && synCfg) {
+        if (state.synergies.stormFlame && synCfg.stormFlame) synTags.push(synCfg.stormFlame.badgeText);
+        if (state.synergies.frostBlade && synCfg.frostBlade) synTags.push(synCfg.frostBlade.badgeText);
+      }
+      var hasSyn = synTags.length > 0;
+      var evoText = '';
+      if (hasSyn) {
+        evoText = synTags.join(' ');
+      } else {
+        var curLvHud = state.progression ? state.progression.level : 1;
+        var evoList = Game.CONFIG.EVOLUTION_STAGES || [];
+        var nextEvoHud = null;
+        for (var eh = 0; eh < evoList.length; eh++) {
+          if (evoList[eh].level > curLvHud) {
+            nextEvoHud = evoList[eh];
+            break;
+          }
+        }
+        evoText = nextEvoHud
+          ? ('距' + nextEvoHud.name + '差' + (nextEvoHud.level - curLvHud) + '级')
+          : '圣尊橘神已觉醒';
+      }
+      if (evoText !== lastNextEvoText || hasSyn !== lastNextEvoIsSynergy) {
+        lastNextEvoText = evoText;
+        lastNextEvoIsSynergy = hasSyn;
+        nextEvoBadgeEl.textContent = evoText;
+        nextEvoBadgeEl.classList.toggle('is-synergy', hasSyn);
       }
     }
 
@@ -764,6 +846,7 @@
       onChestRerollCb = cbs.onChestReroll || null;
       onClaimBlessingCb = cbs.onClaimBlessing || null;
       onClaimDailyCheckInCb = cbs.onClaimDailyCheckIn || null;
+      onClaimDailyQuestCb = cbs.onClaimDailyQuest || null;
       onReadyStartCb = cbs.onReadyStart || null;
       onReadySwitchStageCb = cbs.onReadySwitchStage || null;
       lastUiStateRef = state;
@@ -779,6 +862,7 @@
       muteBtnEl = document.getElementById('btn-mute');
       pauseBtnEl = document.getElementById('btn-pause');
       stageBadgeEl = document.getElementById('hud-stage');
+      nextEvoBadgeEl = document.getElementById('hud-next-evo');
       atkBonusEl = document.getElementById('hud-atk-bonus');
 
       bossHudEl = document.getElementById('boss-hud');
@@ -826,14 +910,18 @@
       readyStageNameEl = document.getElementById('ready-stage-name');
       readyStageStarsEl = document.getElementById('ready-stage-stars');
       readyAtkBonusEl = document.getElementById('ready-atk-bonus');
+      readyStarPerkEl = document.getElementById('ready-star-perk');
       readyCheckInBtnEl = document.getElementById('btn-ready-checkin');
       readyRecordsBtnEl = document.getElementById('btn-ready-records');
+      readyQuestsWrapEl = document.getElementById('ready-quests-wrap');
       readyFullscreenBtnEl = document.getElementById('btn-ready-fullscreen');
       readyBlessingBadgeEl = document.getElementById('ready-blessing-badge');
       readyStartBtnEl = document.getElementById('btn-ready-start');
 
       recordsModalEl = document.getElementById('records-modal');
       recordsTotalStarsEl = document.getElementById('records-total-stars');
+      recordsMilestonesEl = document.getElementById('records-milestones');
+      recordsCodexBarEl = document.getElementById('records-codex-bar');
       recordsStarsGridEl = document.getElementById('records-stars-grid');
       recordsBoardListEl = document.getElementById('records-board-list');
       recordsCloseBtnEl = document.getElementById('btn-records-close');
@@ -881,8 +969,10 @@
       resultKillsEl = document.getElementById('result-kills');
       resultLevelEl = document.getElementById('result-level');
       resultWeaponsWrapEl = document.getElementById('result-weapons-wrap');
+      resultCodexBadgeEl = document.getElementById('result-codex-badge');
       resultProgressHintEl = document.getElementById('result-progress-hint');
       resultAdviceTipEl = document.getElementById('result-advice-tip');
+      resultQuestsWrapEl = document.getElementById('result-quests-wrap');
       resultBlessingBtnEl = document.getElementById('btn-result-blessing');
       resultBlessingStatusEl = document.getElementById('result-blessing-status');
       nextStageBtnEl = document.getElementById('btn-next-stage');
@@ -930,6 +1020,27 @@
         var maxStars = stages.length * 3;
         if (recordsTotalStarsEl) {
           recordsTotalStarsEl.textContent = '总星级 ★ ' + totalStars + ' / ' + maxStars;
+        }
+        if (recordsMilestonesEl) {
+          var msList = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.STAR_MILESTONES) || [];
+          var msHtml = '';
+          for (var mi = 0; mi < msList.length; mi++) {
+            var ms = msList[mi];
+            var unl = totalStars >= ms.stars;
+            msHtml +=
+              '<div class="milestone-chip' + (unl ? ' is-unlocked' : '') + '">' +
+              '★' + ms.stars + ' ' + ms.title + '（' + ms.desc + '）' +
+              '</div>';
+          }
+          recordsMilestonesEl.innerHTML = msHtml;
+        }
+        if (recordsCodexBarEl && Game.Main && Game.Main.getRetentionSummary) {
+          var rSum = Game.Main.getRetentionSummary();
+          var cx = rSum.codex;
+          recordsCodexBarEl.textContent =
+            '收藏图鉴：形态 ' + cx.forms + '/' + cx.formsTotal +
+            ' · 觉醒武器 ' + cx.maxWeapons + '/' + cx.maxWeaponsTotal +
+            ' · 关底 Boss ' + cx.bosses + '/' + cx.bossesTotal;
         }
         if (recordsStarsGridEl) {
           var gHtml = '';
@@ -1061,15 +1172,30 @@
         c.font = '700 20px system-ui, -apple-system, sans-serif';
         c.fillText(built.length > 0 ? built.join('  ·  ') : '初出茅庐橘猫', pw / 2, 476);
 
-        // 7. 总星级与永久攻击进度
+        // 7. 总星级、形态、羁绊与永久攻击进度
         var totalSt = computeTotalStars(st && st.meta);
+        var evoName = (st && st.evolution && st.evolution.stageName) || '橘小侠';
+        var posterSyns = [];
+        var pSynCfg = Game.CONFIG.SYNERGIES;
+        if (st && st.synergies && pSynCfg) {
+          if (st.synergies.stormFlame && pSynCfg.stormFlame) posterSyns.push(pSynCfg.stormFlame.name);
+          if (st.synergies.frostBlade && pSynCfg.frostBlade) posterSyns.push(pSynCfg.frostBlade.name);
+        }
+        c.fillStyle = '#9be8ba';
+        c.font = '700 16px system-ui, -apple-system, sans-serif';
+        c.fillText(
+          '最终形态：' + evoName + (posterSyns.length > 0 ? '  ·  羁绊：' + posterSyns.join(' / ') : ''),
+          pw / 2,
+          508
+        );
+
         c.fillStyle = 'rgba(255, 214, 102, 0.16)';
-        c.fillRect(58, 520, pw - 116, 62);
+        c.fillRect(58, 526, pw - 116, 62);
         c.strokeStyle = 'rgba(255, 214, 102, 0.5)';
-        c.strokeRect(58, 520, pw - 116, 62);
+        c.strokeRect(58, 526, pw - 116, 62);
         c.fillStyle = '#ffe8a8';
         c.font = '700 18px system-ui, -apple-system, sans-serif';
-        c.fillText('累计总星级 ★ ' + totalSt + '/30   |   永久攻击 +' + getAtkBonusPct(st) + '%', pw / 2, 558);
+        c.fillText('累计总星级 ★ ' + totalSt + '/30   |   永久攻击 +' + getAtkBonusPct(st) + '%', pw / 2, 564);
 
         // 8. 底部宣传语
         c.fillStyle = 'rgba(216, 228, 250, 0.78)';
@@ -1078,6 +1204,29 @@
 
         return cvs.toDataURL('image/png');
       }
+
+      function bindDailyQuestDelegate(containerEl) {
+        if (!containerEl) return;
+        containerEl.addEventListener('pointerdown', stopPointerPropagation);
+        containerEl.addEventListener('mousedown', stopPointerPropagation);
+        containerEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        containerEl.addEventListener('click', function (e) {
+          var target = e.target;
+          while (target && target !== containerEl) {
+            if (target.getAttribute && target.getAttribute('data-quest-id')) {
+              e.stopPropagation();
+              var qid = target.getAttribute('data-quest-id');
+              if (onClaimDailyQuestCb) {
+                onClaimDailyQuestCb(qid);
+              }
+              return;
+            }
+            target = target.parentNode;
+          }
+        });
+      }
+      bindDailyQuestDelegate(readyQuestsWrapEl);
+      bindDailyQuestDelegate(resultQuestsWrapEl);
 
       if (readyCheckInBtnEl) {
         readyCheckInBtnEl.addEventListener('pointerdown', stopPointerPropagation);
@@ -1560,7 +1709,24 @@
           : '每日签到 · 领今日赐福';
       }
       if (readyRecordsBtnEl) {
-        readyRecordsBtnEl.textContent = '★ ' + totalStars + '/' + (totalStages * 3) + ' · 战绩榜';
+        readyRecordsBtnEl.textContent = '★ ' + totalStars + '/' + (totalStages * 3) + ' · 战绩图鉴';
+      }
+      if (Game.Main && Game.Main.getRetentionSummary) {
+        var retSum = Game.Main.getRetentionSummary();
+        if (readyStarPerkEl) {
+          var stInfo = retSum.stars;
+          if (stInfo.nextMilestone) {
+            var diffSt = Math.max(1, stInfo.nextMilestone.stars - stInfo.totalStars);
+            readyStarPerkEl.textContent =
+              '星级天赋 ' + stInfo.unlockedCount + '/' + stInfo.totalCount +
+              ' · 再得 ' + diffSt + '★ 解锁【' + stInfo.nextMilestone.title + '(' + stInfo.nextMilestone.desc + ')】';
+          } else {
+            readyStarPerkEl.textContent = '猫神殿星级天赋已全部解锁（' + stInfo.unlockedCount + '/' + stInfo.totalCount + '）！';
+          }
+        }
+        if (readyQuestsWrapEl) {
+          readyQuestsWrapEl.innerHTML = buildDailyQuestsHtml(retSum, '今日挑战');
+        }
       }
       if (readyBlessingBadgeEl) {
         readyBlessingBadgeEl.classList.toggle('is-hidden', !hasBlessing);
@@ -1829,33 +1995,54 @@
       var highestWeaponLv = 0;
 
       if (resultWeaponsWrapEl) {
-        if (isVictory) {
-          resultWeaponsWrapEl.classList.add('is-hidden');
-          resultWeaponsWrapEl.innerHTML = '';
-        } else {
-          var chipsHtml = '<span class="result-weapons-label">已成型武器</span>';
-          var unlockedCount = 0;
-          for (var wi = 0; wi < wOrder.length; wi++) {
-            var wKey = wOrder[wi];
-            var wLv = state.weapons ? (state.weapons[wKey] || 0) : 0;
-            if (wLv > highestWeaponLv) {
-              highestWeaponLv = wLv;
-            }
-            if (wLv <= 0) {
-              continue;
-            }
-            unlockedCount += 1;
-            var wSpec = wCfg[wKey] || {};
-            var isMaxW = wLv >= maxWLv;
-            var lvStr = isMaxW ? 'MAX' : 'Lv.' + wLv;
-            var borderCol = isMaxW ? '#FFD859' : (wSpec.accentColor || '#8AEBFF');
-            chipsHtml +=
-              '<span class="result-weapon-chip' + (isMaxW ? ' is-max' : '') + '" style="border-color:' + borderCol + '">' +
-              (wSpec.shortName || wSpec.name || wKey) + ' <strong>' + lvStr + '</strong></span>';
+        var chipsHtml = '<span class="result-weapons-label">' + (isVictory ? '通关构筑' : '已成型武器') + '</span>';
+        var unlockedCount = 0;
+        for (var wi = 0; wi < wOrder.length; wi++) {
+          var wKey = wOrder[wi];
+          var wLv = state.weapons ? (state.weapons[wKey] || 0) : 0;
+          if (wLv > highestWeaponLv) {
+            highestWeaponLv = wLv;
           }
-          resultWeaponsWrapEl.innerHTML = unlockedCount > 0 ? chipsHtml : '';
-          resultWeaponsWrapEl.classList.toggle('is-hidden', unlockedCount === 0);
+          if (wLv <= 0) {
+            continue;
+          }
+          unlockedCount += 1;
+          var wSpec = wCfg[wKey] || {};
+          var isMaxW = wLv >= maxWLv;
+          var lvStr = isMaxW ? 'MAX' : 'Lv.' + wLv;
+          var borderCol = isMaxW ? '#FFD859' : (wSpec.accentColor || '#8AEBFF');
+          chipsHtml +=
+            '<span class="result-weapon-chip' + (isMaxW ? ' is-max' : '') + '" style="border-color:' + borderCol + '">' +
+            (wSpec.shortName || wSpec.name || wKey) + ' <strong>' + lvStr + '</strong></span>';
         }
+        var resSynCfg = Game.CONFIG.SYNERGIES;
+        if (state.synergies && resSynCfg) {
+          if (state.synergies.stormFlame && resSynCfg.stormFlame) {
+            chipsHtml += '<span class="result-weapon-chip is-synergy">' + resSynCfg.stormFlame.badgeText + '</span>';
+          }
+          if (state.synergies.frostBlade && resSynCfg.frostBlade) {
+            chipsHtml += '<span class="result-weapon-chip is-synergy">' + resSynCfg.frostBlade.badgeText + '</span>';
+          }
+        }
+        resultWeaponsWrapEl.innerHTML = unlockedCount > 0 ? chipsHtml : '';
+        resultWeaponsWrapEl.classList.toggle('is-hidden', unlockedCount === 0);
+      }
+
+      if (resultCodexBadgeEl) {
+        var newEntries = (res && res.newCodexEntries && res.newCodexEntries.length) ? res.newCodexEntries : [];
+        if (newEntries.length > 0) {
+          resultCodexBadgeEl.textContent = '✨ 新图鉴点亮：' + newEntries.slice(0, 3).join(' · ');
+          resultCodexBadgeEl.classList.remove('is-hidden');
+        } else {
+          resultCodexBadgeEl.textContent = '';
+          resultCodexBadgeEl.classList.add('is-hidden');
+        }
+      }
+
+      if (resultQuestsWrapEl && Game.Main && Game.Main.getRetentionSummary) {
+        var resRetSum = Game.Main.getRetentionSummary();
+        resultQuestsWrapEl.innerHTML = buildDailyQuestsHtml(resRetSum, '今日挑战进度');
+        resultQuestsWrapEl.classList.remove('is-hidden');
       }
 
       var bossActiveOnDefeat = !isVictory && !!(state.boss && state.boss.active && !state.boss.defeated);

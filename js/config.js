@@ -14,14 +14,15 @@
       DEFAULT_STAGE: 1
     },
 
-    // 9:16 逻辑画布与高 DPI 缩放配置（v2.1：桌面 DPR 上限 1.5，移动触屏默认上限 1.15 降 41% 填充开销，低帧自动降 1.0）
+    // 9:16 逻辑画布与高 DPI 缩放配置（v2.4：桌面 DPR 上限 1.5；移动触屏稳锁 1.0 省 32% 像素填充并禁止战中重建画布缓冲）
     CANVAS: {
       DESIGN_WIDTH: 540,
       DESIGN_HEIGHT: 960,
       MAX_DPR: 1.5,
-      MOBILE_MAX_DPR: 1.15,
+      MOBILE_MAX_DPR: 1.0,
       MOBILE_MAX_SHORT_EDGE: 900,
-      LOW_PERF_DPR: 1.0
+      LOW_PERF_DPR: 1.0,
+      DISABLE_MID_COMBAT_DPR_RESIZE: true
     },
 
     // 主循环与帧率采样配置（v2.2：<=60Hz 真实时钟子步进防弱机拉长单局 + 0.5s 滑动平均帧率统计）
@@ -136,7 +137,11 @@
       FRAME_TIME_TRIGGER_DURATION: 0.6, // 帧时间连续超标 0.6s 立即启降载
       FRAME_TIME_RECOVER_MS: 17.5, // p95 稳定回落到 17.5ms 以内才恢复高档
       FRAME_TIME_EMA_ALPHA: 0.18,
-      LOW_PERF_SKIP_ENEMY_SHADOW_THRESHOLD: 36 // 低帧降质且同屏怪 > 36 时跳过普通怪脚底椭圆阴影批绘制
+      LOW_PERF_SKIP_ENEMY_SHADOW_THRESHOLD: 36, // 低帧降质且同屏怪 > 36 时跳过普通怪脚底椭圆阴影批绘制
+      // v2.4 真机 Skia 热点减负开关（砍掉普通飘字 strokeText、精简飞剑多边形与火星粒子 arc 遍数）
+      SIMPLIFY_TEXT_STROKE_ON_DENSE: true,
+      FAST_SPARK_RECT_ON_DENSE: true,
+      COMPACT_SWORD_TRAIL_SEGS: 8
     },
 
     // v2.1 后期与 Boss 段分级高密度战斗渲染保护（>40 怪或 Boss 在场启一级保护，>80 怪或降质叠高密度启极限保护）
@@ -229,7 +234,107 @@
         HEIGHT: 720,
         TITLE: '橘猫割草 · 战绩战报',
         TAGLINE: '3 分钟竖屏爽快割草 · 来挑战你的最高星级！'
+      },
+      // v2.4 猫神殿 30 星级里程碑永久天赋（按全 10 关累计星级自动激活，给 1★/2★ 玩家明确复刷三星动力）
+      STAR_MILESTONES: [
+        { stars: 3, id: 'hp_10', title: '橘猫健体', desc: '初始生命 +10', maxHpFlat: 10 },
+        { stars: 6, id: 'pickup_15', title: '灵猫磁吸', desc: '经验拾取半径 +15%', pickupPct: 15 },
+        { stars: 10, id: 'crit_5', title: '利爪会心', desc: '全局暴击率 +5%', critPct: 5 },
+        { stars: 15, id: 'ult_cd_10', title: '蓄威猫吼', desc: '大招冷却 -10%', ultCdPct: 10 },
+        { stars: 21, id: 'start_sword_2', title: '剑心觉醒', desc: '开局自带 Lv.2 飞剑', startSwordLv: 2 }
+      ],
+      // v2.4 每日 3 条轻量挑战任务（跨局自动累计，准备页/结算页一键领奖，纯本地+云快照兼容）
+      DAILY_QUESTS: [
+        {
+          id: 'daily_kills_500',
+          title: '今日割草 500 怪',
+          metric: 'kills',
+          target: 500,
+          rewardType: 'blessing',
+          rewardAmount: 1,
+          rewardLabel: '领免费赐福'
+        },
+        {
+          id: 'daily_power_run',
+          title: '单局 Lv.10 或满级武器',
+          metric: 'powerRun',
+          target: 1,
+          rewardType: 'dailyAtk',
+          rewardAmount: 6,
+          rewardLabel: '领今日攻击+6%'
+        },
+        {
+          id: 'daily_boss_kill',
+          title: '今日击败任意 Boss',
+          metric: 'bossKills',
+          target: 1,
+          rewardType: 'blessing',
+          rewardAmount: 2,
+          rewardLabel: '领双倍赐福'
+        }
+      ],
+      // v2.4 收藏图鉴目录（4 阶猫形态 + 4 把满级觉醒武器 + 7 位关底 Boss，共 15 项）
+      CODEX: {
+        BOSS_NAMES: ['暗影猫王', '幽影猫王', '猩红影尊', '翠毒魔喵', '霜翼猫皇', '炼狱炎魔猫', '终焉虚空猫神']
       }
+    },
+
+    // v2.4 轻量化武器羁绊共鸣（两把对应武器均达 Lv.3+ 自动激活，零新增贴图、显著抬升构筑深度）
+    SYNERGIES: {
+      ENABLED: true,
+      ORDER: ['stormFlame', 'frostBlade'],
+      BANNER_DURATION: 2.8,
+      stormFlame: {
+        id: 'stormFlame',
+        name: '雷火共鸣',
+        badgeText: '⚡🔥 雷火共鸣',
+        weapons: ['chainLightning', 'fireball'],
+        minLevel: 3,
+        critBonusChance: 0.25,
+        blastDamageRatio: 0.38,
+        blastRadius: 72,
+        accentColor: '#FFB85C',
+        desc: '闪电命中灼伤目标暴击率+25%并触发范围电爆！'
+      },
+      frostBlade: {
+        id: 'frostBlade',
+        name: '冰剑共鸣',
+        badgeText: '❄⚔ 冰剑共鸣',
+        weapons: ['orbitSword', 'frostNova'],
+        minLevel: 3,
+        damageBonusMult: 0.22,
+        accentColor: '#8CF4FF',
+        desc: '环绕飞剑对减速/冻伤目标伤害+22%！'
+      }
+    },
+
+    // v2.4 局内三幕式精英突袭节点（60s / 110s 制造节奏起伏，不动 0~30s 开局手感与第 4~5 关平滑）
+    ELITE_WAVES: {
+      ENABLED: true,
+      BANNER_DURATION: 2.4,
+      FISH_DROP_HP_THRESHOLD: 0.75,
+      WAVES: [
+        {
+          id: 1,
+          triggerTime: 60,
+          title: '精英突袭 · 第一波！',
+          subtitle: '击败金色精英领主必掉高价值金晶与续航补给',
+          eliteCount: 1,
+          escortChargers: 2,
+          hpMult: 1.42,
+          expValue: 18
+        },
+        {
+          id: 2,
+          triggerTime: 110,
+          title: '决战前哨 · 双精英潮！',
+          subtitle: '斩杀双精英领主，为 02:30 关底 Boss 冲刺满级战力！',
+          eliteCount: 2,
+          escortChargers: 2,
+          hpMult: 1.52,
+          expValue: 24
+        }
+      ]
     },
 
     // 一次性新手引导配置（localStorage 持久化，顶部偏下 <=48px 小横条；大招提示气泡 8s 自动淡出销毁）
@@ -1181,6 +1286,8 @@
     ULTIMATE: {
       NAME: '哈气清波',
       COOLDOWN: 20, // 秒
+      SMART_AUTO_AIM_ON_CAST: true, // 释放瞬间自动锁定 Boss 或最密怪群方向，解耦后撤逃跑时扫空气痛点
+      SMART_AIM_SEARCH_RANGE: 420,
       CHARGE_DURATION: 0.12, // 嘴/胸前聚光星芒收缩蓄力 0.12s
       BEAM_DURATION: 2.0, // 高能能量光束扫射持续 2.0s
       MOVE_SPEED_MULTIPLIER: 0.8, // 激光扫射期间主角移速倍率（自由移动走位 + 蓄力后坐力手感）
@@ -1775,9 +1882,9 @@
         { time: 5, targetCount: 12, spawnRate: 2.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
         { time: 30, targetCount: 24, spawnRate: 5.0, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
         { time: 60, targetCount: 44, spawnRate: 8.6, weights: { swarm: 0.70, tank: 0.16, charger: 0.14 } },
-        { time: 90, targetCount: 74, spawnRate: 13.8, weights: { swarm: 0.65, tank: 0.19, charger: 0.16 } },
-        { time: 120, targetCount: 112, spawnRate: 19.0, weights: { swarm: 0.58, tank: 0.22, charger: 0.20 } },
-        { time: 180, targetCount: 155, spawnRate: 25.0, weights: { swarm: 0.54, tank: 0.24, charger: 0.22 } }
+        { time: 90, targetCount: 80, spawnRate: 14.6, weights: { swarm: 0.63, tank: 0.19, charger: 0.18 } },
+        { time: 120, targetCount: 118, spawnRate: 19.6, weights: { swarm: 0.56, tank: 0.23, charger: 0.21 } },
+        { time: 180, targetCount: 158, spawnRate: 25.5, weights: { swarm: 0.53, tank: 0.24, charger: 0.23 } }
       ]
     },
 

@@ -2060,4 +2060,190 @@ body {
   transform: scale(0.99);
 }
 
+/* ---- v2.4 局内进化/羁绊微标、30星里程碑天赋、每日3任务与图鉴样式（零毛玻璃纯静态） ---- */
+.hud-evo-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(20, 30, 56, 0.84);
+  border: 1px solid rgba(136, 218, 255, 0.42);
+  color: #b4ecff;
+  font: 700 10px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  max-width: 158px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-evo-badge.is-synergy {
+  border-color: rgba(255, 208, 92, 0.72);
+  background: rgba(54, 38, 14, 0.88);
+  color: #ffe89e;
+}
+
+.ready-star-perk {
+  margin-top: 6px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(24, 34, 62, 0.88);
+  border: 1px solid rgba(134, 198, 255, 0.34);
+  color: #b6e2ff;
+  font: 700 10.5px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.daily-quests-box {
+  margin-top: 8px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: rgba(10, 14, 28, 0.88);
+  border: 1px solid rgba(146, 178, 232, 0.28);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.daily-quests-box.is-compact {
+  margin-top: 7px;
+  padding: 6px 8px;
+  gap: 4px;
+}
+
+.daily-quests-box.is-hidden {
+  display: none;
+}
+
+.dq-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 800 10.5px/1.2 system-ui, -apple-system, sans-serif;
+  color: #9fd8ff;
+}
+
+.dq-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(18, 26, 46, 0.85);
+  border: 1px solid rgba(140, 172, 224, 0.18);
+}
+
+.dq-row.is-claimable {
+  border-color: rgba(255, 214, 96, 0.68);
+  background: rgba(54, 40, 16, 0.86);
+}
+
+.dq-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.dq-title {
+  font: 700 10.5px/1.2 system-ui, -apple-system, sans-serif;
+  color: #eef4ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dq-bar-wrap {
+  margin-top: 3px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.dq-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #54d2ff 0%, #72f5b4 100%);
+}
+
+.dq-row.is-claimable .dq-bar-fill {
+  background: linear-gradient(90deg, #ffbe42 0%, #ffe680 100%);
+}
+
+.dq-meta {
+  font: 700 10px/1.1 ui-monospace, Menlo, monospace;
+  color: rgba(206, 222, 248, 0.82);
+  white-space: nowrap;
+}
+
+.dq-claim-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 220, 112, 0.82);
+  background: linear-gradient(180deg, #ffd45c 0%, #f09e24 100%);
+  color: #241206;
+  font: 800 10px/1.1 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dq-done-tag {
+  font: 700 10px/1.1 system-ui, -apple-system, sans-serif;
+  color: #7df2b8;
+  white-space: nowrap;
+}
+
+.records-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.milestone-chip {
+  flex: 1 1 46%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(14, 20, 36, 0.85);
+  border: 1px solid rgba(148, 174, 222, 0.22);
+  color: rgba(196, 212, 242, 0.72);
+  font: 700 10px/1.25 system-ui, -apple-system, sans-serif;
+  text-align: left;
+}
+
+.milestone-chip.is-unlocked {
+  border-color: rgba(255, 216, 98, 0.65);
+  background: rgba(54, 40, 16, 0.86);
+  color: #ffeaa8;
+}
+
+.records-codex-bar {
+  margin-bottom: 9px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(18, 28, 52, 0.90);
+  border: 1px solid rgba(128, 206, 255, 0.34);
+  color: #b4e8ff;
+  font: 700 10.5px/1.25 system-ui, -apple-system, sans-serif;
+  text-align: center;
+}
+
+.result-codex-badge {
+  margin-top: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(46, 36, 12, 0.90);
+  border: 1px solid rgba(255, 214, 96, 0.68);
+  color: #ffe694;
+  font: 800 11px/1.3 system-ui, -apple-system, sans-serif;
+}
+
+.result-codex-badge.is-hidden {
+  display: none;
+}
+
+.result-weapon-chip.is-synergy {
+  background: rgba(62, 42, 14, 0.90);
+  color: #ffe99e;
+  border-color: #ffd859;
+}
+
 
