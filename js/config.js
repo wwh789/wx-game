@@ -128,17 +128,18 @@
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true,
-      MOBILE_TARGET_ENEMY_CAP: 64, // 移动端同屏怪群软上限（v2.5：72->64，真机密集期稳 45+ / Boss 段稳 40+）
-      LOW_PERF_TARGET_ENEMY_CAP: 50, // 触发低帧保护后进一步下调同屏怪上限至 50 并主动裁剪超量远端怪
-      SEVERE_LOW_FPS_ENEMY_CAP: 36, // 极端低帧（<28 FPS）主动裁剪普通怪上限至 36，1 秒内快速拉回帧率
+      MOBILE_TARGET_ENEMY_CAP: 58, // 移动端同屏怪群软上限（v2.5.1：64->58，真机密集期稳 >=45 FPS / Boss 段稳 >=40 FPS）
+      LOW_PERF_TARGET_ENEMY_CAP: 46, // 触发低帧保护后进一步下调同屏怪上限至 46 并主动裁剪超量远端怪
+      SEVERE_LOW_FPS_ENEMY_CAP: 34, // 极端低帧（<28 FPS）主动裁剪普通怪上限至 34，1 秒内快速拉回帧率
       ACTIVE_CULL_PER_FRAME: 3, // 低帧降载每帧最多裁剪最远端非精英普通怪数量（等额折算进经验补偿）
+      DENSE_SWARM_SPARK_COUNT: 1, // 移动端/高密度/低帧下普通小怪阵亡精简为 1 颗火花，大幅降低 Skia 绘制峰值
       LOW_FPS_EXP_COMP_MAX_MULT: 1.85, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
       SEVERE_LOW_FPS_THRESHOLD: 28, // 持续低于 28 FPS 触发极端低帧渲染降载 + 弱机输出兜底
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
-      // v2.3 真机帧时间门槛（不依赖合成层 60 FPS，直接按 p95 / 平均单帧耗时提前触发渲染降载）
-      FRAME_TIME_BUDGET_MS: 20.0, // p95 单帧耗时 >= 20ms 视为超预算（目标真机 p95 < 25ms，留 5ms 裕量）
-      FRAME_TIME_WARN_MS: 18.5, // 滑动平均单帧耗时 >= 18.5ms 提前计入降载触发
-      FRAME_TIME_TRIGGER_DURATION: 0.6, // 帧时间连续超标 0.6s 立即启降载
+      // v2.5.1 真机帧时间门槛：更早介入保护，防止真机掉下 45 FPS
+      FRAME_TIME_BUDGET_MS: 19.0, // p95 单帧耗时 >= 19ms 即视为超预算，提前介入降载
+      FRAME_TIME_WARN_MS: 18.0, // 滑动平均单帧耗时 >= 18ms 提前计入降载触发
+      FRAME_TIME_TRIGGER_DURATION: 0.45, // 帧时间连续超标 0.45s 立即启降载
       FRAME_TIME_RECOVER_MS: 17.5, // p95 稳定回落到 17.5ms 以内才恢复高档
       FRAME_TIME_EMA_ALPHA: 0.18,
       LOW_PERF_SKIP_ENEMY_SHADOW_THRESHOLD: 36, // 低帧降质且同屏怪 > 36 时跳过普通怪脚底椭圆阴影批绘制
@@ -324,6 +325,14 @@
         desc: '环绕飞剑对减速/冻伤目标伤害+22%！'
       }
     },
+
+    // v2.5.1 局内连杀爽感里程碑（纯正反馈横幅 + 星芒粒子，不影响数值平衡）
+    KILL_MILESTONES: [
+      { kills: 150, title: '🔥 150 连斩！', sub: '橘猫热身完毕，割草渐入佳境！' },
+      { kills: 400, title: '⚡ 400 连斩！', sub: '横扫千军，全屏清场爽感拉满！' },
+      { kills: 800, title: '👑 800 斩狂潮！', sub: '割草大师降临，战意沸腾！' },
+      { kills: 1200, title: '🌟 1200 斩无双！', sub: '终极橘猫战神无人可挡！' }
+    ],
 
     // v2.5 局内三幕式精英突袭节点（60s / 110s，强化精英击破战利品与 4 秒狩猎振奋爽点）
     ELITE_WAVES: {

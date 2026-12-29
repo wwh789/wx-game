@@ -69,8 +69,8 @@ body {
 #exp-bar-fill {
   width: 0%;
   height: 100%;
-  background: linear-gradient(90deg, #32d6ff 0%, #6ef3c4 65%, #ffe680 100%);
-  box-shadow: 0 0 10px rgba(84, 232, 255, 0.72);
+  background: linear-gradient(90deg, #ff8c2e 0%, #ffc145 62%, #fff099 100%);
+  box-shadow: 0 0 10px rgba(255, 192, 72, 0.72);
   transition: width 0.12s ease-out;
 }
 
@@ -1097,11 +1097,25 @@ body {
   background: linear-gradient(180deg, rgba(168, 132, 46, 0.42) 0%, rgba(96, 68, 22, 0.66) 100%);
 }
 
-/* ---- 局终结算弹窗 ---- */
+/* ---- 局终结算弹窗（v2.5.1：放宽至 332px 防孤字换行 + 限高防 800px 视口裁切） ---- */
 .result-panel {
-  max-width: 316px;
-  padding: 19px 16px 16px;
+  max-width: 332px;
+  max-height: calc(100% - 14px);
+  overflow-y: auto;
+  padding: 13px 14px 12px;
   text-align: center;
+}
+
+.nowrap-token {
+  white-space: nowrap;
+  display: inline-block;
+}
+
+.passive-chip.is-synergy {
+  border-color: rgba(255, 214, 96, 0.88);
+  background: linear-gradient(90deg, rgba(255, 178, 52, 0.34) 0%, rgba(255, 112, 46, 0.30) 100%);
+  color: #fff6d2;
+  font-weight: 800;
 }
 
 #result-modal.is-victory .result-panel {
@@ -1167,24 +1181,24 @@ body {
 }
 
 .result-atk-line {
-  font: 700 11.5px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 700 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: #ffe294;
-  margin-bottom: 13px;
+  margin-bottom: 8px;
 }
 
 .result-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 7px;
+  margin-bottom: 8px;
 }
 
 .result-weapons-wrap {
-  margin-bottom: 8px;
-  padding: 6px 8px;
+  margin-bottom: 6px;
+  padding: 5px 7px;
   border-radius: 8px;
-  background: rgba(14, 20, 36, 0.86);
-  border: 1px solid rgba(154, 186, 232, 0.24);
+  background: rgba(22, 17, 34, 0.88);
+  border: 1px solid rgba(255, 198, 110, 0.28);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1228,13 +1242,13 @@ body {
 }
 
 .result-progress-hint {
-  margin-bottom: 6px;
-  padding: 6px 10px;
+  margin-bottom: 5px;
+  padding: 5px 8px;
   border-radius: 8px;
   background: rgba(255, 206, 92, 0.12);
   border: 1px solid rgba(255, 214, 114, 0.42);
   color: #ffe8a6;
-  font: 700 11.5px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 700 11px/1.3 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .result-progress-hint.is-hidden {
@@ -2057,15 +2071,15 @@ body {
 }
 
 .result-share-btn {
-  margin-top: 8px;
+  margin-top: 6px;
   width: 100%;
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: 33px;
+  padding: 5px 12px;
   border-radius: 9px;
-  border: 1px solid rgba(128, 212, 255, 0.56);
-  background: rgba(18, 36, 62, 0.92);
-  color: #b6ecff;
-  font: 700 12.5px/1.2 system-ui, -apple-system, sans-serif;
+  border: 1px solid rgba(255, 198, 108, 0.56);
+  background: rgba(38, 26, 52, 0.92);
+  color: #ffe6b0;
+  font: 700 12px/1.2 system-ui, -apple-system, sans-serif;
   cursor: pointer;
 }
 
@@ -2152,15 +2166,15 @@ body {
 }
 
 .result-next-unlock {
-  margin-top: 7px;
-  padding: 7px 9px;
+  margin-top: 5px;
+  padding: 6px 8px;
   border-radius: 9px;
   background: rgba(28, 20, 40, 0.90);
   border: 1px solid rgba(255, 196, 98, 0.44);
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .next-unlock-row {

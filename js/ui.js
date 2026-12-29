@@ -746,9 +746,20 @@
       for (var m = 0; m < pOrder.length; m++) {
         pSig += (passives[pOrder[m]] || 0) + ',';
       }
+      var synStates = state.synergies || {};
+      pSig += '|' + (synStates.stormFlame ? '1' : '0') + (synStates.frostBlade ? '1' : '0');
       if (pSig !== lastPassiveSig) {
         lastPassiveSig = pSig;
         var pHtml = '';
+        var synCfgBar = Game.CONFIG.SYNERGIES;
+        if (synCfgBar && synCfgBar.ENABLED) {
+          if (synStates.stormFlame && synCfgBar.stormFlame) {
+            pHtml += '<span class="passive-chip is-synergy">' + synCfgBar.stormFlame.badgeText + '</span>';
+          }
+          if (synStates.frostBlade && synCfgBar.frostBlade) {
+            pHtml += '<span class="passive-chip is-synergy">' + synCfgBar.frostBlade.badgeText + '</span>';
+          }
+        }
         for (var n = 0; n < pOrder.length; n++) {
           var pKey = pOrder[n];
           var pLv = passives[pKey] || 0;
@@ -2096,9 +2107,14 @@
         }
       }
       if (resultAtkEl) {
-        var capStrR = isAtkAtCap(state) ? '（已封顶，溢出转碎片/刷新券）' : ('（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）');
+        var capStrR = isAtkAtCap(state)
+          ? '<span class="nowrap-token">（已封顶·溢出转碎片）</span>'
+          : '<span class="nowrap-token">（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）</span>';
         var runShardsEarned = (res && res.shardsEarned) || 0;
-        resultAtkEl.textContent = '攻击加成：+' + atkPct + '%' + capStrR + (runShardsEarned > 0 ? (' · 本局战利品 +' + runShardsEarned + ' 碎片') : '');
+        var shardPartR = runShardsEarned > 0
+          ? ' · <span class="nowrap-token">战利品 +' + runShardsEarned + ' 碎片</span>'
+          : '';
+        resultAtkEl.innerHTML = '<span class="nowrap-token">攻击加成 +' + atkPct + '%</span>' + capStrR + shardPartR;
       }
       if (resultTimeEl) {
         resultTimeEl.textContent = formatElapsed(state.elapsedTime);
@@ -2262,11 +2278,11 @@
           var starDiff = Math.max(1, nm.stars - nuSum.stars.totalStars);
           barPct = Math.min(100, Math.round((nuSum.stars.totalStars / Math.max(1, nm.stars)) * 100));
           nuLines.push(
-            '<div class="next-unlock-row"><span>★ 下一天赋【' + nm.title + '】</span><strong>还差 ' + starDiff + '★（' + nuSum.stars.totalStars + '/' + nm.stars + '）</strong></div>' +
+            '<div class="next-unlock-row"><span>★ 下一天赋【' + nm.title + '】</span><strong class="nowrap-token">还差 ' + starDiff + '★（' + nuSum.stars.totalStars + '/' + nm.stars + '）</strong></div>' +
             '<div class="next-unlock-track"><div class="next-unlock-fill" style="width:' + barPct + '%"></div></div>'
           );
         } else if (nuSum.stars) {
-          nuLines.push('<div class="next-unlock-row"><span>★ 猫神殿星级天赋</span><strong>已全部解锁 ' + nuSum.stars.totalStars + '/30★</strong></div>');
+          nuLines.push('<div class="next-unlock-row"><span>★ 猫神殿星级天赋</span><strong class="nowrap-token">已全解锁 ' + nuSum.stars.totalStars + '/30★</strong></div>');
         }
         var nextStageNum = (stageInfo.stage || 1) + 1;
         var allStages = Game.CONFIG.STAGES || [];
@@ -2275,14 +2291,14 @@
           var unlockedNext = state.meta && state.meta.maxUnlockedStage >= nextStageNum;
           nuLines.push(
             '<div class="next-unlock-sub">🔓 ' + (unlockedNext ? '已解锁下一关：' : '通关本关解锁：') +
-            '第 ' + nextStageNum + ' 关·' + (nextStSpec ? nextStSpec.arenaName : '') + '</div>'
+            '<span class="nowrap-token">第 ' + nextStageNum + ' 关·' + (nextStSpec ? nextStSpec.arenaName : '') + '</span></div>'
           );
         }
         if (nuSum.nextSkinMilestone) {
           var sk = nuSum.nextSkinMilestone;
           var shardDiff = Math.max(1, sk.shards - (nuSum.catShards || 0));
           nuLines.push(
-            '<div class="next-unlock-sub">🐾 外观【' + sk.title + '】：还差 <strong>' + shardDiff + '</strong> 碎片（' + (nuSum.catShards || 0) + '/' + sk.shards + '）</div>'
+            '<div class="next-unlock-sub">🐾 外观【' + sk.title + '】：<span class="nowrap-token">还差 <strong>' + shardDiff + '</strong> 碎片（' + (nuSum.catShards || 0) + '/' + sk.shards + '）</span></div>'
           );
         }
         if (nuSum.codex) {
@@ -2290,7 +2306,7 @@
           var cTot = nuSum.codex.formsTotal + nuSum.codex.maxWeaponsTotal + nuSum.codex.bossesTotal;
           var cRem = Math.max(0, cTot - cNow);
           if (cRem > 0) {
-            nuLines.push('<div class="next-unlock-sub">📖 图鉴收藏：' + cNow + '/' + cTot + '（还差 <strong>' + cRem + '</strong> 项全收集）</div>');
+            nuLines.push('<div class="next-unlock-sub">📖 图鉴收藏：<span class="nowrap-token">' + cNow + '/' + cTot + '（还差 <strong>' + cRem + '</strong> 项）</span></div>');
           }
         }
         resultNextUnlockEl.innerHTML = nuLines.join('');
@@ -2352,9 +2368,14 @@
       }
       if (resultAtkEl) {
         var atkPctR = getAtkBonusPct(state);
-        var capStrQ = isAtkAtCap(state) ? '（已封顶，溢出转碎片/刷新券）' : ('（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）');
+        var capStrQ = isAtkAtCap(state)
+          ? '<span class="nowrap-token">（已封顶·溢出转碎片）</span>'
+          : '<span class="nowrap-token">（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）</span>';
         var resShardsQ = (state && state.result && state.result.shardsEarned) || 0;
-        resultAtkEl.textContent = '攻击加成：+' + atkPctR + '%' + capStrQ + (resShardsQ > 0 ? (' · 本局战利品 +' + resShardsQ + ' 碎片') : '');
+        var shardPartQ = resShardsQ > 0
+          ? ' · <span class="nowrap-token">战利品 +' + resShardsQ + ' 碎片</span>'
+          : '';
+        resultAtkEl.innerHTML = '<span class="nowrap-token">攻击加成 +' + atkPctR + '%</span>' + capStrQ + shardPartQ;
       }
       var res = state && state.result;
       var hasBlessing = !!(res && res.blessingClaimed) || !!(state && state.meta && state.meta.pendingNextRunBlessing);

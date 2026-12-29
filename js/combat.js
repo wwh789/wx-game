@@ -1973,6 +1973,22 @@
       var isBoss = enemyType === 'boss';
       state.combat.killCount += 1;
 
+      // v2.5.1 同类割草连杀里程碑爽感反馈（不抢占 Boss/精英横幅）
+      var kmList = cfg.KILL_MILESTONES;
+      if (kmList && kmList.length > 0 && state.combat) {
+        var kmIdx = state.combat.nextKillMilestoneIdx || 0;
+        if (kmIdx < kmList.length && state.combat.killCount >= kmList[kmIdx].kills) {
+          var kmSpec = kmList[kmIdx];
+          state.combat.nextKillMilestoneIdx = kmIdx + 1;
+          if (state.player && !severeLowFpsMode) {
+            spawnStarSparkBurst(state.player.x, state.player.y, 6, '#FFD859');
+          }
+          if (state.boss && state.boss.bannerTimer <= 0 && !state.boss.active) {
+            setBossBanner(state, kmSpec.title, kmSpec.sub, 'warning', 1.75);
+          }
+        }
+      }
+
       if (isBoss) {
         var bossCfg = cfg.BOSS;
         var shakeCfg = cfg.CAMERA.SHAKE;
@@ -2058,10 +2074,14 @@
           spawnChest(deathX, deathY);
         }
       } else {
-        // 普通怪死亡爆散 4~6 颗简洁粒子
-        var minSparks = fxCfg.DEATH_SPARK_COUNT_MIN;
-        var maxSparks = fxCfg.DEATH_SPARK_COUNT_MAX;
-        var sparkCount = minSparks + Math.floor(Math.random() * (maxSparks - minSparks + 1));
+        // 普通怪死亡爆散粒子（v2.5.1 移动端/高密度/低帧下小怪精简为 1 颗火花降 Skia 绘制峰值）
+        var isDenseSpark = !!(
+          enemyType === 'swarm' &&
+          (highDensityMode || lowPerfMode || severeLowFpsMode || (state && state.perf && state.perf.isMobile))
+        );
+        var sparkCount = isDenseSpark
+          ? ((cfg.PERF_GUARD && cfg.PERF_GUARD.DENSE_SWARM_SPARK_COUNT) || 1)
+          : (fxCfg.DEATH_SPARK_COUNT_MIN + Math.floor(Math.random() * (fxCfg.DEATH_SPARK_COUNT_MAX - fxCfg.DEATH_SPARK_COUNT_MIN + 1)));
         spawnSparkBurst(deathX, deathY, sparkCount, spec.deathSparkColor);
         if (Game.Audio) {
           Game.Audio.playKill();

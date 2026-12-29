@@ -18,6 +18,7 @@
   var fpsRingHead = 0;
   var fpsRingCount = 0;
   var fpsRingSum = 0;
+  var fpsResumeGraceFrames = 0;
   var watchdogTimerId = 0;
   var lastRenderHeartbeatMs = 0;
   var lastRecoveryNoticeMs = 0;
@@ -29,11 +30,12 @@
     return Date.now();
   }
 
-  function resetFpsWindow() {
+  function resetFpsWindow(graceFrames) {
     fpsRingHead = 0;
     fpsRingCount = 0;
     fpsRingSum = 0;
     renderFrameAccum = 0;
+    fpsResumeGraceFrames = graceFrames !== undefined ? graceFrames : 6;
   }
 
   function sanitizeStageStars(rawStars) {
@@ -556,6 +558,7 @@
         targetEnemyCount: cfg.SPAWN.START_TARGET_COUNT,
         hardCap: cfg.SPAWN.HARD_CAP,
         killCount: 0,
+        nextKillMilestoneIdx: 0,
         eliteKills: 0,
         shardsEarned: 0,
         eliteFrenzyTimer: 0
@@ -916,10 +919,18 @@
       Game.Input.setPaused(isPaused);
     }
     if (!isPaused) {
-      // 恢复战斗时重置帧率窗口与计时戳，彻底杜绝弹窗暂停期间长帧衰减污染 HUD 战斗帧率
+      // v2.5.1 恢复战斗时重置帧率窗口、采样计时与 6 帧宽限期，根治弹窗关闭首帧布局抖动闪掉 3-7 FPS
       lastTimestamp = 0;
       renderFrameAccum = 0;
-      resetFpsWindow();
+      resetFpsWindow(6);
+      if (state && state.debug) {
+        state.debug.sampleTimer = 0;
+        state.debug.frameCount = 0;
+      }
+      if (state && state.perf) {
+        state.perf.lowFpsAccum = 0;
+        state.perf.recoverFpsAccum = 0;
+      }
     }
   }
 
@@ -1420,6 +1431,10 @@
     if (stepDt <= 0) {
       return;
     }
+    if (fpsResumeGraceFrames > 0) {
+      fpsResumeGraceFrames -= 1;
+      return;
+    }
     var cfg = Game.CONFIG;
     var loopCfg = cfg.LOOP;
     var guardCfg = cfg.PERF_GUARD;
@@ -1427,6 +1442,7 @@
     var windowSec = loopCfg.FPS_WINDOW_SECONDS || 0.5;
     var minWindowSec = loopCfg.FPS_MIN_WINDOW_SECONDS || 0.25;
     var displayCap = loopCfg.FPS_DISPLAY_CAP || loopCfg.TARGET_FPS || 60;
+    var sampleDt = stepDt > 0.12 ? 0.12 : stepDt;
 
     // 0.5 秒时间窗滑动平均帧率（零 GC 环形缓冲），与实际画面渲染帧步进 1:1 严格一致
     if (fpsRingCount >= fpsRingCap) {
@@ -1435,8 +1451,8 @@
       fpsRingCount -= 1;
     }
     var tailIdx = (fpsRingHead + fpsRingCount) % fpsRingCap;
-    fpsRingBuf[tailIdx] = stepDt;
-    fpsRingSum += stepDt;
+    fpsRingBuf[tailIdx] = sampleDt;
+    fpsRingSum += sampleDt;
     fpsRingCount += 1;
 
     while (fpsRingCount > 2 && fpsRingSum - fpsRingBuf[fpsRingHead] >= windowSec) {
@@ -1996,6 +2012,7 @@
     if (!document.hidden) {
       lastTimestamp = 0;
       renderFrameAccum = 0;
+      resetFpsWindow(6);
     }
   }
 
