@@ -8,6 +8,7 @@
   <title>橘猫割草 - 9:16 竖屏原型</title>
   <link rel="icon" href="data:,">
   <link rel="preload" as="image" href="assets/sprites/cat_lv1.png">
+  <link rel="preload" as="image" href="assets/maps/lobby_bg.jpg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -149,74 +150,98 @@
         <span id="ult-cd-text" class="ult-cd-text"></span>
       </button>
 
-      <!-- v2.7 正式游戏前台大厅（主菜单：标题 / 动态橘猫形象 / 关卡卡片 / 选关·签到·图鉴·任务·设置入口；零毛玻璃纯静态高对比） -->
+      <!-- v2.10 商业级手游前台大厅（赛璐璐猫神殿实景背景 / 3D 卡通主标 / 动态橘猫神坛站位 / 立体按钮与矢量图标底栏；零毛玻璃） -->
       <div id="ready-modal" class="modal-backdrop ready-backdrop lobby-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="ready-title">
-        <div class="lobby-shell ready-panel">
+        <div class="lobby-shell">
           <div class="lobby-top-bar ready-top-bar">
-            <div id="ready-atk-bonus" class="ready-meta-pill lobby-power-pill">⚔ +0%（封顶 +24%）</div>
+            <div id="ready-atk-bonus" class="lobby-power-pill">
+              <span class="lobby-res-chip is-atk">攻击 +0%/24%</span>
+            </div>
             <div class="lobby-top-actions">
-              <button id="btn-ready-fullscreen" class="ready-fs-btn is-prominent" type="button" title="全屏显示">⛶ 全屏畅玩</button>
-              <button id="btn-open-settings" class="lobby-gear-btn" type="button" aria-label="游戏设置" title="设置">⚙</button>
+              <button id="btn-ready-fullscreen" class="ready-fs-btn lobby-fs-btn is-prominent" type="button" title="全屏显示">
+                <svg class="lobby-btn-svg" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>全屏</span>
+              </button>
+              <button id="btn-open-settings" class="lobby-gear-btn" type="button" aria-label="游戏设置" title="设置">
+                <svg class="lobby-btn-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Zm8.2 2.4-1.7-.5a6.9 6.9 0 0 0-.7-1.6l.8-1.6a1 1 0 0 0-.2-1.2l-1.4-1.4a1 1 0 0 0-1.2-.2l-1.6.8c-.5-.3-1.1-.5-1.6-.7L13 3.8a1 1 0 0 0-1-.8h-2a1 1 0 0 0-1 .8l-.5 1.7c-.6.2-1.1.4-1.6.7l-1.6-.8a1 1 0 0 0-1.2.2L2.7 7a1 1 0 0 0-.2 1.2l.8 1.6c-.3.5-.5 1.1-.7 1.6l-1.7.5a1 1 0 0 0-.8 1v2a1 1 0 0 0 .8 1l1.7.5c.2.6.4 1.1.7 1.6l-.8 1.6a1 1 0 0 0 .2 1.2l1.4 1.4a1 1 0 0 0 1.2.2l1.6-.8c.5.3 1.1.5 1.6.7l.5 1.7a1 1 0 0 0 1 .8h2a1 1 0 0 0 1-.8l.5-1.7c.6-.2 1.1-.4 1.6-.7l1.6.8a1 1 0 0 0 1.2-.2l1.4-1.4a1 1 0 0 0 .2-1.2l-.8-1.6c.3-.5.5-1.1.7-1.6l1.7-.5a1 1 0 0 0 .8-1v-2a1 1 0 0 0-.8-1Z" fill="currentColor"/></svg>
+              </button>
             </div>
           </div>
 
           <div class="lobby-hero-stage">
-            <span class="ready-kicker">🐾 ORANGE CAT SURVIVOR</span>
-            <h1 id="ready-title" class="ready-game-title lobby-game-title">橘猫割草</h1>
-            <div class="lobby-subtitle">3 分钟竖屏爽快割草 · 养成进化斩猫王</div>
+            <div class="lobby-title-block">
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR</span>
+              <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
+              <div class="lobby-subtitle">3 分钟竖屏爽快割草 · 养成进化斩猫王</div>
+            </div>
             <div class="lobby-cat-pedestal" aria-hidden="true">
               <div class="lobby-cat-aura"></div>
-              <div class="lobby-cat-ring"></div>
+              <div class="lobby-cat-shadow"></div>
               <div id="lobby-cat-sprite" class="lobby-cat-sprite"></div>
-              <span id="lobby-hero-form-tag" class="lobby-hero-form-tag">🐾 橘小侠</span>
+              <span id="lobby-hero-form-tag" class="lobby-hero-form-tag">最高形态 · 橘小侠</span>
             </div>
           </div>
 
-          <div class="lobby-stage-card">
-            <div id="lobby-stage-thumb" class="lobby-stage-thumb" aria-hidden="true"></div>
-            <div class="ready-stage-switcher lobby-stage-main">
-              <button id="btn-ready-prev" class="ready-stage-nav" type="button" aria-label="上一关">◀</button>
-              <div class="ready-stage-info">
-                <div id="ready-stage-name" class="ready-stage-name">第 1 关 · 暗影竞技场</div>
-                <div id="lobby-stage-boss" class="lobby-stage-boss">关底 Boss：暗影猫王</div>
-                <div id="ready-stage-stars" class="ready-stage-stars">历史最高：尚未通关</div>
+          <div class="lobby-command-deck">
+            <div class="lobby-stage-card">
+              <button id="btn-ready-prev" class="lobby-stage-nav" type="button" aria-label="上一关">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3 5 8l5.5 5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <div id="lobby-stage-thumb" class="lobby-stage-thumb" aria-hidden="true"></div>
+              <div class="lobby-stage-info">
+                <div id="ready-stage-name" class="lobby-stage-name">第 1 关 · 暗影竞技场</div>
+                <div id="lobby-stage-boss" class="lobby-stage-boss">Boss · 暗影猫王</div>
+                <div id="ready-stage-stars" class="lobby-stage-stars">尚未通关</div>
               </div>
-              <button id="btn-ready-next" class="ready-stage-nav" type="button" aria-label="下一关">▶</button>
+              <button id="btn-ready-next" class="lobby-stage-nav" type="button" aria-label="下一关">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 11 8l-5.5 5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
             </div>
-          </div>
 
-          <div id="ready-star-perk" class="ready-star-perk">星级天赋：距【橘猫健体(血+10)】还差 3★</div>
-          <div id="ready-blessing-badge" class="ready-blessing-badge is-hidden">下局开局赐福已激活：进场免费三选一</div>
+            <div id="ready-star-perk" class="lobby-star-perk">
+              <span id="ready-star-perk-fill" class="lobby-star-perk-fill" style="width: 0%;"></span>
+              <span id="ready-star-perk-text" class="lobby-star-perk-text">下一天赋【橘猫健体】还差 3★ (0/3)</span>
+            </div>
+            <div id="ready-blessing-badge" class="lobby-blessing-badge is-hidden">开局赐福已激活：进场免费三选一</div>
 
-          <button id="btn-ready-start" class="primary-btn ready-start-btn lobby-start-btn" type="button">⚔ 开始第 1 关</button>
+            <button id="btn-ready-start" class="primary-btn lobby-start-btn" type="button">开始第 1 关</button>
 
-          <nav class="lobby-dock" aria-label="大厅快捷入口">
-            <button id="btn-open-stage-select" class="lobby-dock-btn" type="button">
-              <span class="lobby-dock-icon" aria-hidden="true">🗺</span>
-              <span class="lobby-dock-label">选关</span>
-              <span id="lobby-stage-progress" class="lobby-dock-sub">1/10</span>
-            </button>
-            <button id="btn-ready-checkin" class="lobby-dock-btn is-accent" type="button">
-              <span id="lobby-checkin-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
-              <span class="lobby-dock-icon" aria-hidden="true">🎁</span>
-              <span id="lobby-checkin-label" class="lobby-dock-label">签到</span>
-              <span id="lobby-checkin-sub" class="lobby-dock-sub">领赐福</span>
-            </button>
-            <button id="btn-ready-records" class="lobby-dock-btn" type="button">
-              <span class="lobby-dock-icon" aria-hidden="true">📖</span>
-              <span class="lobby-dock-label">图鉴</span>
-              <span id="lobby-records-sub" class="lobby-dock-sub">★ 0/30</span>
-            </button>
-            <button id="btn-open-quests" class="lobby-dock-btn" type="button">
-              <span id="lobby-quests-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
-              <span class="lobby-dock-icon" aria-hidden="true">📋</span>
-              <span class="lobby-dock-label">任务</span>
-              <span id="lobby-quests-sub" class="lobby-dock-sub">0/3</span>
-            </button>
-          </nav>
+            <nav class="lobby-dock" aria-label="大厅快捷入口">
+              <button id="btn-open-stage-select" class="lobby-dock-btn" type="button">
+                <span class="lobby-dock-icon is-map" aria-hidden="true">
+                  <svg viewBox="0 0 28 28"><path d="M4 7.5 10.5 5l7 2.8L24 5v15.5L17.5 23l-7-2.8L4 23V7.5Z" fill="#ffd97d" stroke="#5a2a08" stroke-width="1.8" stroke-linejoin="round"/><path d="M10.5 5v15.2M17.5 7.8V23" stroke="#b96d24" stroke-width="1.6"/><circle cx="17.5" cy="12" r="3.2" fill="#ff5a36" stroke="#fff3d1" stroke-width="1.5"/></svg>
+                </span>
+                <span class="lobby-dock-label">选关</span>
+                <span id="lobby-stage-progress" class="lobby-dock-sub">1/10</span>
+              </button>
+              <button id="btn-ready-checkin" class="lobby-dock-btn is-accent" type="button">
+                <span id="lobby-checkin-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
+                <span class="lobby-dock-icon is-gift" aria-hidden="true">
+                  <svg viewBox="0 0 28 28"><rect x="4.5" y="11" width="19" height="12.5" rx="2.5" fill="#ff5b4d" stroke="#5a1808" stroke-width="1.8"/><rect x="3.5" y="8" width="21" height="4.5" rx="1.6" fill="#ff7a59" stroke="#5a1808" stroke-width="1.8"/><path d="M14 8v15.5" stroke="#ffe169" stroke-width="3.2"/><path d="M14 8c-2.8-3.6-6.2-3.4-5.4-.6.5 1.7 3 1.4 5.4.6Zm0 0c2.8-3.6 6.2-3.4 5.4-.6-.5 1.7-3 1.4-5.4.6Z" fill="#ffe169" stroke="#5a1808" stroke-width="1.4" stroke-linejoin="round"/></svg>
+                </span>
+                <span id="lobby-checkin-label" class="lobby-dock-label">签到</span>
+                <span id="lobby-checkin-sub" class="lobby-dock-sub">领赐福</span>
+              </button>
+              <button id="btn-ready-records" class="lobby-dock-btn" type="button">
+                <span class="lobby-dock-icon is-book" aria-hidden="true">
+                  <svg viewBox="0 0 28 28"><path d="M6 5.5A2.5 2.5 0 0 1 8.5 3H22v19.5H8.5A2.5 2.5 0 0 0 6 25V5.5Z" fill="#4aa8ff" stroke="#182b52" stroke-width="1.8" stroke-linejoin="round"/><path d="M6 21.5h16v3.5H8.5A2.5 2.5 0 0 1 6 22.5v-1Z" fill="#fff2cc" stroke="#182b52" stroke-width="1.6"/><path d="m14.8 7.6 1.3 2.7 3 .4-2.2 2.1.5 3-2.6-1.4-2.6 1.4.5-3-2.2-2.1 3-.4 1.3-2.7Z" fill="#ffe066" stroke="#5a2c08" stroke-width="1.1" stroke-linejoin="round"/></svg>
+                </span>
+                <span class="lobby-dock-label">图鉴</span>
+                <span id="lobby-records-sub" class="lobby-dock-sub">★ 0/30</span>
+              </button>
+              <button id="btn-open-quests" class="lobby-dock-btn" type="button">
+                <span id="lobby-quests-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
+                <span class="lobby-dock-icon is-quest" aria-hidden="true">
+                  <svg viewBox="0 0 28 28"><rect x="6" y="4.5" width="16" height="19.5" rx="2.6" fill="#ffefc7" stroke="#5a2e0c" stroke-width="1.8"/><rect x="10" y="2.8" width="8" height="3.8" rx="1.4" fill="#ffb84d" stroke="#5a2e0c" stroke-width="1.5"/><path d="m9.5 11.2 1.6 1.6 3-3.2M9.5 17l1.6 1.6 3-3.2" fill="none" stroke="#22a858" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 11.5h3.5M16 17.3h3.5" stroke="#9e6d3b" stroke-width="2" stroke-linecap="round"/></svg>
+                </span>
+                <span class="lobby-dock-label">任务</span>
+                <span id="lobby-quests-sub" class="lobby-dock-sub">0/3</span>
+              </button>
+            </nav>
 
-          <div class="ready-footer-row">
-            <div class="ready-hint">拖动屏幕移动 · 满级觉醒激活羁绊 · 斩杀关底 Boss</div>
+            <div class="ready-footer-row">
+              <div class="ready-hint">拖动屏幕移动 · 满级觉醒激活羁绊 · 斩杀关底 Boss</div>
+            </div>
           </div>
         </div>
       </div>

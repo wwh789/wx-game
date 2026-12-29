@@ -51,6 +51,8 @@
   var readyStageStarsEl = null;
   var readyAtkBonusEl = null;
   var readyStarPerkEl = null;
+  var readyStarPerkFillEl = null;
+  var readyStarPerkTextEl = null;
   var readyCheckInBtnEl = null;
   var readyRecordsBtnEl = null;
   var readyQuestsWrapEl = null;
@@ -1031,6 +1033,8 @@
       readyStageStarsEl = document.getElementById('ready-stage-stars');
       readyAtkBonusEl = document.getElementById('ready-atk-bonus');
       readyStarPerkEl = document.getElementById('ready-star-perk');
+      readyStarPerkFillEl = document.getElementById('ready-star-perk-fill');
+      readyStarPerkTextEl = document.getElementById('ready-star-perk-text');
       readyCheckInBtnEl = document.getElementById('btn-ready-checkin');
       readyRecordsBtnEl = document.getElementById('btn-ready-records');
       readyQuestsWrapEl = document.getElementById('ready-quests-wrap');
@@ -2123,7 +2127,7 @@
         readyStageNameEl.textContent = '第 ' + curStage + ' 关 · ' + stageInfo.arenaName;
       }
       if (lobbyStageBossEl) {
-        lobbyStageBossEl.textContent = '关底 Boss：' + (stageInfo.bossName || '暗影猫王');
+        lobbyStageBossEl.textContent = 'Boss · ' + (stageInfo.bossName || '暗影猫王');
       }
       if (lobbyStageThumbEl && stageInfo.mapTile) {
         lobbyStageThumbEl.style.backgroundImage = 'url("' + stageInfo.mapTile + '")';
@@ -2139,12 +2143,14 @@
         }
         var evoListL = Game.CONFIG.EVOLUTION_STAGES || [];
         var formNameL = (evoListL[highestFormIdx] && evoListL[highestFormIdx].name) || '橘小侠';
-        lobbyHeroFormTagEl.textContent = '🐾 最高形态 · ' + formNameL;
+        lobbyHeroFormTagEl.innerHTML =
+          '<svg class="lobby-tag-crown" viewBox="0 0 18 14" aria-hidden="true"><path d="M2 11.5 1 3.5l4.4 3.4L9 1.5l3.6 5.4L17 3.5l-1 8H2Z" fill="#ffd84d" stroke="#5a2804" stroke-width="1.3" stroke-linejoin="round"/></svg>' +
+          '<span>最高形态 · ' + formNameL + '</span>';
       }
       if (readyStageStarsEl) {
         readyStageStarsEl.textContent = bestStars > 0
-          ? '历史最高：' + '★'.repeat(bestStars) + '☆'.repeat(Math.max(0, 3 - bestStars))
-          : (curStage <= clears ? '历史最高：已通关（待刷新星级）' : '历史最高：尚未通关');
+          ? '★'.repeat(bestStars) + '☆'.repeat(Math.max(0, 3 - bestStars)) + '  已通关'
+          : (curStage <= clears ? '已通关 · 待刷新星级' : '尚未通关 · 首通永久加攻');
       }
       if (readyPrevBtnEl) {
         readyPrevBtnEl.disabled = curStage <= 1;
@@ -2154,13 +2160,29 @@
       }
       if (readyAtkBonusEl) {
         var capPctReady = (Game.CONFIG && Game.CONFIG.META_ATTACK_CAP_PCT) || 24;
-        var capHint = isAtkAtCap(state) ? '（已封顶）' : ('（封顶+' + capPctReady + '%）');
+        var atkLabel = isAtkAtCap(state) ? ('+' + atkPct + '%满') : ('+' + atkPct + '%/' + capPctReady + '%');
         var shardsNow = meta.catShards || 0;
         var ticketsNow = meta.bonusRerolls || 0;
-        var extraMeta = (shardsNow > 0 || ticketsNow > 0)
-          ? (' · 🐾' + shardsNow + (ticketsNow > 0 ? (' · 🎟' + ticketsNow) : ''))
-          : '';
-        readyAtkBonusEl.textContent = '⚔ +' + atkPct + '%' + capHint + extraMeta;
+        var chipsHtml =
+          '<span class="lobby-res-chip is-atk">' +
+            '<svg class="lobby-res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 2 7.5 7.5 5 6l-1.5 1.5 2 2-3.5 3.5 1 1 3.5-3.5 2 2L10 11l-1.5-2.5L14 3V2h-1Z" fill="#ffcf4d"/></svg>' +
+            '<span>' + atkLabel + '</span>' +
+          '</span>';
+        if (shardsNow > 0) {
+          chipsHtml +=
+            '<span class="lobby-res-chip is-shard">' +
+              '<svg class="lobby-res-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="5.5" r="1.6" fill="#ffad42"/><circle cx="8" cy="4.2" r="1.7" fill="#ffad42"/><circle cx="11" cy="5.5" r="1.6" fill="#ffad42"/><path d="M4.2 10.6c0-1.9 1.7-3.3 3.8-3.3s3.8 1.4 3.8 3.3c0 1.3-1 2.2-2.2 2.2-.7 0-1.1-.3-1.6-.3s-.9.3-1.6.3c-1.2 0-2.2-.9-2.2-2.2Z" fill="#ffad42"/></svg>' +
+              '<span>' + shardsNow + '</span>' +
+            '</span>';
+        }
+        if (ticketsNow > 0) {
+          chipsHtml +=
+            '<span class="lobby-res-chip is-ticket">' +
+              '<svg class="lobby-res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.2A1.2 1.2 0 0 1 3.2 4h9.6A1.2 1.2 0 0 1 14 5.2v1.5a1.3 1.3 0 0 0 0 2.6v1.5a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 10.8V9.3a1.3 1.3 0 0 0 0-2.6V5.2Z" fill="#7be0ff"/></svg>' +
+              '<span>' + ticketsNow + '</span>' +
+            '</span>';
+        }
+        readyAtkBonusEl.innerHTML = chipsHtml;
       }
       if (readyCheckInBtnEl) {
         readyCheckInBtnEl.disabled = checkedToday;
@@ -2182,16 +2204,29 @@
         var retSum = Game.Main.getRetentionSummary();
         if (readyStarPerkEl) {
           var stInfo = retSum.stars;
+          var perkText = '';
+          var perkPct = 100;
           if (stInfo.nextMilestone) {
             var diffSt = Math.max(1, stInfo.nextMilestone.stars - stInfo.totalStars);
-            readyStarPerkEl.textContent =
-              '★ 下一天赋【' + stInfo.nextMilestone.title + '】还差 ' + diffSt + '★（' + stInfo.totalStars + '/' + stInfo.nextMilestone.stars + '）';
+            perkPct = Math.max(4, Math.min(100, Math.round((stInfo.totalStars / Math.max(1, stInfo.nextMilestone.stars)) * 100)));
+            perkText = '★ 下一天赋【' + stInfo.nextMilestone.title + '】还差 ' + diffSt + '★ (' + stInfo.totalStars + '/' + stInfo.nextMilestone.stars + ')';
           } else {
-            readyStarPerkEl.textContent = '★ 猫神殿 30 星级天赋已全部解锁！';
+            perkText = '★ 猫神殿 30 星级天赋已全部解锁！';
+          }
+          if (readyStarPerkFillEl && readyStarPerkFillEl.style) {
+            readyStarPerkFillEl.style.width = perkPct + '%';
+          }
+          if (readyStarPerkTextEl) {
+            readyStarPerkTextEl.textContent = perkText;
+          } else {
+            readyStarPerkEl.textContent = perkText;
           }
         }
         if (lobbyQuestsDotEl) {
           lobbyQuestsDotEl.classList.toggle('is-hidden', !(retSum.claimableQuestCount > 0));
+        }
+        if (openQuestsBtnEl) {
+          openQuestsBtnEl.classList.toggle('is-claimable', retSum.claimableQuestCount > 0);
         }
         if (lobbyQuestsSubEl) {
           var doneQ = 0;
@@ -2209,11 +2244,11 @@
       if (readyBlessingBadgeEl) {
         readyBlessingBadgeEl.classList.toggle('is-hidden', !hasBlessing);
         if (hasBlessing) {
-          readyBlessingBadgeEl.textContent = '✨ 开局赐福已激活：进场免费三选一';
+          readyBlessingBadgeEl.textContent = '开局赐福已激活 · 进场免费三选一';
         }
       }
       if (readyStartBtnEl) {
-        readyStartBtnEl.textContent = '⚔ 开始第 ' + curStage + ' 关';
+        readyStartBtnEl.textContent = '开始第 ' + curStage + ' 关';
       }
       readyModalEl.classList.remove('is-hidden');
     },

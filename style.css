@@ -2995,4 +2995,640 @@ body {
   border-color: #ffd859;
 }
 
+/* =========================================================================
+   v2.10 商业级手游前台大厅重构（后置最高优先级，彻底解除旧 .ready-* 层叠覆盖）
+   全屏赛璐璐猫神殿实景 + 3D 卡通立体字标 + 矢量图标资源栏/底栏 + P2 全修
+   严格遵守铁律：零毛玻璃滤镜、零模糊开销、适配 360x640 (1080x2400) 无裁切
+   ========================================================================= */
+#ready-modal.lobby-backdrop {
+  padding: 0;
+  background: #0d0919;
+}
+
+#ready-modal .lobby-shell {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background:
+    url("assets/maps/lobby_bg.jpg") center top / cover no-repeat,
+    radial-gradient(circle at 50% 42%, #2c1e44 0%, #120c22 72%, #090714 100%);
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  text-align: center;
+}
+
+#ready-modal .lobby-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+  z-index: 4;
+}
+
+#ready-modal .lobby-power-pill {
+  margin: 0;
+  padding: 3px 5px;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  background: rgba(18, 12, 30, 0.88);
+  border: 1.5px solid rgba(255, 198, 96, 0.62);
+  box-shadow: 0 3px 0 rgba(12, 7, 20, 0.85), inset 0 1px 0 rgba(255, 232, 168, 0.22);
+  overflow: hidden;
+}
+
+.lobby-res-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(46, 28, 16, 0.88);
+  font: 800 10.5px/1.15 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #ffebb0;
+  white-space: nowrap;
+}
+
+.lobby-res-chip.is-shard {
+  background: rgba(58, 32, 14, 0.88);
+  color: #ffd088;
+}
+
+.lobby-res-chip.is-ticket {
+  background: rgba(18, 42, 64, 0.90);
+  color: #a8ecff;
+}
+
+.lobby-res-svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+#ready-modal .lobby-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#ready-modal .lobby-fs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 29px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(132, 214, 255, 0.72);
+  background: linear-gradient(180deg, rgba(36, 98, 168, 0.95) 0%, rgba(18, 52, 102, 0.96) 100%);
+  box-shadow: 0 3px 0 rgba(9, 24, 52, 0.90), inset 0 1px 0 rgba(196, 236, 255, 0.35);
+  color: #e6f7ff;
+  font: 800 11px/1 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#ready-modal .lobby-fs-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(9, 24, 52, 0.90);
+}
+
+#ready-modal .lobby-gear-btn {
+  width: 30px;
+  height: 29px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(255, 206, 114, 0.68);
+  background: linear-gradient(180deg, rgba(58, 36, 74, 0.95) 0%, rgba(28, 18, 42, 0.97) 100%);
+  box-shadow: 0 3px 0 rgba(14, 8, 24, 0.90), inset 0 1px 0 rgba(255, 230, 174, 0.25);
+  color: #ffe49e;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#ready-modal .lobby-gear-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(14, 8, 24, 0.90);
+}
+
+.lobby-btn-svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+/* ---- 中上区：卡通立体主标题 + 神坛实景橘猫站位 ---- */
+#ready-modal .lobby-hero-stage {
+  flex: 1 1 auto;
+  min-height: 184px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0 4px;
+}
+
+.lobby-title-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lobby-kicker-ribbon {
+  display: inline-block;
+  padding: 2px 11px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(84, 42, 16, 0.90) 0%, rgba(132, 66, 18, 0.92) 50%, rgba(84, 42, 16, 0.90) 100%);
+  border: 1.5px solid rgba(255, 214, 112, 0.72);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  color: #ffe8a2;
+  font: 900 9.5px/1.25 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 1.3px;
+}
+
+#ready-modal .lobby-game-title {
+  margin: 4px 0 2px;
+  font: 900 36px/1.08 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 4px;
+  color: #fff3bd;
+  text-shadow:
+    -2px -2px 0 #591d04,
+     2px -2px 0 #591d04,
+    -2px  2px 0 #591d04,
+     2px  2px 0 #591d04,
+     0    4px 0 #7a2906,
+     0    6px 0 #421202,
+     0    8px 18px rgba(255, 146, 32, 0.62);
+}
+
+#ready-modal .lobby-subtitle {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(14, 10, 26, 0.62);
+  font: 700 11px/1.25 system-ui, -apple-system, sans-serif;
+  color: #ffe5b8;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+#ready-modal .lobby-cat-pedestal {
+  position: relative;
+  width: 180px;
+  height: 146px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: auto;
+}
+
+#ready-modal .lobby-cat-aura {
+  position: absolute;
+  width: 152px;
+  height: 152px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 206, 86, 0.34) 0%, rgba(255, 148, 38, 0.14) 52%, rgba(255, 148, 38, 0) 74%);
+  pointer-events: none;
+}
+
+.lobby-cat-shadow {
+  position: absolute;
+  bottom: 26px;
+  width: 82px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(24, 10, 4, 0.68) 0%, rgba(24, 10, 4, 0) 74%);
+  pointer-events: none;
+}
+
+#ready-modal .lobby-cat-sprite {
+  position: relative;
+  z-index: 2;
+  width: 114px;
+  height: 114px;
+  margin-bottom: 16px;
+  background-image: url("assets/sprites/cat_lv1.png");
+  background-size: 400% 100%;
+  background-repeat: no-repeat;
+  animation: lobbyCatIdle 0.72s linear infinite;
+}
+
+#ready-modal .lobby-hero-form-tag {
+  position: absolute;
+  bottom: 2px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(78, 42, 16, 0.96) 0%, rgba(44, 22, 12, 0.98) 100%);
+  border: 1.5px solid #ffd46b;
+  box-shadow: 0 3px 0 rgba(22, 10, 4, 0.85), 0 4px 12px rgba(0, 0, 0, 0.55);
+  color: #fff0be;
+  font: 800 11px/1.2 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+}
+
+.lobby-tag-crown {
+  width: 14px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+/* ---- 下半区操作面板（紧贴底部暗色石砖庭院，零空白断层） ---- */
+.lobby-command-deck {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  z-index: 4;
+}
+
+#ready-modal .lobby-stage-card {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(40, 27, 58, 0.94) 0%, rgba(20, 14, 34, 0.97) 100%);
+  border: 2px solid rgba(255, 198, 98, 0.62);
+  box-shadow: 0 4px 0 rgba(12, 7, 22, 0.92), inset 0 1px 0 rgba(255, 232, 174, 0.22);
+}
+
+.lobby-stage-nav {
+  width: 29px;
+  height: 44px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(255, 214, 118, 0.72);
+  background: linear-gradient(180deg, #5c3a7a 0%, #311d4a 100%);
+  box-shadow: 0 3px 0 #170c26, inset 0 1px 0 rgba(255, 236, 186, 0.28);
+  color: #ffe89e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.lobby-stage-nav svg {
+  width: 15px;
+  height: 15px;
+}
+
+.lobby-stage-nav:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #170c26;
+}
+
+.lobby-stage-nav:disabled {
+  opacity: 0.28;
+  border-color: rgba(164, 174, 206, 0.26);
+  background: rgba(24, 18, 38, 0.72);
+  color: rgba(188, 198, 224, 0.55);
+  box-shadow: none;
+  pointer-events: none;
+}
+
+#ready-modal .lobby-stage-thumb {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 2px solid #ffd16b;
+  background-color: #161824;
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), inset 0 0 10px rgba(0, 0, 0, 0.45);
+}
+
+.lobby-stage-info {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.lobby-stage-name {
+  font: 900 14.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #fff8e8;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#ready-modal .lobby-stage-boss {
+  margin-top: 2px;
+  font: 700 11px/1.2 system-ui, -apple-system, sans-serif;
+  color: #ffbe82;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-stage-stars {
+  margin-top: 2px;
+  font: 800 11px/1.15 system-ui, -apple-system, sans-serif;
+  color: #ffd84d;
+  letter-spacing: 0.4px;
+}
+
+/* 真实星级天赋可视化进度条 */
+.lobby-star-perk {
+  position: relative;
+  height: 26px;
+  border-radius: 10px;
+  background: rgba(16, 12, 28, 0.94);
+  border: 1.5px solid rgba(255, 204, 102, 0.48);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+}
+
+.lobby-star-perk-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, rgba(226, 118, 22, 0.72) 0%, rgba(255, 198, 56, 0.78) 100%);
+  border-right: 1.5px solid rgba(255, 240, 178, 0.78);
+  pointer-events: none;
+  transition: width 0.25s ease;
+}
+
+.lobby-star-perk-text {
+  position: relative;
+  z-index: 2;
+  font: 800 11px/1.15 system-ui, -apple-system, sans-serif;
+  color: #fff6dc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-blessing-badge {
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(20, 96, 62, 0.94) 0%, rgba(30, 134, 84, 0.94) 100%);
+  border: 1.5px solid #7cf5bd;
+  color: #e8fff5;
+  font: 800 11px/1.2 system-ui, -apple-system, sans-serif;
+  box-shadow: 0 3px 0 rgba(8, 44, 28, 0.85);
+}
+
+.lobby-blessing-badge.is-hidden {
+  display: none;
+}
+
+/* 3D 卡通立体主战斗按钮（无丑字形，自带高光与按压回弹） */
+#ready-modal .lobby-start-btn {
+  position: relative;
+  margin-top: 0;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 18px;
+  border-radius: 15px;
+  border: 2px solid #fff0b6;
+  background: linear-gradient(180deg, #ffd45e 0%, #ff9824 52%, #e65d0c 100%);
+  box-shadow:
+    0 5px 0 #7a2904,
+    0 10px 26px rgba(255, 132, 24, 0.50),
+    inset 0 2px 0 rgba(255, 250, 224, 0.78);
+  color: #fffdf5;
+  font: 900 18px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 2px;
+  text-shadow:
+    -1.5px -1.5px 0 #6e2404,
+     1.5px -1.5px 0 #6e2404,
+    -1.5px  1.5px 0 #6e2404,
+     1.5px  1.5px 0 #6e2404,
+     0      2.5px 0 #521802;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+#ready-modal .lobby-start-btn::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 3l-8.2 8.2-2.6-1.8-2 2 2.4 2.4L4 19.4 5.6 21l5.6-5.6 2.4 2.4 2-2-1.8-2.6L22 5V3h-2z' fill='%23fff8d6' stroke='%235a1d04' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+#ready-modal .lobby-start-btn::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 3px;
+  height: 40%;
+  border-radius: 12px 12px 50% 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+}
+
+#ready-modal .lobby-start-btn:active {
+  transform: translateY(3px);
+  box-shadow:
+    0 2px 0 #7a2904,
+    0 4px 12px rgba(255, 132, 24, 0.42);
+}
+
+/* 底部 4 宫格立体手游导航栏 */
+#ready-modal .lobby-dock {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(14, 10, 26, 0.92);
+  border: 1.5px solid rgba(255, 198, 104, 0.42);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
+}
+
+#ready-modal .lobby-dock-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 3px 5px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 198, 110, 0.36);
+  background: linear-gradient(180deg, #35254d 0%, #1d1430 100%);
+  box-shadow: 0 3px 0 #0e081a, inset 0 1px 0 rgba(255, 232, 184, 0.16);
+  color: #fff4dd;
+  cursor: pointer;
+}
+
+#ready-modal .lobby-dock-btn.is-accent {
+  border-color: rgba(255, 206, 92, 0.85);
+  background: linear-gradient(180deg, #6b3f16 0%, #3a1f0c 100%);
+  box-shadow: 0 3px 0 #1e0e04, inset 0 1px 0 rgba(255, 234, 162, 0.32);
+}
+
+#ready-modal .lobby-dock-btn.is-claimable {
+  border-color: rgba(102, 240, 168, 0.82);
+  background: linear-gradient(180deg, #1d5840 0%, #103226 100%);
+  box-shadow: 0 3px 0 #081c14, inset 0 1px 0 rgba(182, 255, 218, 0.28);
+}
+
+#ready-modal .lobby-dock-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #0e081a;
+}
+
+#ready-modal .lobby-dock-btn:disabled {
+  opacity: 0.78;
+  cursor: default;
+}
+
+#ready-modal .lobby-dock-icon {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#ready-modal .lobby-dock-icon svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+#ready-modal .lobby-dock-label {
+  font: 800 11.5px/1.1 system-ui, -apple-system, sans-serif;
+  color: #fff6e2;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+#ready-modal .lobby-dock-sub {
+  font: 700 9.5px/1.1 ui-monospace, Menlo, monospace;
+  color: #ffd984;
+  white-space: nowrap;
+}
+
+#ready-modal .lobby-dock-btn.is-claimable .lobby-dock-sub {
+  color: #88ffbe;
+}
+
+#ready-modal .lobby-shell .ready-footer-row {
+  margin-top: 2px;
+  justify-content: center;
+}
+
+#ready-modal .lobby-shell .ready-footer-row .ready-hint {
+  margin-top: 0;
+  text-align: center;
+  font-size: 10px;
+  color: rgba(232, 220, 200, 0.68);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+/* ---- 360x640 (1080x2400) 与矮屏紧凑适配：彻底隐藏冗余底注、防任何截断 ---- */
+@media (max-height: 680px), (max-width: 400px) {
+  #ready-modal .lobby-shell {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    gap: 4px;
+  }
+
+  #ready-modal .lobby-hero-stage {
+    min-height: 150px;
+    padding: 0;
+  }
+
+  #ready-modal .lobby-game-title {
+    font-size: 31px;
+    letter-spacing: 3px;
+  }
+
+  #ready-modal .lobby-subtitle {
+    display: none;
+  }
+
+  #ready-modal .lobby-cat-pedestal {
+    width: 156px;
+    height: 118px;
+  }
+
+  #ready-modal .lobby-cat-sprite {
+    width: 96px;
+    height: 96px;
+    margin-bottom: 12px;
+  }
+
+  #ready-modal .lobby-cat-shadow {
+    bottom: 22px;
+    width: 70px;
+    height: 16px;
+  }
+
+  .lobby-command-deck {
+    gap: 5px;
+  }
+
+  #ready-modal .lobby-stage-card {
+    padding: 6px 7px;
+    gap: 6px;
+  }
+
+  .lobby-stage-nav {
+    width: 26px;
+    height: 40px;
+  }
+
+  #ready-modal .lobby-stage-thumb {
+    width: 42px;
+    height: 42px;
+  }
+
+  .lobby-stage-name {
+    font-size: 13.5px;
+  }
+
+  #ready-modal .lobby-start-btn {
+    min-height: 45px;
+    font-size: 16.5px;
+  }
+
+  #ready-modal .lobby-dock-btn {
+    padding: 5px 2px 4px;
+  }
+
+  #ready-modal .lobby-dock-icon,
+  #ready-modal .lobby-dock-icon svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  #ready-modal .lobby-shell .ready-footer-row {
+    display: none;
+  }
+}
+
 
