@@ -561,7 +561,8 @@
         nextKillMilestoneIdx: 0,
         eliteKills: 0,
         shardsEarned: 0,
-        eliteFrenzyTimer: 0
+        eliteFrenzyTimer: 0,
+        rewardedAdsUsed: 0
       },
       debug: {
         fps: initialFps,
@@ -1101,7 +1102,8 @@
     }
     var maxRerolls = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.MAX_REROLLS_PER_RUN) || 1;
     var hasFreeTicket = !!(state.meta && state.meta.bonusRerolls > 0);
-    if (!hasFreeTicket && state.chest.rerollUsed >= maxRerolls) {
+    var maxAdCap = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
+    if (!hasFreeTicket && (state.chest.rerollUsed >= maxRerolls || (state.combat && state.combat.rewardedAdsUsed >= maxAdCap))) {
       return null;
     }
     if (hasFreeTicket) {
@@ -1109,6 +1111,9 @@
       saveMetaProgress(state.meta);
     } else {
       state.chest.rerollUsed += 1;
+      if (state.combat) {
+        state.combat.rewardedAdsUsed = (state.combat.rewardedAdsUsed || 0) + 1;
+      }
     }
     var excludeIds = [];
     if (currentChoices && currentChoices.length) {
@@ -1140,6 +1145,13 @@
       return false;
     }
     var maxBlessRes = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
+    var maxAdCapB = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
+    if (state.combat && (state.combat.rewardedAdsUsed || 0) >= maxAdCapB) {
+      return false;
+    }
+    if (state.combat) {
+      state.combat.rewardedAdsUsed = (state.combat.rewardedAdsUsed || 0) + 1;
+    }
     var hadBlessRes = !!(state.meta.pendingNextRunBlessing || (state.meta.pendingBlessingCount || 0) >= maxBlessRes);
     state.result.blessingClaimed = true;
     state.meta.pendingNextRunBlessing = true;
@@ -1190,6 +1202,9 @@
   function handleConfirmRevive() {
     if (state.pauseReason !== 'revive') {
       return;
+    }
+    if (state.combat) {
+      state.combat.rewardedAdsUsed = (state.combat.rewardedAdsUsed || 0) + 1;
     }
     if (Game.Combat) {
       Game.Combat.revivePlayer(state);
@@ -1501,10 +1516,15 @@
       dbg.sampleTimer = 0;
     }
 
-    // 动态降质保护（v2.3）：同时监测滑动 FPS (<46) 与真实单帧耗时（p95>=20ms 或均值>=18.5ms），自动降 DPR 至 1.0 并启用降怪+经验补偿
+    // 动态降质保护（v2.6 多档自动降载）：同时监测滑动 FPS 与真实 p95 帧时间，提前进入 1/2 档降载保真机 Boss 段 >= 45 FPS
     if (guardCfg && state.perf && !state.paused && fpsRingSum >= minWindowSec && fpsRingCount >= 6) {
-      var severeThresh = guardCfg.SEVERE_LOW_FPS_THRESHOLD || 26;
-      state.perf.severeLowFpsMode = !!(state.perf.lowPerfMode && rawSlidingFps < severeThresh);
+      var severeThresh = guardCfg.SEVERE_LOW_FPS_THRESHOLD || 36;
+      var enterSevereNow = (state.perf.lowPerfMode && (rawSlidingFps < severeThresh || (state.perf.isMobile && p95Ms >= 26))) || rawSlidingFps < 30;
+      state.perf.severeLowFpsMode = !!enterSevereNow;
+      if (enterSevereNow && !state.perf.lowPerfMode) {
+        state.perf.lowPerfMode = true;
+        dbg.lowPerfMode = true;
+      }
       var budgetMs = guardCfg.FRAME_TIME_BUDGET_MS || 20.0;
       var warnMs = guardCfg.FRAME_TIME_WARN_MS || 18.5;
       var recoverMs = guardCfg.FRAME_TIME_RECOVER_MS || 17.5;

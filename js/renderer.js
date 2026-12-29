@@ -125,16 +125,27 @@
         loaded: false,
         failed: false
       };
-      (function (slot) {
+      (function (slot, assetPath) {
+        slot.retryCount = 0;
         slot.img.onload = function () {
           if (slot.img.naturalWidth > 0 && slot.img.naturalHeight > 0) {
             slot.loaded = true;
           }
         };
         slot.img.onerror = function () {
+          if (slot.retryCount < 2) {
+            slot.retryCount += 1;
+            var retryUrl = assetPath + (assetPath.indexOf('?') >= 0 ? '&r=' : '?r=') + slot.retryCount;
+            window.setTimeout(function () {
+              if (!slot.loaded && !slot.failed && slot.img) {
+                slot.img.src = retryUrl;
+              }
+            }, 700 * slot.retryCount);
+            return;
+          }
           slot.failed = true;
         };
-      })(entry);
+      })(entry, assets[key]);
       entry.img.src = assets[key];
       vfxSprites[key] = entry;
     }
@@ -206,18 +217,53 @@
         img: new Image(),
         loaded: false,
         failed: false,
+        retryCount: 0,
+        bakedCanvas: null,
         pattern: null,
         patternCtx: null
       };
       (function (slot) {
+        function buildMottledTileCanvas(img) {
+          // v2.6 一次性离屏烘焙 2x2 场地明暗斑块（零每帧开销，消除纯平铺单调感）
+          try {
+            var tw = img.naturalWidth || 256;
+            var th = img.naturalHeight || 256;
+            var bw = tw * 2;
+            var bh = th * 2;
+            var bc = document.createElement('canvas');
+            bc.width = bw;
+            bc.height = bh;
+            var bctx = bc.getContext('2d');
+            if (!bctx) return img;
+            bctx.drawImage(img, 0, 0, tw, th);
+            bctx.drawImage(img, tw, 0, tw, th);
+            bctx.drawImage(img, 0, th, tw, th);
+            bctx.drawImage(img, tw, th, tw, th);
+            // 柔和暗影斑块与暖微光石板斑块（低频环境层次，不影响主角/红线对比度）
+            var darkGrad = bctx.createRadialGradient(bw * 0.28, bh * 0.30, 8, bw * 0.28, bh * 0.30, tw * 0.72);
+            darkGrad.addColorStop(0, 'rgba(4, 6, 12, 0.22)');
+            darkGrad.addColorStop(1, 'rgba(4, 6, 12, 0)');
+            bctx.fillStyle = darkGrad;
+            bctx.fillRect(0, 0, bw, bh);
+            var lightGrad = bctx.createRadialGradient(bw * 0.76, bh * 0.72, 6, bw * 0.76, bh * 0.72, tw * 0.65);
+            lightGrad.addColorStop(0, 'rgba(255, 236, 200, 0.065)');
+            lightGrad.addColorStop(1, 'rgba(255, 236, 200, 0)');
+            bctx.fillStyle = lightGrad;
+            bctx.fillRect(0, 0, bw, bh);
+            return bc;
+          } catch (errM) {
+            return img;
+          }
+        }
         slot.img.onload = function () {
           if (mapTileCache[slot.path] !== slot) {
             return;
           }
           if (slot.img && slot.img.naturalWidth > 0 && slot.img.naturalHeight > 0) {
             slot.loaded = true;
+            slot.bakedCanvas = buildMottledTileCanvas(slot.img);
             if (ctx && ctx.createPattern) {
-              slot.pattern = ctx.createPattern(slot.img, 'repeat');
+              slot.pattern = ctx.createPattern(slot.bakedCanvas || slot.img, 'repeat');
               slot.patternCtx = ctx;
             }
             if (Game.Main && Game.Main.requestRedraw) {
@@ -229,6 +275,16 @@
           if (mapTileCache[slot.path] !== slot) {
             return;
           }
+          if (slot.retryCount < 2) {
+            slot.retryCount += 1;
+            var retryPath = slot.path + (slot.path.indexOf('?') >= 0 ? '&r=' : '?r=') + slot.retryCount;
+            window.setTimeout(function () {
+              if (mapTileCache[slot.path] === slot && !slot.loaded && !slot.failed && slot.img) {
+                slot.img.src = retryPath;
+              }
+            }, 700 * slot.retryCount);
+            return;
+          }
           slot.failed = true;
         };
       })(entry);
@@ -237,7 +293,7 @@
     }
 
     if (entry.loaded && !entry.failed && targetCtx && targetCtx.createPattern && (!entry.pattern || entry.patternCtx !== targetCtx)) {
-      entry.pattern = targetCtx.createPattern(entry.img, 'repeat');
+      entry.pattern = targetCtx.createPattern(entry.bakedCanvas || entry.img, 'repeat');
       entry.patternCtx = targetCtx;
     }
     return entry;
@@ -1041,9 +1097,15 @@
     var items = zPool.items;
     var count = zPool.activeCount;
     var hdCfg = cfg.HIGH_DENSITY_GUARD || {};
+    var skipZoneLighter = !!(
+      hdCfg.MOBILE_SKIP_ZONE_LIGHTER &&
+      (frameIsMobile || frameIsLowPerf || frameSevereLowPerf)
+    );
     var maxVisibleTex = frameSevereLowPerf
-      ? (hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE || 4)
-      : (frameHighDensity ? (hdCfg.GROUND_ZONE_MAX_VISIBLE || 6) : 9999);
+      ? (hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE || 2)
+      : (frameUltraDensity
+        ? (hdCfg.ULTRA_GROUND_ZONE_MAX_VISIBLE || 4)
+        : (frameHighDensity ? (hdCfg.GROUND_ZONE_MAX_VISIBLE || 5) : 9999));
     var noOverlapR = frameHighDensity ? (hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 78) : 0;
     var noOverlapRSq = noOverlapR * noOverlapR;
     var drawnCentersCount = 0;
@@ -1130,11 +1192,11 @@
       }
 
       if (z.kind === 'frost') {
-        // 1. 发光极寒霜裂法阵地表（vfx_frost_array.png，Lv.4~5 透明度 0.37）
+        // 1. 发光极寒霜裂法阵地表（v2.6：移动端/降载档改走低透明 source-over，2档强降载绘轻量冰环免大贴图填充率瓶颈）
         var arrSize = r * 2.12;
-        if (imgFrostArr) {
+        if (imgFrostArr && !frameSevereLowPerf) {
           c.save();
-          setLighterWithBudget(c);
+          if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
           c.globalAlpha = alpha * frostArrAlpha;
           c.translate(sx, sy);
           c.rotate(z.rot);
@@ -1143,14 +1205,15 @@
           frameGroundZoneTextures += 1;
         } else {
           c.save();
-          setLighterWithBudget(c);
+          if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
           c.globalAlpha = alpha * frostArrAlpha;
           c.strokeStyle = frostCfg.maxArrayMidColor;
-          c.lineWidth = 3;
+          c.lineWidth = 2.6;
           c.beginPath();
           c.arc(sx, sy, r, 0, TWO_PI);
           c.stroke();
           c.restore();
+          frameGroundZoneTextures += 1;
         }
 
         // 2. 密集立体冰锥簇破土而出（高密度战斗跳过次级堆叠冰锥贴图，确保 DoT 贴图严格 <= 8 张）
@@ -1210,19 +1273,32 @@
           c.restore();
         }
 
-        // 2. 烈焰灼烧火海（vfx_fire_blaze.png，Lv.4~5 透明度 0.36，避免过曝糊成一团）
-        if (imgFireBlaze && frameGroundZoneTextures < maxVisibleTex) {
-          var flicker = 1 + Math.sin(z.timer * 16 + z.seed) * 0.065;
-          var swayX = Math.sin(z.timer * 11 + z.seed * 0.7) * 3.2;
-          var blazeW = r * 2.02 * (0.96 + 0.06 * flicker);
-          var blazeH = blazeW * (imgFireBlaze.naturalHeight / imgFireBlaze.naturalWidth) * flicker;
-          c.save();
-          setLighterWithBudget(c);
-          c.globalAlpha = alpha * fireBlazeAlpha * (0.90 + 0.10 * Math.sin(z.timer * 21 + z.seed));
-          c.translate(sx + swayX, sy + r * 0.28);
-          c.drawImage(imgFireBlaze, -blazeW * 0.5, -blazeH * 0.78, blazeW, blazeH);
-          c.restore();
-          frameGroundZoneTextures += 1;
+        // 2. 烈焰灼烧火海（v2.6：移动端/降载档避开 lighter 填充开销，2档强降载改轻量红橙圈）
+        if (frameGroundZoneTextures < maxVisibleTex) {
+          if (imgFireBlaze && !frameSevereLowPerf) {
+            var flicker = 1 + Math.sin(z.timer * 16 + z.seed) * 0.065;
+            var swayX = Math.sin(z.timer * 11 + z.seed * 0.7) * 3.2;
+            var blazeW = r * 2.02 * (0.96 + 0.06 * flicker);
+            var blazeH = blazeW * (imgFireBlaze.naturalHeight / imgFireBlaze.naturalWidth) * flicker;
+            c.save();
+            if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
+            c.globalAlpha = alpha * fireBlazeAlpha * (0.90 + 0.10 * Math.sin(z.timer * 21 + z.seed));
+            c.translate(sx + swayX, sy + r * 0.28);
+            c.drawImage(imgFireBlaze, -blazeW * 0.5, -blazeH * 0.78, blazeW, blazeH);
+            c.restore();
+            frameGroundZoneTextures += 1;
+          } else if (frameSevereLowPerf) {
+            c.save();
+            c.globalCompositeOperation = 'source-over';
+            c.globalAlpha = alpha * 0.34;
+            c.strokeStyle = '#FF7E38';
+            c.lineWidth = 2.6;
+            c.beginPath();
+            c.arc(sx, sy, r * 0.92, 0, TWO_PI);
+            c.stroke();
+            c.restore();
+            frameGroundZoneTextures += 1;
+          }
         }
       } else if (z.kind === 'electric') {
         // 1. 雷击焦黑凹坑（高密度战斗仅保留感电电网主贴图，禁止双贴图叠绘）
@@ -1240,19 +1316,32 @@
           c.restore();
         }
 
-        // 2. 感电雷纹电网（vfx_electric_ring.png，Lv.4~5 透明度 0.38）
-        if (imgElecRing && frameGroundZoneTextures < maxVisibleTex) {
-          var elecPulse = 0.85 + 0.15 * Math.sin(z.timer * 38 + z.seed);
-          var ringW = r * 2.18 * (0.97 + 0.04 * elecPulse);
-          var ringH = ringW * (imgElecRing.naturalHeight / imgElecRing.naturalWidth);
-          c.save();
-          setLighterWithBudget(c);
-          c.globalAlpha = alpha * elecRingAlpha * elecPulse;
-          c.translate(sx, sy);
-          c.rotate(z.rot);
-          c.drawImage(imgElecRing, -ringW * 0.5, -ringH * 0.5, ringW, ringH);
-          c.restore();
-          frameGroundZoneTextures += 1;
+        // 2. 感电雷纹电网（v2.6：移动端/降载档避开 lighter 填充开销，2档改轻量电环）
+        if (frameGroundZoneTextures < maxVisibleTex) {
+          if (imgElecRing && !frameSevereLowPerf) {
+            var elecPulse = 0.85 + 0.15 * Math.sin(z.timer * 38 + z.seed);
+            var ringW = r * 2.18 * (0.97 + 0.04 * elecPulse);
+            var ringH = ringW * (imgElecRing.naturalHeight / imgElecRing.naturalWidth);
+            c.save();
+            if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
+            c.globalAlpha = alpha * elecRingAlpha * elecPulse;
+            c.translate(sx, sy);
+            c.rotate(z.rot);
+            c.drawImage(imgElecRing, -ringW * 0.5, -ringH * 0.5, ringW, ringH);
+            c.restore();
+            frameGroundZoneTextures += 1;
+          } else if (frameSevereLowPerf) {
+            c.save();
+            c.globalCompositeOperation = 'source-over';
+            c.globalAlpha = alpha * 0.36;
+            c.strokeStyle = '#7CE6FF';
+            c.lineWidth = 2.4;
+            c.beginPath();
+            c.arc(sx, sy, r * 0.94, 0, TWO_PI);
+            c.stroke();
+            c.restore();
+            frameGroundZoneTextures += 1;
+          }
         }
       }
     }
@@ -1964,6 +2053,21 @@
         c.stroke();
       }
 
+      // v2.6 敌人脚底高对比识别描边色块（按怪种配色区分小怪/冲锋/坦克，零 shadowBlur，2 档强降载时仅保留冲锋/坦克/精英）
+      if (!frameSevereLowPerf || e.type !== 'swarm' || e.isElite) {
+        c.fillStyle = e.type === 'charger'
+          ? 'rgba(255, 86, 62, 0.24)'
+          : (e.type === 'tank' ? 'rgba(255, 194, 72, 0.22)' : 'rgba(182, 88, 224, 0.20)');
+        c.strokeStyle = e.type === 'charger'
+          ? 'rgba(255, 118, 86, 0.72)'
+          : (e.type === 'tank' ? 'rgba(255, 206, 98, 0.72)' : 'rgba(218, 126, 255, 0.48)');
+        c.lineWidth = e.type === 'swarm' ? 1.2 : 1.7;
+        c.beginPath();
+        c.ellipse(drawX, sy + r * 0.66, r * 0.96, r * 0.44, 0, 0, TWO_PI);
+        c.fill();
+        c.stroke();
+      }
+
       if (rig) {
         rig.drawBakedMonster(
           c,
@@ -2525,6 +2629,26 @@
     if (Game.CharacterRig) {
       Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
     }
+    c.restore();
+
+    // v2.6 常驻高对比头顶橘猫定位标（▼亮金箭头 + 深色粗描边，Lv.6+ 满屏特效下 0.1 秒锁定猫身中心）
+    var markerBob = Math.sin(p.idleTime * 6.2) * 2.4;
+    var markerY = footY - hopY - drawH * 0.96 - 10 + markerBob;
+    var markerX = screenX - hurtShakeX;
+    c.save();
+    c.translate(markerX, markerY);
+    c.beginPath();
+    c.moveTo(0, 7);
+    c.lineTo(-7, -3);
+    c.lineTo(0, -0.5);
+    c.lineTo(7, -3);
+    c.closePath();
+    c.strokeStyle = 'rgba(20, 10, 26, 0.95)';
+    c.lineWidth = 3.2;
+    c.lineJoin = 'round';
+    c.stroke();
+    c.fillStyle = '#FFE066';
+    c.fill();
     c.restore();
 
     // 5d. 脚底简洁血条

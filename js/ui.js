@@ -21,6 +21,7 @@
   var muteBtnEl = null;
   var pauseBtnEl = null;
   var stageBadgeEl = null;
+  var subHudEl = null;
   var nextEvoBadgeEl = null;
   var atkBonusEl = null;
 
@@ -189,6 +190,7 @@
   var lastStageText = '';
   var lastNextEvoText = '';
   var lastNextEvoIsSynergy = null;
+  var lastSubHudCollapsed = null;
   var lastAtkBonusText = '';
   var lastFpsText = '';
   var lastSkillSig = '';
@@ -334,13 +336,13 @@
       var isAct = !!activeSyns[key] || (lvA >= req && lvB >= req);
       var statusText = '';
       if (isAct) {
-        statusText = '已激活';
+        statusText = '已成型';
       } else {
         var missingPieces = (lvA === 0 ? 1 : 0) + (lvB === 0 ? 1 : 0);
         var missingLvs = Math.max(0, req - lvA) + Math.max(0, req - lvB);
         statusText = missingPieces > 0
-          ? ('缺' + missingPieces + '件 · ' + nameA + lvA + '/' + req + ' ' + nameB + lvB + '/' + req)
-          : ('差' + missingLvs + '级 · ' + nameA + lvA + '/' + req + ' ' + nameB + lvB + '/' + req);
+          ? ('差' + missingPieces + '张成型 · ' + nameA + lvA + '/' + req + ' ' + nameB + lvB + '/' + req)
+          : ('差' + missingLvs + '级成型 · ' + nameA + lvA + '/' + req + ' ' + nameB + lvB + '/' + req);
       }
       html +=
         '<span class="upgrade-synergy-pill' + (isAct ? ' is-active' : '') + '">' +
@@ -487,7 +489,17 @@
       }
     }
 
-    // 3b. 关卡徽章（含历史最高星级）与永久基础攻击加成
+    // 3b. 关卡徽章（含历史最高星级）与永久基础攻击加成；v2.6 战斗 4s 后自动折叠第二行释放顶部视野
+    var collapseSubHud = !state.paused && (state.elapsedTime || 0) >= 4.0;
+    if (collapseSubHud !== lastSubHudCollapsed) {
+      lastSubHudCollapsed = collapseSubHud;
+      if (subHudEl) {
+        subHudEl.classList.toggle('is-combat-collapsed', collapseSubHud);
+      }
+      if (bossHudEl) {
+        bossHudEl.classList.toggle('is-compact-top', collapseSubHud);
+      }
+    }
     var stageInfo = getStageMetaInfo(state);
     var stageStarsMap = state && state.meta && state.meta.stageStars;
     var bestStageStars = stageStarsMap ? (stageStarsMap[String(stageInfo.stage)] || 0) : 0;
@@ -928,6 +940,7 @@
       muteBtnEl = document.getElementById('btn-mute');
       pauseBtnEl = document.getElementById('btn-pause');
       stageBadgeEl = document.getElementById('hud-stage');
+      subHudEl = document.getElementById('sub-hud');
       nextEvoBadgeEl = document.getElementById('hud-next-evo');
       atkBonusEl = document.getElementById('hud-atk-bonus');
 
@@ -1421,6 +1434,17 @@
         posterModalEl.addEventListener('click', function (e) {
           if (e.target === posterModalEl) {
             posterModalEl.classList.add('is-hidden');
+          }
+        });
+      }
+      var gameStageEl = document.getElementById('game-stage');
+      if (gameStageEl) {
+        gameStageEl.addEventListener('click', function (e) {
+          if (e.target !== gameStageEl) return;
+          if (posterModalEl && !posterModalEl.classList.contains('is-hidden')) {
+            posterModalEl.classList.add('is-hidden');
+          } else if (recordsModalEl && !recordsModalEl.classList.contains('is-hidden')) {
+            recordsModalEl.classList.add('is-hidden');
           }
         });
       }
@@ -1942,7 +1966,9 @@
         var maxRerolls = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.MAX_REROLLS_PER_RUN) || 1;
         var usedRerolls = (state && state.chest && state.chest.rerollUsed) || 0;
         var freeTickets = (state && state.meta && state.meta.bonusRerolls) || 0;
-        var remAdRerolls = Math.max(0, maxRerolls - usedRerolls);
+        var maxRewarded = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
+        var adUsedRun = (state && state.combat && state.combat.rewardedAdsUsed) || 0;
+        var remAdRerolls = adUsedRun < maxRewarded ? Math.max(0, maxRerolls - usedRerolls) : 0;
         var showReroll = isChest && (freeTickets > 0 || remAdRerolls > 0);
         chestRerollBtnEl.classList.toggle('is-hidden', !showReroll);
         chestRerollBtnEl.classList.remove('is-loading');
@@ -2313,12 +2339,15 @@
         resultNextUnlockEl.classList.toggle('is-hidden', nuLines.length === 0);
       }
 
-      // 结算页可选模拟激励：看广告领下局赐福（通关/失败均可，每局限 1 次）
+      // 结算页可选模拟激励：看广告领下局赐福（严格遵守每局激励广告上限 <=2 次，绝不弹窗强制）
       var hasBlessing = !!(res && res.blessingClaimed) || !!(state.meta && state.meta.pendingNextRunBlessing);
+      var maxAdPerRun = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
+      var adUsedNow = (state && state.combat && state.combat.rewardedAdsUsed) || 0;
+      var canShowBlessingAd = !hasBlessing && adUsedNow < maxAdPerRun;
       if (resultBlessingBtnEl) {
-        resultBlessingBtnEl.classList.toggle('is-hidden', hasBlessing);
+        resultBlessingBtnEl.classList.toggle('is-hidden', !canShowBlessingAd);
         resultBlessingBtnEl.classList.remove('is-loading');
-        resultBlessingBtnEl.disabled = hasBlessing;
+        resultBlessingBtnEl.disabled = !canShowBlessingAd;
         resultBlessingBtnEl.textContent = '看广告领下局赐福：下局开局免费三选一';
       }
       if (resultBlessingStatusEl) {

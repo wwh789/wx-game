@@ -174,6 +174,7 @@
     var variantSpec = !slot.spec.isHero ? getVariantSpec(slot.variantKey) : null;
 
     slot.loading = true;
+    slot.retryCount = slot.retryCount || 0;
     var img = new Image();
     slot.img = img;
 
@@ -191,6 +192,38 @@
         } catch (err) {
           slot.flashCanvas = null;
           slot.flashBytes = 0;
+        }
+        // v2.6 主角一次性离屏预烘焙双层高对比亮金外描边（零每帧 ctx.filter / 零 shadowBlur），满屏 Lv.6+ 一眼辨识猫身
+        if (slot.spec && slot.spec.isHero) {
+          try {
+            var ow = img.naturalWidth;
+            var oh = img.naturalHeight;
+            var oc = document.createElement('canvas');
+            oc.width = ow;
+            oc.height = oh;
+            var octx = oc.getContext('2d');
+            if (octx) {
+              var silC = document.createElement('canvas');
+              silC.width = ow;
+              silC.height = oh;
+              var sctx = silC.getContext('2d');
+              if (sctx) {
+                sctx.drawImage(img, 0, 0);
+                sctx.globalCompositeOperation = 'source-in';
+                sctx.fillStyle = '#FFF6CE';
+                sctx.fillRect(0, 0, ow, oh);
+                var off = Math.max(2, Math.round(slot.frameW * 0.032));
+                var dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-0.72, -0.72], [0.72, -0.72], [-0.72, 0.72], [0.72, 0.72]];
+                for (var di = 0; di < dirs.length; di++) {
+                  octx.drawImage(silC, dirs[di][0] * off, dirs[di][1] * off);
+                }
+                octx.drawImage(img, 0, 0);
+                slot.outlineCanvas = oc;
+              }
+            }
+          } catch (errHero) {
+            slot.outlineCanvas = null;
+          }
         }
         if (variantSpec && variantSpec.mode === 'offscreen_tint') {
           try {
@@ -214,11 +247,25 @@
       if (expectedGen !== undefined && expectedGen !== stageLoadGeneration) {
         return;
       }
-      slot.failed = true;
       slot.loading = false;
+      if ((slot.retryCount || 0) < 2) {
+        slot.retryCount = (slot.retryCount || 0) + 1;
+        var retryDelay = 700 * slot.retryCount;
+        window.setTimeout(function () {
+          if (expectedGen !== undefined && expectedGen !== stageLoadGeneration) {
+            return;
+          }
+          if (!slot.loaded && !slot.failed) {
+            startLoadSlot(slot, expectedGen);
+          }
+        }, retryDelay);
+        return;
+      }
+      slot.failed = true;
     };
 
-    img.src = slot.path;
+    var suffix = slot.retryCount > 0 ? ((slot.path.indexOf('?') >= 0 ? '&r=' : '?r=') + slot.retryCount) : '';
+    img.src = slot.path + suffix;
   }
 
   function initSpriteRegistry() {
@@ -435,8 +482,8 @@
       return false;
     }
     var src = useFlash
-      ? (slot.flashCanvas || slot.tintedCanvas || slot.img)
-      : (slot.tintedCanvas || slot.img);
+      ? (slot.flashCanvas || slot.outlineCanvas || slot.tintedCanvas || slot.img)
+      : (slot.outlineCanvas || slot.tintedCanvas || slot.img);
     if (!src) {
       return false;
     }

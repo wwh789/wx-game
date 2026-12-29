@@ -149,13 +149,18 @@
     if (groundZonePool && groundZonePool.setDynamicLimits) {
       if (isSevere) {
         groundZonePool.setDynamicLimits(
-          (hdCfg && hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE) || 4,
-          (hdCfg && hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS) || 84
+          (hdCfg && hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE) || 2,
+          (hdCfg && hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS) || 88
+        );
+      } else if (ultra) {
+        groundZonePool.setDynamicLimits(
+          (hdCfg && hdCfg.ULTRA_GROUND_ZONE_MAX_VISIBLE) || 4,
+          (hdCfg && hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS) || 88
         );
       } else if (active) {
         groundZonePool.setDynamicLimits(
-          hdCfg.GROUND_ZONE_MAX_VISIBLE || 6,
-          hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 84
+          hdCfg.GROUND_ZONE_MAX_VISIBLE || 5,
+          hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 88
         );
       } else {
         groundZonePool.setDynamicLimits(cfg.POOL.GROUND_ZONE_MAX_CAPACITY || 10, 0);
@@ -276,9 +281,19 @@
     var fullDmg = 1 + Math.max(0, stageNum - 1) * dmgStep;
 
     if (stageNum <= 1 || !dynCfg || !dynCfg.CROSS_STAGE_RAMP_ENABLED) {
+      var s1Ease = dynCfg && dynCfg.STAGE1_OPENING_EASE;
+      var s1Elapsed = state ? (state.elapsedTime || 0) : 0;
+      var s1Dmg = fullDmg;
+      var s1Den = fullDensity;
+      if (stageNum <= 1 && s1Ease && s1Ease.ENABLED && s1Elapsed < (s1Ease.DURATION || 90)) {
+        s1Dmg *= s1Elapsed < (s1Ease.EARLY_DAMAGE_END || 60)
+          ? (s1Ease.EARLY_DAMAGE_MULT || 0.70)
+          : (s1Ease.MID_DAMAGE_MULT || 0.85);
+        s1Den *= (s1Ease.DENSITY_MULT || 0.84);
+      }
       target.hpMult = fullHp;
-      target.dmgMult = fullDmg;
-      target.densityMult = fullDensity;
+      target.dmgMult = s1Dmg;
+      target.densityMult = s1Den;
       target.rampProgress = 1;
       return target;
     }
@@ -1717,10 +1732,14 @@
     var kbR = bossCfg.SPAWN_KNOCKBACK_RADIUS || 420;
     var kbRSq = kbR * kbR;
     var kbDist = bossCfg.SPAWN_KNOCKBACK_DIST || 135;
-    var isLowOrMobile = !!(lowPerfMode || severeLowFpsMode || (state && state.perf && state.perf.isMobile));
-    var maxNormal = isLowOrMobile
-      ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF || 14)
-      : (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25);
+    var isMobileNow = !!(state && state.perf && state.perf.isMobile);
+    var isSevereNow = !!(severeLowFpsMode || (state && state.perf && state.perf.severeLowFpsMode));
+    var isLowOrMobile = !!(lowPerfMode || isMobileNow);
+    var maxNormal = isSevereNow
+      ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_SEVERE || 6)
+      : (isLowOrMobile
+        ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF || 10)
+        : (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25));
 
     var items = enemyPool.items;
     var clearedSparks = 0;
@@ -1843,6 +1862,27 @@
     state.boss.phase = 1;
     state.boss.hp = bossEntity.hp;
     state.boss.maxHp = bossEntity.maxHp;
+
+    // v2.6 Boss 登场护航：移动端提前启用 1 档降载保 Boss >=45 FPS，并给予主角保底回血 + 2.2s 护盾无敌
+    var guardCfgB = Game.CONFIG.PERF_GUARD || {};
+    if (state.perf && state.perf.isMobile && guardCfgB.MOBILE_BOSS_AUTO_TIER1) {
+      state.perf.lowPerfMode = true;
+      lowPerfMode = true;
+      if (state.debug) state.debug.lowPerfMode = true;
+    }
+    if (state.player) {
+      var shieldSec = bossCfg.SPAWN_PLAYER_SHIELD_SECONDS || 2.2;
+      state.player.invulnTimer = Math.max(state.player.invulnTimer, shieldSec);
+      var healRatio = bossCfg.SPAWN_PLAYER_HEAL_RATIO || 0.28;
+      if (healRatio > 0 && state.player.hp < state.player.maxHp) {
+        var healAmt = Math.max(12, Math.round(state.player.maxHp * healRatio));
+        var actualHeal = Math.min(state.player.maxHp - state.player.hp, healAmt);
+        if (actualHeal > 0) {
+          state.player.hp += actualHeal;
+          spawnFloatingText(state.player.x, state.player.y - 34, '+' + actualHeal + ' 护盾回复', 'heal', 0, actualHeal);
+        }
+      }
+    }
 
     spawnGroundEffect('bossAuraBurst', state.player.x, state.player.y, bossCfg.SPAWN_CLEAR_RADIUS || 250, 0.52);
     spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, bossCfg.PHASE2.BURST_WAVE_RADIUS, bossCfg.PHASE2.BURST_WAVE_DURATION);
@@ -2715,10 +2755,12 @@
     }
 
     if (bossActive) {
-      // Boss 战期间存量普通小怪硬上限压低（移动端/低帧 14 只 / 桌面 21~25 只），确保真机 Boss 段 FPS >= 40
-      var lowBossCap = (lowPerfMode || severeLowFpsMode || isMobile)
-        ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF || 14)
-        : maxNormalDuringBoss;
+      // v2.6 Boss 战分级存量小怪硬上限（2 档强降载 6 只 / 移动端或 1 档 10 只 / 桌面 21~25 只），保真机 Boss 段 >= 45 FPS
+      var lowBossCap = severeLowFpsMode
+        ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_SEVERE || 6)
+        : ((lowPerfMode || isMobile)
+          ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF || 10)
+          : maxNormalDuringBoss);
       var duelCap = bossCfg.DUEL_TARGET_COUNT_CAP || 25;
       var bossCap = inDuel ? Math.min(lowBossCap, duelCap) : lowBossCap;
       if (target > bossCap) {
@@ -4812,16 +4854,17 @@
           var reqLv = sSpec.minLevel || 3;
           var alreadyActive = !!(state.synergies && state.synergies[sKey]);
           if (alreadyActive) {
-            synTag = '⚡ 【' + sSpec.name + '】已激活 · 协同增伤中';
+            synTag = '⚡ 【' + sSpec.name + '】已成型 · 协同增伤中';
           } else if (nextLv >= reqLv && partnerLv >= reqLv) {
-            synTag = '✨ 选此立即激活【' + sSpec.name + '】！';
+            synTag = '✨ 选此立即成型【' + sSpec.name + '】！';
             synReady = true;
             basePriority += 14;
           } else if (partnerLv === 0) {
-            synTag = '🔗 【' + sSpec.name + '】还缺 1 件（待解锁 ' + partnerName + '）';
+            var piecesNeed = curLv === 0 ? 2 : 1;
+            synTag = '🔗 【' + sSpec.name + '】差 ' + piecesNeed + ' 张成型（待解锁 ' + partnerName + '）';
           } else {
             var missAfter = Math.max(0, reqLv - nextLv) + Math.max(0, reqLv - partnerLv);
-            synTag = '🔗 【' + sSpec.name + '】选后还差 ' + missAfter + ' 级（' + partnerName + ' Lv.' + partnerLv + '/' + reqLv + '）';
+            synTag = '🔗 【' + sSpec.name + '】选后差 ' + missAfter + ' 级成型（' + partnerName + ' Lv.' + partnerLv + '/' + reqLv + '）';
           }
           break;
         }

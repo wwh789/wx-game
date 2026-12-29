@@ -128,13 +128,14 @@
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true,
-      MOBILE_TARGET_ENEMY_CAP: 58, // 移动端同屏怪群软上限（v2.5.1：64->58，真机密集期稳 >=45 FPS / Boss 段稳 >=40 FPS）
-      LOW_PERF_TARGET_ENEMY_CAP: 46, // 触发低帧保护后进一步下调同屏怪上限至 46 并主动裁剪超量远端怪
-      SEVERE_LOW_FPS_ENEMY_CAP: 34, // 极端低帧（<28 FPS）主动裁剪普通怪上限至 34，1 秒内快速拉回帧率
-      ACTIVE_CULL_PER_FRAME: 3, // 低帧降载每帧最多裁剪最远端非精英普通怪数量（等额折算进经验补偿）
+      MOBILE_TARGET_ENEMY_CAP: 48, // 移动端同屏怪群软上限（v2.6：58->48，真机密集与 Boss 段稳 >=45 FPS）
+      LOW_PERF_TARGET_ENEMY_CAP: 40, // 触发 1 档降载后压至 40 并主动裁剪超量远端怪
+      SEVERE_LOW_FPS_ENEMY_CAP: 28, // 触发 2 档降载（<36 FPS）主动裁剪普通怪上限至 28，1 秒内拉回 >=45 FPS
+      ACTIVE_CULL_PER_FRAME: 4, // 低帧降载每帧最多裁剪最远端非精英普通怪数量（等额折算进经验补偿）
       DENSE_SWARM_SPARK_COUNT: 1, // 移动端/高密度/低帧下普通小怪阵亡精简为 1 颗火花，大幅降低 Skia 绘制峰值
-      LOW_FPS_EXP_COMP_MAX_MULT: 1.85, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
-      SEVERE_LOW_FPS_THRESHOLD: 28, // 持续低于 28 FPS 触发极端低帧渲染降载 + 弱机输出兜底
+      MOBILE_BOSS_AUTO_TIER1: true, // 移动端进 Boss 战立即预启用 1 档降载，彻底杜绝 Boss 段 27~32 FPS 塌陷
+      LOW_FPS_EXP_COMP_MAX_MULT: 2.0, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
+      SEVERE_LOW_FPS_THRESHOLD: 36, // v2.6：低于 36 FPS 即提前进入 2 档强力降载，防止跌破 30 FPS
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
       // v2.5.1 真机帧时间门槛：更早介入保护，防止真机掉下 45 FPS
       FRAME_TIME_BUDGET_MS: 19.0, // p95 单帧耗时 >= 19ms 即视为超预算，提前介入降载
@@ -159,20 +160,22 @@
       NORMAL_TEXT_SOFT_CAP: 10, // 普通小额飘字软上限收紧至 10，预留至少 6 槽给高优伤害
       ULTRA_FLOATING_TEXT_HARD_CAP: 10, // 极限高密度飘字硬上限 10
       ULTRA_NORMAL_TEXT_SOFT_CAP: 5, // 极限高密度普通小额飘字软上限 5
-      SEVERE_FLOATING_TEXT_HARD_CAP: 8, // 极端低帧飘字硬上限 8（只保留高优伤害）
-      SEVERE_NORMAL_TEXT_SOFT_CAP: 3, // 极端低帧普通飘字软上限 3
+      SEVERE_FLOATING_TEXT_HARD_CAP: 6, // 2 档强降载飘字硬上限 6（优先保暴击/Boss/大招）
+      SEVERE_NORMAL_TEXT_SOFT_CAP: 2, // 2 档强降载普通飘字软上限 2
       SAME_FRAME_MERGE_RADIUS: 64, // 相邻 64px 同帧同类型跳伤强力合并为 1 条
-      SEVERE_MERGE_RADIUS: 82, // 极端低帧扩大同帧合并半径至 82px
+      SEVERE_MERGE_RADIUS: 88, // 2 档强降载扩大同帧合并半径至 88px
       PARTICLE_HARD_CAP: 68, // 粒子硬上限动态收紧至 68
-      ULTRA_PARTICLE_HARD_CAP: 36, // 极限高密度粒子硬上限收紧至 36
-      SEVERE_PARTICLE_HARD_CAP: 20, // 极端低帧粒子硬上限 20
+      ULTRA_PARTICLE_HARD_CAP: 28, // 1 档/极限高密度粒子硬上限收紧至 28
+      SEVERE_PARTICLE_HARD_CAP: 12, // 2 档强降载粒子硬上限 12
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
-      MAX_LIGHTER_CALLS_PER_FRAME: 20, // 单帧 globalCompositeOperation = 'lighter' 严格上限
-      ULTRA_MAX_LIGHTER_CALLS: 10, // 极限高密度单帧 lighter 上限 10
-      SEVERE_MAX_LIGHTER_CALLS: 6, // 极端低帧单帧 lighter 严格压至 6
-      GROUND_ZONE_MAX_VISIBLE: 6, // 同屏地面 DoT 贴图硬上限不超过 6 张（保 Boss 本体全程可辨与真机 45+ FPS）
-      SEVERE_GROUND_ZONE_MAX_VISIBLE: 4, // 极端低帧地面 DoT 贴图硬上限 4 张
-      GROUND_ZONE_NO_OVERLAP_RADIUS: 84 // 禁止原地叠绘的最小中心间距（px）
+      MOBILE_SKIP_ZONE_LIGHTER: true, // 移动端/降载档地面 DoT 改走低透明 source-over，省下 Mali/华为 GPU 高开销 lighter 填充率
+      MAX_LIGHTER_CALLS_PER_FRAME: 16, // 单帧 globalCompositeOperation = 'lighter' 严格上限
+      ULTRA_MAX_LIGHTER_CALLS: 8, // 1 档/极限高密度单帧 lighter 上限 8
+      SEVERE_MAX_LIGHTER_CALLS: 3, // 2 档强降载单帧 lighter 严格压至 3
+      GROUND_ZONE_MAX_VISIBLE: 5, // 同屏地面 DoT 贴图硬上限 5 张
+      ULTRA_GROUND_ZONE_MAX_VISIBLE: 4, // 1 档/移动高密度地面 DoT 上限 4 张
+      SEVERE_GROUND_ZONE_MAX_VISIBLE: 2, // 2 档强降载地面 DoT 贴图硬上限 2 张
+      GROUND_ZONE_NO_OVERLAP_RADIUS: 88 // 禁止原地叠绘的最小中心间距（px）
     },
 
     // 地面 DoT 区域降噪透明度配置（Lv.3 约 0.42~0.46；Lv.4~5 进一步压低至 0.35~0.42，杜绝满级糊屏）
@@ -434,7 +437,7 @@
       PICKUP_RADIUS: 155, // 基础经验豆磁吸半径（大幅提升，防止走位风筝漏豆）
       // 受击闪红与无敌帧参数
       HURT_RADIUS_MARGIN: 3, // 略微宽容的受击判定缓冲，提升走位手感
-      INVULN_DURATION: 0.9, // 受击后 0.9 秒无敌帧，显著降低前期贴脸承伤暴毙风险
+      INVULN_DURATION: 1.05, // v2.6：受击后 1.05 秒无敌帧，防止首局贴脸连吃多段接触伤害暴毙
       HIT_FLASH_DURATION: 0.18, // 短暂闪红时长（秒）
       INVULN_BLINK_FREQ: 34, // 无敌帧闪烁频率
       INVULN_MIN_ALPHA: 0.46,
@@ -758,7 +761,7 @@
       ASSETS: {
         cat_lv1: {
           path: 'assets/sprites/cat_lv1.png',
-          drawSize: 68,
+          drawSize: 80, // v2.6 视觉放大 +18% 提升满屏辨识度（Hurtbox 仍严格锁死 PLAYER.RADIUS = 22）
           anchorY: 0.92,
           bakeFrameSize: 128,
           idleFrame: 3,
@@ -767,7 +770,7 @@
         },
         cat_lv5: {
           path: 'assets/sprites/cat_lv5.png',
-          drawSize: 80,
+          drawSize: 94,
           anchorY: 0.92,
           bakeFrameSize: 128,
           idleFrame: 3,
@@ -776,7 +779,7 @@
         },
         cat_lv10: {
           path: 'assets/sprites/cat_lv10.png',
-          drawSize: 102,
+          drawSize: 118,
           anchorY: 0.93,
           bakeFrameSize: 160,
           idleFrame: 0,
@@ -785,7 +788,7 @@
         },
         cat_lv15: {
           path: 'assets/sprites/cat_lv15.png',
-          drawSize: 126,
+          drawSize: 144,
           anchorY: 0.92,
           bakeFrameSize: 160,
           idleFrame: 0,
@@ -1388,7 +1391,10 @@
       SPAWN_OFFSET_Y: -200, // v2.5：避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 240,
-      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 14, // 移动端/低帧 Boss 战存量小怪压至 14 只保 40~55 FPS
+      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 10, // v2.6：移动端/1档降载 Boss 战存量小怪压至 10 只保 >=45 FPS
+      MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 6, // v2.6：2 档强降载 Boss 战小怪上限 6 只，根治真机 Boss 27~32 FPS 塌陷
+      SPAWN_PLAYER_HEAL_RATIO: 0.28, // v2.6：Boss 登场瞬间保底回复 28% 最大生命，保障首局至少打掉 Boss >=50%
+      SPAWN_PLAYER_SHIELD_SECONDS: 2.2, // v2.6：Boss 登场清场同步赋予 2.2 秒护盾无敌保护
       KILL_SHARDS_REWARD: 20, // 斩杀关底 Boss 固定战利品：+20 猫神外观碎片
       KILL_BANNER_TITLE: '👑 关底 Boss 斩杀！',
       KILL_BANNER_SUB: '「{bossName}」轰然倒下！获得 +20 猫神碎片战利品！',
@@ -1574,18 +1580,18 @@
       BOB_AMP: 2.4,
       SPARK_COUNT: 8,
       SPARK_COLOR: '#6EFFA8',
-      // v1.9.1 / v2.3 低血续航：血量 < 45% 杀坦克/精英 15% 掉小鱼干 + 45s 后血量 < 55% 每 28 杀保底 1 个小鱼干（防 70s 血崩）
+      // v2.6 低血续航：血量 < 55% 杀坦克/精英 22% 掉小鱼干 + 32s 后血量 < 55% 每 22 杀保底 1 个小鱼干（+22 HP，确保首局 60s 血量 >= 70）
       LOW_HP_FISH_DROP: {
         ENABLED: true,
-        HP_RATIO_THRESHOLD: 0.45,
-        DROP_CHANCE: 0.15,
-        HEAL_AMOUNT: 18,
+        HP_RATIO_THRESHOLD: 0.55,
+        DROP_CHANCE: 0.22,
+        HEAL_AMOUNT: 22,
         ELIGIBLE_ENEMY_TYPES: ['tank', 'elite'],
         PITY_ENABLED: true,
-        PITY_START_ELAPSED: 45,
-        PITY_HP_RATIO_THRESHOLD: 0.42,
-        PITY_KILLS_REQUIRED: 34,
-        PITY_COOLDOWN_SECONDS: 18,
+        PITY_START_ELAPSED: 32,
+        PITY_HP_RATIO_THRESHOLD: 0.55,
+        PITY_KILLS_REQUIRED: 22,
+        PITY_COOLDOWN_SECONDS: 11,
         SPARK_COLOR: '#FFD57A',
         VISUAL: {
           WIDTH: 22,
@@ -1632,9 +1638,9 @@
       NORMAL_TEXT_SOFT_CAP: 14, // 普通小额飘字软上限，池内预留至少 10 槽给暴击/Boss/大招/回血
       FONT_FAMILY: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       NORMAL: { size: 15, color: '#FFF7E6', stroke: '#191426', strokeWidth: 3.2 },
-      BOSS_NORMAL: { size: 17, color: '#FFE8B6', stroke: '#3B1018', strokeWidth: 3.6 },
-      CRIT: { size: 22, color: '#FFD84D', stroke: '#4A1908', strokeWidth: 4.2 },
-      ULTIMATE: { size: 24, color: '#FF9F45', stroke: '#3D0F10', strokeWidth: 4.6 },
+      BOSS_NORMAL: { size: 18, color: '#FFE8B6', stroke: '#3B1018', strokeWidth: 3.8 },
+      CRIT: { size: 26, color: '#FFD84D', stroke: '#4A1908', strokeWidth: 4.8 },
+      ULTIMATE: { size: 26, color: '#FF9F45', stroke: '#3D0F10', strokeWidth: 4.8 },
       HEAL: { size: 19, color: '#6EFFA8', stroke: '#0C3B22', strokeWidth: 3.8 }
     },
 
@@ -1736,6 +1742,15 @@
       SPEED_START_LEVEL: 7, // Lv.8 起生效：1 + Math.min(0.18, Math.max(0, playerLevel - 7) * 0.015)
       SPEED_PER_LEVEL: 0.015,
       SPEED_MAX_BONUS: 0.18,
+      // v2.6 第 1 关首局平滑减压（前 60s 接触伤 -30%、60~90s -15%、前 90s 刷怪密度 -16%，保障新档 60s 血量 >=70 且稳见 Boss 打掉 >=50%）
+      STAGE1_OPENING_EASE: {
+        ENABLED: true,
+        DURATION: 90,
+        EARLY_DAMAGE_END: 60,
+        EARLY_DAMAGE_MULT: 0.70,
+        MID_DAMAGE_MULT: 0.85,
+        DENSITY_MULT: 0.84
+      },
       // 跨关开局平滑曲线（v2.3：0~75s 线性平滑过渡到本关完整倍率，彻底消除第 4~5 关 60~70s 硬跳涨）
       CROSS_STAGE_RAMP_ENABLED: true,
       CROSS_STAGE_RAMP_DURATION: 75, // 0~75 秒线性平滑过渡到本关完整倍率

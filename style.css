@@ -29,7 +29,8 @@ body {
 
 #game-stage {
   width: 100%;
-  height: 100%;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -110,13 +111,13 @@ body {
 
 .hud-hp-group {
   position: relative;
-  width: 84px;
-  height: 18px;
-  border-radius: 6px;
-  background: rgba(8, 11, 20, 0.80);
-  border: 1px solid rgba(255, 240, 210, 0.28);
+  width: 106px;
+  height: 22px;
+  border-radius: 7px;
+  background: rgba(12, 10, 20, 0.86);
+  border: 1.5px solid rgba(255, 224, 150, 0.44);
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.40);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
 .hud-hp-track {
@@ -148,9 +149,9 @@ body {
   align-items: center;
   justify-content: center;
   color: #ffffff;
-  font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 800 11.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.94);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96);
 }
 
 .hud-pill {
@@ -196,17 +197,29 @@ body {
   animation: bossDuelPulse 1.1s ease-in-out infinite;
 }
 
-/* ---- 关卡徽章与永久攻击加成条（v2.5 紧贴顶栏，释放顶部战斗视野） ---- */
+/* ---- 关卡徽章与永久攻击加成条（v2.6：战斗 4 秒后自动折叠释放上方视野，暂停/准备时展开） ---- */
 #sub-hud {
   position: absolute;
-  top: 35px;
-  top: calc(35px + env(safe-area-inset-top, 0px));
+  top: 36px;
+  top: calc(36px + env(safe-area-inset-top, 0px));
   left: 8px;
   display: flex;
   align-items: center;
   gap: 4px;
   z-index: 12;
   pointer-events: auto;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+#sub-hud.is-combat-collapsed {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+
+#boss-hud.is-compact-top {
+  top: 38px;
+  top: calc(38px + env(safe-area-inset-top, 0px));
 }
 
 .hud-stage-badge {
@@ -358,9 +371,9 @@ body {
 .skill-slot {
   display: inline-flex;
   align-items: center;
-  gap: 3.5px;
-  padding: 3.5px 5.5px 3.5px 4.5px;
-  border-radius: 7px;
+  gap: 4.5px;
+  padding: 4px 6.5px 4px 5px;
+  border-radius: 8px;
   border: 1.5px solid rgba(255, 255, 255, 0.35);
   background: rgba(14, 20, 34, 0.90);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
@@ -369,8 +382,8 @@ body {
 }
 
 .skill-icon {
-  width: 14px;
-  height: 14px;
+  width: 22px;
+  height: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -589,7 +602,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px 14px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px));
   z-index: 30;
   pointer-events: auto;
 }
@@ -1097,13 +1110,32 @@ body {
   background: linear-gradient(180deg, rgba(168, 132, 46, 0.42) 0%, rgba(96, 68, 22, 0.66) 100%);
 }
 
-/* ---- 局终结算弹窗（v2.5.1：放宽至 332px 防孤字换行 + 限高防 800px 视口裁切） ---- */
+/* ---- 局终结算弹窗（v2.6：flex 限高滚动 + 底部操作栏吸底避安全区，华为浏览器下重新挑战本关 100% 可见可点） ---- */
 .result-panel {
+  display: flex;
+  flex-direction: column;
   max-width: 332px;
-  max-height: calc(100% - 14px);
-  overflow-y: auto;
-  padding: 13px 14px 12px;
+  max-height: calc(100% - 12px);
+  max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  padding: 12px 13px 10px;
   text-align: center;
+}
+
+.result-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 1px;
+}
+
+.result-actions {
+  flex-shrink: 0;
+  margin-top: 8px;
+  padding-top: 8px;
+  padding-bottom: env(safe-area-inset-bottom, 2px);
+  border-top: 1px solid rgba(255, 198, 108, 0.24);
 }
 
 .nowrap-token {
@@ -1527,14 +1559,14 @@ body {
   }
 
   .skill-slot {
-    padding: 2.5px 4.5px 2.5px 4px;
-    gap: 2.5px;
-    border-radius: 6px;
+    padding: 3px 5px 3px 4.5px;
+    gap: 3px;
+    border-radius: 7px;
   }
 
   .skill-icon {
-    width: 13px;
-    height: 13px;
+    width: 19px;
+    height: 19px;
   }
 
   .skill-name {
