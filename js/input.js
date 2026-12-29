@@ -10,6 +10,7 @@
    */
   var canvas = null;
   var activeTouchId = null;
+  var lastTouchEndMs = 0;
   var mouseActive = false;
   var pointerX = 0;
   var pointerY = 0;
@@ -84,9 +85,30 @@
 
       if (dist > 0) {
         var maxDist = joyCfg.MAX_DISTANCE;
-        var clampedDist = dist > maxDist ? maxDist : dist;
         var nx = dx / dist;
         var ny = dy / dist;
+
+        // v2.6.1 真机浮动摇杆跟手：手指拖出最大半径后，圆心平滑跟随大拇指，反方向急转弯零迟滞
+        if (dist > maxDist) {
+          var cfgCanvas = Game.CONFIG.CANVAS;
+          var pad = 24;
+          var nextOx = pointerX - nx * maxDist;
+          var nextOy = pointerY - ny * maxDist;
+          if (nextOx < pad) nextOx = pad;
+          if (nextOx > cfgCanvas.DESIGN_WIDTH - pad) nextOx = cfgCanvas.DESIGN_WIDTH - pad;
+          if (nextOy < pad) nextOy = pad;
+          if (nextOy > cfgCanvas.DESIGN_HEIGHT - pad) nextOy = cfgCanvas.DESIGN_HEIGHT - pad;
+          joystick.originX = nextOx;
+          joystick.originY = nextOy;
+          dx = pointerX - joystick.originX;
+          dy = pointerY - joystick.originY;
+          dist = Math.hypot(dx, dy);
+          if (dist > 0) {
+            nx = dx / dist;
+            ny = dy / dist;
+          }
+        }
+        var clampedDist = dist > maxDist ? maxDist : dist;
 
         joystick.knobX = joystick.originX + nx * clampedDist;
         joystick.knobY = joystick.originY + ny * clampedDist;
@@ -216,6 +238,7 @@
     for (var i = 0; i < touches.length; i++) {
       if (touches[i].identifier === activeTouchId) {
         activeTouchId = null;
+        lastTouchEndMs = Date.now();
         endJoystick();
         return;
       }
@@ -223,8 +246,11 @@
   }
 
   function onMouseDown(e) {
-    // 摇杆仅在未暂停且直接左键点击 Canvas 空白区域时激活
+    // 摇杆仅在未暂停且直接左键点击 Canvas 空白区域时激活；忽略触屏后 500ms 内的合成鼠标事件防闪跳
     if (paused || e.target !== canvas || e.button !== 0 || activeTouchId !== null) {
+      return;
+    }
+    if (lastTouchEndMs > 0 && Date.now() - lastTouchEndMs < 500) {
       return;
     }
     e.preventDefault();

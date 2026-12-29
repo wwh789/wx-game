@@ -19,6 +19,7 @@ body {
   height: 100%;
   height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background-color: #070910;
   touch-action: none;
   user-select: none;
@@ -653,7 +654,10 @@ body {
 }
 
 .upgrade-panel {
-  padding: 16px 14px 14px;
+  padding: 15px 13px 13px;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .upgrade-header {
@@ -1537,11 +1541,47 @@ body {
   50% { transform: translateY(-4px); }
 }
 
-/* ---- 360px 窄竖屏底部 HUD 紧凑防溢出适配 ---- */
+/* ---- 360px 窄竖屏顶部与底部 HUD 紧凑防溢出适配 ---- */
 @media (max-width: 400px) {
+  #top-hud {
+    left: 6px;
+    right: 6px;
+    gap: 3px;
+  }
+
+  .hud-block {
+    gap: 3px;
+  }
+
+  .hud-level-badge {
+    padding: 3px 5px;
+    font-size: 10px;
+  }
+
+  .hud-hp-group {
+    width: 88px;
+    height: 20px;
+  }
+
+  #hud-hp-text {
+    font-size: 10.5px;
+  }
+
+  .hud-pill {
+    height: 20px;
+    padding: 0 4.5px;
+    font-size: 9.5px;
+  }
+
+  .hud-icon-btn {
+    height: 20px;
+    min-width: 20px;
+    padding: 0 3.5px;
+  }
+
   #skill-bar-wrap {
     left: 8px;
-    max-width: calc(100% - 108px);
+    max-width: calc(100% - 104px);
     gap: 3px;
   }
 
@@ -1719,10 +1759,36 @@ body {
 }
 
 .ready-panel {
-  padding: 20px 16px 16px;
+  padding: 16px 14px 14px;
   text-align: center;
-  border-color: rgba(255, 214, 112, 0.52);
-  background: linear-gradient(180deg, rgba(24, 32, 56, 0.97) 0%, rgba(12, 16, 30, 0.99) 100%);
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  border-color: rgba(255, 200, 102, 0.56);
+  background: linear-gradient(180deg, rgba(34, 24, 48, 0.98) 0%, rgba(16, 12, 26, 0.99) 100%);
+}
+
+@media (max-height: 680px) {
+  .ready-panel {
+    padding: 12px 12px 11px;
+  }
+
+  .ready-game-title {
+    margin: 2px 0 6px;
+    font-size: 22px;
+  }
+
+  .upgrade-panel {
+    padding: 11px 11px 10px;
+  }
+
+  .upgrade-cards {
+    gap: 6px;
+  }
+
+  .upgrade-card {
+    padding: 8px 9px;
+  }
 }
 
 .ready-kicker {

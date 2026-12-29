@@ -489,8 +489,8 @@
       }
     }
 
-    // 3b. 关卡徽章（含历史最高星级）与永久基础攻击加成；v2.6 战斗 4s 后自动折叠第二行释放顶部视野
-    var collapseSubHud = !state.paused && (state.elapsedTime || 0) >= 4.0;
+    // 3b. 关卡徽章（含历史最高星级）与永久基础攻击加成；v2.6.1 战斗 4s 后与结算态保持折叠释放顶部视野
+    var collapseSubHud = (!state.paused || state.pauseReason === 'result') && (state.elapsedTime || 0) >= 4.0;
     if (collapseSubHud !== lastSubHudCollapsed) {
       lastSubHudCollapsed = collapseSubHud;
       if (subHudEl) {

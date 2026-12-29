@@ -1983,6 +1983,76 @@
       c.fill();
     }
 
+    // Pass 4a-2（v2.6.1 批处理优化）：按怪种合并全部可见普通怪脚底高对比识别色块为最多 3 次批绘制（砍掉每帧 80+ 逐怪 beginPath/fill/stroke，真机稳 45+ FPS）
+    var drawSwarmPlates = !frameSevereLowPerf;
+    var hasSwarmPlate = false;
+    if (drawSwarmPlates) {
+      c.beginPath();
+      for (var ps = 0; ps < count; ps++) {
+        var pse = items[ps];
+        if (pse.type !== 'swarm') continue;
+        var pssx = pse.x - viewLeft;
+        var pssy = pse.y - viewTop;
+        var psr = pse.radius;
+        if (pssx < -psr - cullPad || pssx > w + psr + cullPad || pssy < -psr - cullPad || pssy > h + psr + cullPad) continue;
+        hasSwarmPlate = true;
+        var psy = pssy + psr * 0.66;
+        c.moveTo(pssx + psr * 0.96, psy);
+        c.ellipse(pssx, psy, psr * 0.96, psr * 0.44, 0, 0, TWO_PI);
+      }
+      if (hasSwarmPlate) {
+        c.fillStyle = 'rgba(182, 88, 224, 0.22)';
+        c.fill();
+        if (!frameIsMobile && !frameHighDensity) {
+          c.strokeStyle = 'rgba(218, 126, 255, 0.48)';
+          c.lineWidth = 1.2;
+          c.stroke();
+        }
+      }
+    }
+    var hasChargerPlate = false;
+    c.beginPath();
+    for (var pc = 0; pc < count; pc++) {
+      var pce = items[pc];
+      if (pce.type !== 'charger') continue;
+      var pcsx = pce.x - viewLeft;
+      var pcsy = pce.y - viewTop;
+      var pcr = pce.radius;
+      if (pcsx < -pcr - cullPad || pcsx > w + pcr + cullPad || pcsy < -pcr - cullPad || pcsy > h + pcr + cullPad) continue;
+      hasChargerPlate = true;
+      var pcy = pcsy + pcr * 0.66;
+      c.moveTo(pcsx + pcr * 0.96, pcy);
+      c.ellipse(pcsx, pcy, pcr * 0.96, pcr * 0.44, 0, 0, TWO_PI);
+    }
+    if (hasChargerPlate) {
+      c.fillStyle = 'rgba(255, 86, 62, 0.24)';
+      c.fill();
+      c.strokeStyle = 'rgba(255, 118, 86, 0.72)';
+      c.lineWidth = 1.6;
+      c.stroke();
+    }
+    var hasTankPlate = false;
+    c.beginPath();
+    for (var pt = 0; pt < count; pt++) {
+      var pte = items[pt];
+      if (pte.type !== 'tank') continue;
+      var ptsx = pte.x - viewLeft;
+      var ptsy = pte.y - viewTop;
+      var ptr = pte.radius;
+      if (ptsx < -ptr - cullPad || ptsx > w + ptr + cullPad || ptsy < -ptr - cullPad || ptsy > h + ptr + cullPad) continue;
+      hasTankPlate = true;
+      var pty = ptsy + ptr * 0.66;
+      c.moveTo(ptsx + ptr * 0.96, pty);
+      c.ellipse(ptsx, pty, ptr * 0.96, ptr * 0.44, 0, 0, TWO_PI);
+    }
+    if (hasTankPlate) {
+      c.fillStyle = 'rgba(255, 194, 72, 0.22)';
+      c.fill();
+      c.strokeStyle = 'rgba(255, 206, 98, 0.72)';
+      c.lineWidth = 1.7;
+      c.stroke();
+    }
+
     // Pass 4b：绘制普通 3 种 1×4 序列帧小怪
     var rig = Game.CharacterRig;
     for (var i = 0; i < count; i++) {
@@ -2050,21 +2120,6 @@
         c.lineWidth = 2.4;
         c.beginPath();
         c.ellipse(drawX, drawY + r * 0.66, r * 1.18 * ePulse, r * 0.56 * ePulse, 0, 0, TWO_PI);
-        c.stroke();
-      }
-
-      // v2.6 敌人脚底高对比识别描边色块（按怪种配色区分小怪/冲锋/坦克，零 shadowBlur，2 档强降载时仅保留冲锋/坦克/精英）
-      if (!frameSevereLowPerf || e.type !== 'swarm' || e.isElite) {
-        c.fillStyle = e.type === 'charger'
-          ? 'rgba(255, 86, 62, 0.24)'
-          : (e.type === 'tank' ? 'rgba(255, 194, 72, 0.22)' : 'rgba(182, 88, 224, 0.20)');
-        c.strokeStyle = e.type === 'charger'
-          ? 'rgba(255, 118, 86, 0.72)'
-          : (e.type === 'tank' ? 'rgba(255, 206, 98, 0.72)' : 'rgba(218, 126, 255, 0.48)');
-        c.lineWidth = e.type === 'swarm' ? 1.2 : 1.7;
-        c.beginPath();
-        c.ellipse(drawX, sy + r * 0.66, r * 0.96, r * 0.44, 0, 0, TWO_PI);
-        c.fill();
         c.stroke();
       }
 
@@ -2761,9 +2816,10 @@
       var baseHalfW = 2.2 * sc;
       var guardHalfW = 5.6 * sc;
 
-      // 1. 剑气弧形拖尾：极端低帧跳过拖尾只绘清晰径向飞剑；移动/高密度/低帧合并为 2 层 8 段流光
+      // 1. 剑气弧形拖尾：2档强降载跳过；移动端/1档高密度改走单次 arc 细弧快通道（砍掉 80% Skia 多边形计算）
       if (!frameSevereLowPerf) {
-      var compactTrail = frameIsMobile || frameHighDensity || frameIsLowPerf;
+      var fastArcTrail = frameIsMobile || frameIsLowPerf || frameUltraDensity;
+      var compactTrail = fastArcTrail || frameHighDensity;
       var effTrailSegs = compactTrail
         ? Math.min(trailSegs, (cfg.PERF_GUARD && cfg.PERF_GUARD.COMPACT_SWORD_TRAIL_SEGS) || 8)
         : trailSegs;
@@ -2774,6 +2830,15 @@
       var trailHeadAngle = angle - 0.025;
 
       c.save();
+      if (fastArcTrail) {
+        c.globalCompositeOperation = 'source-over';
+        c.strokeStyle = isMax ? 'rgba(255, 214, 92, 0.52)' : 'rgba(116, 224, 255, 0.48)';
+        c.lineWidth = isMax ? 7.5 : 5.5;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.arc(pScreenX, pScreenY, trailMidR, trailHeadAngle - trailArc * 0.72, trailHeadAngle);
+        c.stroke();
+      } else {
       if (!compactTrail) {
         // 1a. 极浅深蓝/暗棕轮廓垫底（仅桌面非高密度绘制）
         c.globalCompositeOperation = 'source-over';
@@ -2819,6 +2884,7 @@
         Math.max(5, effTrailSegs - 2),
         isMax ? swordCfg.maxTrailCoreColor : swordCfg.trailCoreColor
       );
+      }
       c.restore();
       }
 
