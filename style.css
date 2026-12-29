@@ -655,7 +655,7 @@ body {
 
 .upgrade-panel {
   padding: 15px 13px 13px;
-  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: min(calc(100% - 12px), calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1122,13 +1122,12 @@ body {
   background: linear-gradient(180deg, rgba(168, 132, 46, 0.42) 0%, rgba(96, 68, 22, 0.66) 100%);
 }
 
-/* ---- 局终结算弹窗（v2.6：flex 限高滚动 + 底部操作栏吸底避安全区，华为浏览器下重新挑战本关 100% 可见可点） ---- */
+/* ---- 局终结算弹窗（v2.9：min(100%容器高度, 100dvh安全区) 彻底根治 1080x2400 20:9 竖屏 9:16 容器上下截断） ---- */
 .result-panel {
   display: flex;
   flex-direction: column;
   max-width: 332px;
-  max-height: calc(100% - 12px);
-  max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: min(calc(100% - 12px), calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   overflow: hidden;
   padding: 12px 13px 10px;
   text-align: center;
@@ -1772,7 +1771,9 @@ body {
   width: 100%;
   max-width: 396px;
   height: 100%;
-  max-height: 760px;
+  max-height: min(760px, 100%);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -2040,7 +2041,7 @@ body {
 .quests-panel,
 .settings-panel {
   padding: 15px 14px 14px;
-  max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: min(calc(100% - 12px), calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -2181,28 +2182,36 @@ body {
   font-size: 12px;
 }
 
-@media (max-height: 680px) {
+@media (max-height: 680px), (max-width: 400px) {
   .lobby-shell {
-    gap: 5px;
-    padding: 9px 11px 8px;
+    gap: 4px;
+    padding: 8px 10px 7px;
   }
 
   .lobby-game-title {
-    font-size: 26px;
+    font-size: 25px;
+  }
+
+  .lobby-subtitle {
+    display: none;
   }
 
   .lobby-cat-pedestal {
-    height: 98px;
+    height: 86px;
   }
 
   .lobby-cat-sprite {
-    width: 78px;
-    height: 78px;
+    width: 74px;
+    height: 74px;
   }
 
   .lobby-start-btn {
-    min-height: 42px;
+    min-height: 41px;
     font-size: 15px;
+  }
+
+  .ready-footer-row {
+    display: none;
   }
 }
 
@@ -2213,7 +2222,7 @@ body {
 .ready-panel {
   padding: 16px 14px 14px;
   text-align: center;
-  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: min(calc(100% - 12px), calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   border-color: rgba(255, 200, 102, 0.56);
@@ -2512,6 +2521,9 @@ body {
 .records-panel {
   max-width: 340px;
   width: 92%;
+  max-height: min(calc(100% - 12px), calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 16px 14px;
 }
 
@@ -2636,6 +2648,9 @@ body {
 .poster-panel {
   max-width: 330px;
   width: 90%;
+  max-height: min(calc(100% - 12px), calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 14px;
 }
 

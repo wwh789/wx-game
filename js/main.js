@@ -31,11 +31,14 @@
   }
 
   function resetFpsWindow(graceFrames) {
+    var defaultGrace = (Game.CONFIG && Game.CONFIG.LOOP && Game.CONFIG.LOOP.FPS_RESUME_GRACE_FRAMES !== undefined)
+      ? Game.CONFIG.LOOP.FPS_RESUME_GRACE_FRAMES
+      : 2;
     fpsRingHead = 0;
     fpsRingCount = 0;
     fpsRingSum = 0;
     renderFrameAccum = 0;
-    fpsResumeGraceFrames = graceFrames !== undefined ? graceFrames : 6;
+    fpsResumeGraceFrames = graceFrames !== undefined ? graceFrames : defaultGrace;
   }
 
   function sanitizeStageStars(rawStars) {
@@ -977,10 +980,10 @@
       Game.Input.setPaused(isPaused);
     }
     if (!isPaused) {
-      // v2.5.1 恢复战斗时重置帧率窗口、采样计时与 6 帧宽限期，根治弹窗关闭首帧布局抖动闪掉 3-7 FPS
+      // v2.9 恢复战斗时重置帧率窗口与轻量宽限期（默认 2 帧），迅速反映真实 FPS
       lastTimestamp = 0;
       renderFrameAccum = 0;
-      resetFpsWindow(6);
+      resetFpsWindow();
       if (state && state.debug) {
         state.debug.sampleTimer = 0;
         state.debug.frameCount = 0;
@@ -1598,9 +1601,10 @@
     var guardCfg = cfg.PERF_GUARD;
     var dbg = state.debug;
     var windowSec = loopCfg.FPS_WINDOW_SECONDS || 0.5;
-    var minWindowSec = loopCfg.FPS_MIN_WINDOW_SECONDS || 0.25;
+    var minWindowSec = loopCfg.FPS_MIN_WINDOW_SECONDS || 0.20;
     var displayCap = loopCfg.FPS_DISPLAY_CAP || loopCfg.TARGET_FPS || 60;
-    var sampleDt = stepDt > 0.12 ? 0.12 : stepDt;
+    var maxSampleDt = loopCfg.FPS_MAX_SAMPLE_DT || 0.5;
+    var sampleDt = stepDt > maxSampleDt ? maxSampleDt : stepDt;
 
     // 0.5 秒时间窗滑动平均帧率（零 GC 环形缓冲），与实际画面渲染帧步进 1:1 严格一致
     if (fpsRingCount >= fpsRingCap) {
@@ -1975,16 +1979,18 @@
       }
     }
 
-    // 3. 检测武器强化应急宝箱、开局赐福、宝箱奇遇抽卡或升级三选一（应急宝箱/宝箱/赐福立即弹出；Lv.6+ 常规升级遵守最小战斗间隔）
+    // 3. 检测武器强化应急宝箱、开局赐福、宝箱奇遇抽卡或升级三选一（应急宝箱/宝箱/赐福立即弹出；Lv.5+ 及 Boss 战常规升级遵守最小战斗间隔，积攒>=3级可提前触发）
     var hasImmediateReward = !!(
       state.chest &&
       (state.chest.weaponRescuePendingOpens > 0 || state.chest.blessingPendingOpens > 0 || state.chest.pendingOpens > 0)
     );
     var hasLevelUp = state.progression.pendingLevelUps > 0;
+    var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
+    var bossBurstThreshold = uiQueueCfg.BOSS_PENDING_BURST_THRESHOLD || 3;
     var levelUpReady = hasLevelUp && (
       !state.uiPacing ||
       state.uiPacing.levelUpCooldown <= 0 ||
-      (state.boss && state.boss.active)
+      (state.boss && state.boss.active && state.progression.pendingLevelUps >= bossBurstThreshold)
     );
     if (hasImmediateReward || levelUpReady) {
       openNextUpgradeIfPending(false);
@@ -2175,7 +2181,7 @@
     if (!document.hidden) {
       lastTimestamp = 0;
       renderFrameAccum = 0;
-      resetFpsWindow(6);
+      resetFpsWindow();
     }
   }
 

@@ -46,8 +46,10 @@
       TARGET_FPS: 60, // 统一逻辑与渲染帧步进上限（60Hz 全帧同步，90/120Hz 稳控 60 FPS）
       FRAME_PACING_TOLERANCE: 0.0015, // 1.5ms 容差，保证 60Hz 屏幕不因微小抖动漏帧
       FPS_WINDOW_SECONDS: 0.5, // 0.5 秒真实滑动平均帧率窗口
-      FPS_MIN_WINDOW_SECONDS: 0.25, // 冷启动最小累计时长，消除开局前几帧虚高尖峰
-      FPS_SAMPLE_INTERVAL: 0.5, // FPS 文本刷新周期（秒）
+      FPS_MIN_WINDOW_SECONDS: 0.20, // 冷启动最小累计时长，消除开局前几帧虚高尖峰
+      FPS_SAMPLE_INTERVAL: 0.25, // v2.9：0.25s 实时同步 HUD 真实 FPS
+      FPS_MAX_SAMPLE_DT: 0.5, // 仅防切后台超时，不人为抬高低帧 FPS
+      FPS_RESUME_GRACE_FRAMES: 2, // 弹窗关闭仅跳过首 2 帧布局抖动，迅速反映真实帧率
       FPS_DISPLAY_CAP: 60,
       INITIAL_FPS: 60,
       // v2.3 主循环异常保活与渲染停滞看门狗（>2s 未完成有效帧自动重同步镜头/画布并弹轻量恢复提示）
@@ -66,8 +68,9 @@
       STAGE_ENTRY_BUFFER_SECONDS: 1.0, // 重开或进入下一关时的 1 秒非阻塞开局缓冲
       CHAIN_INPUT_GUARD_SECONDS: 0.35, // 连续弹窗切入下一张选卡时前 0.35s 禁误触
       RESULT_INPUT_GUARD_SECONDS: 0.65, // 结算页弹出前 0.65s 禁误触，防连点跳过星级与复盘信息
-      LEVELUP_MIN_INTERVAL_SECONDS: 4.5, // Lv.6 起相邻两次升级弹窗最小战斗间隔，减少中后期数秒一弹打断心流
-      LEVELUP_PACING_START_LEVEL: 6, // Lv.1~5 立即弹出保前 30s 爽感，Lv.6 起生效节流
+      LEVELUP_MIN_INTERVAL_SECONDS: 6.5, // v2.9：Lv.5 起相邻两次升级弹窗最小战斗间隔 6.5s，减少中后期与 Boss 战高频打断
+      LEVELUP_PACING_START_LEVEL: 5, // Lv.1~4 立即弹出保前 30s 爽感，Lv.5 起生效节流
+      BOSS_PENDING_BURST_THRESHOLD: 3, // Boss 战期间积攒 >=3 级才提前打断冷却，避免掉豆秒弹打断走位
       RESUME_INVULN_SECONDS: 0.50 // 关闭升级/宝箱弹窗回归战斗时的 0.5s 短暂无敌保护
     },
 
@@ -139,14 +142,14 @@
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true,
-      MOBILE_TARGET_ENEMY_CAP: 38, // v2.8 真机强力保帧：移动端同屏软上限 38（等额经验补偿，密集与 Boss 段稳 >=45 FPS）
-      LOW_PERF_TARGET_ENEMY_CAP: 32, // 1 档降载软上限 32
-      SEVERE_LOW_FPS_ENEMY_CAP: 24, // 2 档强降载（<38 FPS）软上限 24，1 秒内拉回 >=45 FPS
+      MOBILE_TARGET_ENEMY_CAP: 30, // v2.9 真机 55+ FPS 保帧：移动端同屏软上限收紧至 30（高额经验补偿保发育）
+      LOW_PERF_TARGET_ENEMY_CAP: 24, // 1 档降载软上限 24
+      SEVERE_LOW_FPS_ENEMY_CAP: 18, // 2 档强降载（<38 FPS）软上限 18，1 秒内拉回 >=55 FPS
       ACTIVE_CULL_PER_FRAME: 4, // 低帧降载每帧最多裁剪最远端非精英普通怪数量（等额折算进经验补偿）
       DENSE_SWARM_SPARK_COUNT: 1, // 移动端/高密度/低帧下普通小怪阵亡精简为 1 颗火花，大幅降低 Skia 绘制峰值
       MOBILE_GEM_VACUUM_TRIGGER: 24, // v2.8 移动端经验豆超 24 颗即合并飞吸，省去满屏经验豆 drawImage 开销
       MOBILE_BOSS_AUTO_TIER1: true, // 移动端进 Boss 战立即预启用 1 档降载，彻底杜绝 Boss 段 27~32 FPS 塌陷
-      LOW_FPS_EXP_COMP_MAX_MULT: 2.3, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
+      LOW_FPS_EXP_COMP_MAX_MULT: 2.8, // v2.9：降怪时单怪经验最高补偿 2.8x，保证进 Boss 仍稳达 Lv.12~14
       SEVERE_LOW_FPS_THRESHOLD: 38, // v2.8：低于 38 FPS 即提前进入 2 档强力降载，防止真机掉下 35 FPS
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
       // v2.5.1 真机帧时间门槛：更早介入保护，防止真机掉下 45 FPS
@@ -174,11 +177,14 @@
       ULTRA_NORMAL_TEXT_SOFT_CAP: 5, // 极限高密度普通小额飘字软上限 5
       SEVERE_FLOATING_TEXT_HARD_CAP: 6, // 2 档强降载飘字硬上限 6（优先保暴击/Boss/大招）
       SEVERE_NORMAL_TEXT_SOFT_CAP: 2, // 2 档强降载普通飘字软上限 2
+      MOBILE_FLOATING_TEXT_HARD_CAP: 6, // v2.9：移动端密怪/低帧飘字硬上限 6，优先保暴击/Boss/大招
+      MOBILE_NORMAL_TEXT_SOFT_CAP: 2, // v2.9：移动端密怪/低帧普通飘字软上限 2
       SAME_FRAME_MERGE_RADIUS: 64, // 相邻 64px 同帧同类型跳伤强力合并为 1 条
       SEVERE_MERGE_RADIUS: 88, // 2 档强降载扩大同帧合并半径至 88px
       PARTICLE_HARD_CAP: 68, // 粒子硬上限动态收紧至 68
       ULTRA_PARTICLE_HARD_CAP: 28, // 1 档/极限高密度粒子硬上限收紧至 28
       SEVERE_PARTICLE_HARD_CAP: 12, // 2 档强降载粒子硬上限 12
+      MOBILE_PARTICLE_HARD_CAP: 14, // v2.9：移动端密怪/低帧粒子硬上限 14，冲击 55+ FPS
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
       MOBILE_SKIP_ZONE_LIGHTER: true, // 移动端/降载档地面 DoT 改走低透明 source-over，省下 Mali/华为 GPU 高开销 lighter 填充率
       MOBILE_MAX_LIGHTER_CALLS: 4, // v2.8 移动端单帧 lighter 上限 4 次，大幅降低 Android Skia 渲染通道刷新
@@ -188,6 +194,7 @@
       GROUND_ZONE_MAX_VISIBLE: 5, // 同屏地面 DoT 贴图硬上限 5 张
       ULTRA_GROUND_ZONE_MAX_VISIBLE: 4, // 1 档/移动高密度地面 DoT 上限 4 张
       SEVERE_GROUND_ZONE_MAX_VISIBLE: 2, // 2 档强降载地面 DoT 贴图硬上限 2 张
+      MOBILE_GROUND_ZONE_MAX_VISIBLE: 2, // v2.9：移动端密怪/低帧地面 DoT 上限 2 张，省去大图过绘
       GROUND_ZONE_NO_OVERLAP_RADIUS: 88 // 禁止原地叠绘的最小中心间距（px）
     },
 
@@ -1424,21 +1431,22 @@
       SPAWN_OFFSET_Y: -200, // v2.5：避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 240,
-      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 8, // v2.8：移动端/1档降载 Boss 战存量小怪压至 8 只稳保 >=45 FPS
-      MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 5, // v2.8：2 档强降载 Boss 战小怪上限 5 只，根治真机 Boss 掉帧
+      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 6, // v2.9：移动端/1档降载 Boss 战存量小怪压至 6 只稳保 >=55 FPS
+      MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 4, // v2.9：2 档强降载 Boss 战小怪上限 4 只，根治真机 Boss 掉帧
       SPAWN_PLAYER_HEAL_RATIO: 0.28, // v2.6：Boss 登场瞬间保底回复 28% 最大生命，保障首局至少打掉 Boss >=50%
       SPAWN_PLAYER_SHIELD_SECONDS: 2.2, // v2.6：Boss 登场清场同步赋予 2.2 秒护盾无敌保护
       KILL_SHARDS_REWARD: 20, // 斩杀关底 Boss 固定战利品：+20 猫神外观碎片
       KILL_BANNER_TITLE: '👑 关底 Boss 斩杀！',
       KILL_BANNER_SUB: '「{bossName}」轰然倒下！获得 +20 猫神碎片战利品！',
       MAX_HP: 4800, // v2.8：基础血量 4800（配动态武器等级缩放与漏桶，保证 30~42s 决战且新档稳打掉 >=60% 进二阶段）
+      BASE_MAX_HP_CAP: 6000, // v2.9：第 1 关 Boss 缩放封顶 <= 6000（后续关卡按 bossHpMult 等比缩放），杜绝 12k 血条疲劳感
       DYNAMIC_HP_START_LEVEL: 13,
       DYNAMIC_HP_PER_LEVEL: 0.08,
       WEAPON_LV_HP_START: 10, // 总武器等级超过 10 级起每级 +11% Boss 血量（全 4 把 MAX = 20 级时自动抬升至 2.1x）
       WEAPON_LV_HP_PER_LV: 0.11,
       WEAPON_LV_HP_MAX_MULT: 2.25,
-      MAX_DPS_RATIO_PER_SEC: 0.0275, // Boss 漏桶每秒满额承伤阈值 2.75% maxHp（超额部分按 16% 折算，确保全 MAX 仍稳定打满 31~42s）
-      OVERFLOW_DAMAGE_MULT: 0.16,
+      MAX_DPS_RATIO_PER_SEC: 0.026, // v2.9：Boss 6000 血封顶下每秒满额承伤阈值 2.6% maxHp（超额按 11% 折算，4xMAX 稳打 31~38s）
+      OVERFLOW_DAMAGE_MULT: 0.11,
       GROUND_DOT_DAMAGE_RESIST: 0.30, // 对冰霜/火海/雷电网地面 DoT 具备 30% 减伤抗性
       VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
       VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见

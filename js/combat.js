@@ -100,16 +100,18 @@
   function getEffectiveParticleCap() {
     var cfg = Game.CONFIG;
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
+    var cap = cfg.POOL.PARTICLE_HARD_CAP || cfg.POOL.PARTICLE_INITIAL_CAPACITY;
     if (severeLowFpsMode && hdCfg && hdCfg.SEVERE_PARTICLE_HARD_CAP > 0) {
-      return hdCfg.SEVERE_PARTICLE_HARD_CAP;
+      cap = Math.min(cap, hdCfg.SEVERE_PARTICLE_HARD_CAP);
+    } else if (ultraDensityMode && hdCfg && hdCfg.ULTRA_PARTICLE_HARD_CAP > 0) {
+      cap = Math.min(cap, hdCfg.ULTRA_PARTICLE_HARD_CAP);
+    } else if (highDensityMode && hdCfg && hdCfg.PARTICLE_HARD_CAP > 0) {
+      cap = Math.min(cap, hdCfg.PARTICLE_HARD_CAP);
     }
-    if (ultraDensityMode && hdCfg && hdCfg.ULTRA_PARTICLE_HARD_CAP > 0) {
-      return hdCfg.ULTRA_PARTICLE_HARD_CAP;
+    if (mobilePerfMode && (highDensityMode || lowPerfMode) && hdCfg && hdCfg.MOBILE_PARTICLE_HARD_CAP > 0) {
+      cap = Math.min(cap, hdCfg.MOBILE_PARTICLE_HARD_CAP);
     }
-    if (highDensityMode && hdCfg && hdCfg.PARTICLE_HARD_CAP > 0) {
-      return hdCfg.PARTICLE_HARD_CAP;
-    }
-    return cfg.POOL.PARTICLE_HARD_CAP || cfg.POOL.PARTICLE_INITIAL_CAPACITY;
+    return cap;
   }
 
   function isDotSecondaryParticleSuppressed() {
@@ -119,6 +121,7 @@
 
   var ultraDensityMode = false;
   var severeLowFpsMode = false;
+  var mobilePerfMode = false;
 
   function updateHighDensityState(state) {
     var cfg = Game.CONFIG;
@@ -126,20 +129,22 @@
     var activeEnemies = enemyPool ? enemyPool.activeCount : 0;
     var bossActive = !!(state && state.boss && state.boss.active && !state.boss.defeated);
     var isSevere = !!(state && state.perf && state.perf.severeLowFpsMode);
+    var isMob = !!(state && state.perf && state.perf.isMobile);
     var threshold = hdCfg && hdCfg.ENEMY_COUNT_THRESHOLD !== undefined ? hdCfg.ENEMY_COUNT_THRESHOLD : 40;
     var ultraThreshold = hdCfg && hdCfg.ULTRA_DENSITY_THRESHOLD !== undefined ? hdCfg.ULTRA_DENSITY_THRESHOLD : 80;
     var active = !!(
       hdCfg &&
       hdCfg.ENABLED &&
-      (isSevere || (hdCfg.ACTIVATE_ON_BOSS && bossActive) || activeEnemies > threshold)
+      (isSevere || (hdCfg.ACTIVATE_ON_BOSS && bossActive) || activeEnemies > threshold || (isMob && activeEnemies >= 22))
     );
     var ultra = !!(
       active &&
-      (isSevere || activeEnemies > ultraThreshold || lowPerfMode)
+      (isSevere || activeEnemies > ultraThreshold || lowPerfMode || (isMob && activeEnemies >= 28))
     );
     highDensityMode = active;
     ultraDensityMode = ultra;
     severeLowFpsMode = isSevere;
+    mobilePerfMode = isMob;
 
     if (state && state.perf) {
       state.perf.highDensityMode = active;
@@ -147,9 +152,12 @@
     }
 
     if (groundZonePool && groundZonePool.setDynamicLimits) {
-      if (isSevere) {
+      if (isSevere || (isMob && (active || lowPerfMode))) {
+        var mobZoneCap = isSevere
+          ? ((hdCfg && hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE) || 2)
+          : ((hdCfg && hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE) || 2);
         groundZonePool.setDynamicLimits(
-          (hdCfg && hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE) || 2,
+          mobZoneCap,
           (hdCfg && hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS) || 88
         );
       } else if (ultra) {
@@ -175,10 +183,13 @@
         }
       }
       var ftCap = isSevere
-        ? ((hdCfg && hdCfg.SEVERE_FLOATING_TEXT_HARD_CAP) || 8)
+        ? ((hdCfg && hdCfg.SEVERE_FLOATING_TEXT_HARD_CAP) || 6)
         : (ultra
           ? ((hdCfg && hdCfg.ULTRA_FLOATING_TEXT_HARD_CAP) || 10)
           : ((hdCfg && hdCfg.FLOATING_TEXT_HARD_CAP) || 16));
+      if (isMob && (active || lowPerfMode) && hdCfg && hdCfg.MOBILE_FLOATING_TEXT_HARD_CAP > 0) {
+        ftCap = Math.min(ftCap, hdCfg.MOBILE_FLOATING_TEXT_HARD_CAP);
+      }
       if (floatingTextPool && floatingTextPool.activeCount > ftCap) {
         while (floatingTextPool.activeCount > ftCap) {
           var evictFt = floatingTextPool.items[0];
@@ -795,19 +806,27 @@
     var useUltra = !!(useHighDensity && ultraDensityMode);
     var useSevere = !!(useHighDensity && severeLowFpsMode);
     var maxCap = useSevere
-      ? (hdCfg.SEVERE_FLOATING_TEXT_HARD_CAP || 8)
+      ? (hdCfg.SEVERE_FLOATING_TEXT_HARD_CAP || 6)
       : (useUltra
         ? (hdCfg.ULTRA_FLOATING_TEXT_HARD_CAP || 10)
         : (useHighDensity
           ? (hdCfg.FLOATING_TEXT_HARD_CAP || 16)
           : (cfg.POOL.FLOATING_TEXT_HARD_CAP || cfg.POOL.FLOATING_TEXT_INITIAL_CAPACITY)));
     var normalSoftCap = useSevere
-      ? (hdCfg.SEVERE_NORMAL_TEXT_SOFT_CAP || 3)
+      ? (hdCfg.SEVERE_NORMAL_TEXT_SOFT_CAP || 2)
       : (useUltra
         ? (hdCfg.ULTRA_NORMAL_TEXT_SOFT_CAP || 5)
         : (useHighDensity
           ? (hdCfg.NORMAL_TEXT_SOFT_CAP || 10)
           : (dtCfg.NORMAL_TEXT_SOFT_CAP || 14)));
+    if (mobilePerfMode && (useHighDensity || lowPerfMode) && hdCfg) {
+      if (hdCfg.MOBILE_FLOATING_TEXT_HARD_CAP > 0) {
+        maxCap = Math.min(maxCap, hdCfg.MOBILE_FLOATING_TEXT_HARD_CAP);
+      }
+      if (hdCfg.MOBILE_NORMAL_TEXT_SOFT_CAP > 0) {
+        normalSoftCap = Math.min(normalSoftCap, hdCfg.MOBILE_NORMAL_TEXT_SOFT_CAP);
+      }
+    }
     var k = kind || 'normal';
     var isNormal = k === 'normal';
     var dmgVal = rawDamage > 0 ? Math.round(rawDamage) : 0;
@@ -2358,7 +2377,10 @@
       var wPer = bossCfg.WEAPON_LV_HP_PER_LV !== undefined ? bossCfg.WEAPON_LV_HP_PER_LV : 0.11;
       var wMaxM = bossCfg.WEAPON_LV_HP_MAX_MULT !== undefined ? bossCfg.WEAPON_LV_HP_MAX_MULT : 2.25;
       var bossWeaponHpMult = Math.min(wMaxM, 1 + Math.max(0, totalWLv - wStart) * wPer);
-      var scaledBossHp = Math.round(bossCfg.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1) * bossLevelHpMult * bossWeaponHpMult);
+      var stageBossMult = stageCfg ? stageCfg.bossHpMult : 1;
+      var rawScaledBossHp = Math.round(bossCfg.MAX_HP * stageBossMult * bossLevelHpMult * bossWeaponHpMult);
+      var stageBossHpCap = Math.round((bossCfg.BASE_MAX_HP_CAP || 6000) * stageBossMult);
+      var scaledBossHp = Math.min(stageBossHpCap, rawScaledBossHp);
       enemy.radius = bossCfg.RADIUS;
       enemy.speed = bossCfg.SPEED_P1;
       enemy.hp = scaledBossHp;

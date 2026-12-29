@@ -1106,6 +1106,10 @@
       : (frameUltraDensity
         ? (hdCfg.ULTRA_GROUND_ZONE_MAX_VISIBLE || 4)
         : (frameHighDensity ? (hdCfg.GROUND_ZONE_MAX_VISIBLE || 5) : 9999));
+    if (frameIsMobile && (frameHighDensity || frameIsLowPerf) && hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE > 0) {
+      maxVisibleTex = Math.min(maxVisibleTex, hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE);
+    }
+    var useLightweightZone = !!(frameSevereLowPerf || (frameIsMobile && frameUltraDensity));
     var noOverlapR = frameHighDensity ? (hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 78) : 0;
     var noOverlapRSq = noOverlapR * noOverlapR;
     var drawnCentersCount = 0;
@@ -1192,9 +1196,9 @@
       }
 
       if (z.kind === 'frost') {
-        // 1. 发光极寒霜裂法阵地表（v2.6：移动端/降载档改走低透明 source-over，2档强降载绘轻量冰环免大贴图填充率瓶颈）
+        // 1. 发光极寒霜裂法阵地表（v2.9：移动端高密度/2档强降载绘轻量冰环，彻底消除大贴图填充率掉帧）
         var arrSize = r * 2.12;
-        if (imgFrostArr && !frameSevereLowPerf) {
+        if (imgFrostArr && !useLightweightZone) {
           c.save();
           if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
           c.globalAlpha = alpha * frostArrAlpha;
@@ -1273,9 +1277,9 @@
           c.restore();
         }
 
-        // 2. 烈焰灼烧火海（v2.6：移动端/降载档避开 lighter 填充开销，2档强降载改轻量红橙圈）
+        // 2. 烈焰灼烧火海（v2.9：移动端高密度/2档强降载改轻量红橙圈，免大贴图过绘）
         if (frameGroundZoneTextures < maxVisibleTex) {
-          if (imgFireBlaze && !frameSevereLowPerf) {
+          if (imgFireBlaze && !useLightweightZone) {
             var flicker = 1 + Math.sin(z.timer * 16 + z.seed) * 0.065;
             var swayX = Math.sin(z.timer * 11 + z.seed * 0.7) * 3.2;
             var blazeW = r * 2.02 * (0.96 + 0.06 * flicker);
@@ -1287,7 +1291,7 @@
             c.drawImage(imgFireBlaze, -blazeW * 0.5, -blazeH * 0.78, blazeW, blazeH);
             c.restore();
             frameGroundZoneTextures += 1;
-          } else if (frameSevereLowPerf) {
+          } else if (useLightweightZone) {
             c.save();
             c.globalCompositeOperation = 'source-over';
             c.globalAlpha = alpha * 0.34;
@@ -1316,9 +1320,9 @@
           c.restore();
         }
 
-        // 2. 感电雷纹电网（v2.6：移动端/降载档避开 lighter 填充开销，2档改轻量电环）
+        // 2. 感电雷纹电网（v2.9：移动端高密度/2档强降载改轻量电环，免大贴图过绘）
         if (frameGroundZoneTextures < maxVisibleTex) {
-          if (imgElecRing && !frameSevereLowPerf) {
+          if (imgElecRing && !useLightweightZone) {
             var elecPulse = 0.85 + 0.15 * Math.sin(z.timer * 38 + z.seed);
             var ringW = r * 2.18 * (0.97 + 0.04 * elecPulse);
             var ringH = ringW * (imgElecRing.naturalHeight / imgElecRing.naturalWidth);
@@ -1330,7 +1334,7 @@
             c.drawImage(imgElecRing, -ringW * 0.5, -ringH * 0.5, ringW, ringH);
             c.restore();
             frameGroundZoneTextures += 1;
-          } else if (frameSevereLowPerf) {
+          } else if (useLightweightZone) {
             c.save();
             c.globalCompositeOperation = 'source-over';
             c.globalAlpha = alpha * 0.36;
@@ -2211,7 +2215,7 @@
 
   // ---- 辅助：灼伤火晕与感电青紫跳动电弧（高密度下跳过小怪次级描边以保真机 55+ FPS，完整保留 Boss/坦克/冲锋） ----
   function drawEnemyStatusVfx(c, cx, cy, r, e) {
-    if (frameSevereLowPerf && r <= 30 && !(e && e.isElite)) {
+    if ((frameSevereLowPerf || (frameIsMobile && (frameHighDensity || frameIsLowPerf))) && r <= 30 && !(e && e.isElite)) {
       return;
     }
     if (frameHighDensity && r <= 13) {
@@ -2266,7 +2270,7 @@
 
   // ---- 辅助：被冰霜新星减速的怪物通透冰晶外壳 + 白色高光斜切面（无 shadowBlur） ----
   function drawFrozenCrystalShell(c, cx, cy, r, seedId, isMax) {
-    if (frameSevereLowPerf && r <= 30) {
+    if ((frameSevereLowPerf || (frameIsMobile && (frameHighDensity || frameIsLowPerf))) && r <= 30) {
       return;
     }
     if ((frameHighDensity || frameUltraDensity) && r <= 13) {
