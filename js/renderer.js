@@ -47,6 +47,8 @@
   var frameLighterBudget = 9999;
   var frameHighDensity = false;
   var frameGroundZoneTextures = 0;
+  var lastRenderError = '';
+  var renderErrorCount = 0;
   var drawnZoneX = new Float32Array(16);
   var drawnZoneY = new Float32Array(16);
   var sortedZoneIndices = new Int32Array(16);
@@ -701,7 +703,12 @@
       c.fillRect(-pad - offX, -pad - offY, w + pad * 2, h + pad * 2);
       c.restore();
 
-      if (!(state && state.perf && (state.perf.lowPerfMode || state.perf.ultraDensityMode))) {
+      var skipVig = !!(
+        state &&
+        state.perf &&
+        (state.perf.lowPerfMode || state.perf.ultraDensityMode || (state.perf.isMobile && state.perf.highDensityMode))
+      );
+      if (!skipVig) {
         if (vignetteCanvas) {
           c.drawImage(vignetteCanvas, 0, 0, w, h);
         } else if (vignetteGradient) {
@@ -1058,7 +1065,7 @@
 
       var isHighLv = (z.level || 3) >= 4;
       var dotDenseMult = (frameUltraDensity || (state && state.perf && state.perf.lowPerfMode))
-        ? ((gzVis && gzVis.ULTRA_ALPHA_MULT) || 0.65)
+        ? ((zoneVis && zoneVis.ULTRA_ALPHA_MULT) || 0.65)
         : 1.0;
       var frostArrAlpha = (isHighLv ? highFrostArrAlpha : baseFrostArrAlpha) * dotDenseMult;
       var frostSpikeAlpha = (isHighLv ? highFrostSpikeAlpha : baseFrostSpikeAlpha) * dotDenseMult;
@@ -1818,25 +1825,29 @@
     var count = pool.activeCount;
     var bossToDraw = null;
 
-    // Pass 4a：合并所有可见普通小怪阴影为单次填充（Boss 在第 6 层单独绘制以压过全部技能特效）
-    c.fillStyle = enemyCfg.SHADOW_COLOR;
-    c.beginPath();
-    for (var s = 0; s < count; s++) {
-      var se = items[s];
-      if (se.type === 'boss') {
-        continue;
+    // Pass 4a：合并所有可见普通小怪阴影为单次填充（低帧或极限怪潮时自动省去普通小怪阴影批绘制以保 p95 < 20ms）
+    var shadowSkipThresh = (cfg.PERF_GUARD && cfg.PERF_GUARD.LOW_PERF_SKIP_ENEMY_SHADOW_THRESHOLD) || 36;
+    var skipEnemyShadows = frameUltraDensity || (!!(state && state.perf && state.perf.lowPerfMode) && count > shadowSkipThresh);
+    if (!skipEnemyShadows) {
+      c.fillStyle = enemyCfg.SHADOW_COLOR;
+      c.beginPath();
+      for (var s = 0; s < count; s++) {
+        var se = items[s];
+        if (se.type === 'boss') {
+          continue;
+        }
+        var ssx = se.x - viewLeft;
+        var ssy = se.y - viewTop;
+        var sr = se.radius;
+        if (ssx < -sr - cullPad || ssx > w + sr + cullPad || ssy < -sr - cullPad || ssy > h + sr + cullPad) {
+          continue;
+        }
+        var shadowY = ssy + sr * 0.72;
+        c.moveTo(ssx + sr * 0.86, shadowY);
+        c.ellipse(ssx, shadowY, sr * 0.86, sr * 0.40, 0, 0, TWO_PI);
       }
-      var ssx = se.x - viewLeft;
-      var ssy = se.y - viewTop;
-      var sr = se.radius;
-      if (ssx < -sr - cullPad || ssx > w + sr + cullPad || ssy < -sr - cullPad || ssy > h + sr + cullPad) {
-        continue;
-      }
-      var shadowY = ssy + sr * 0.72;
-      c.moveTo(ssx + sr * 0.86, shadowY);
-      c.ellipse(ssx, shadowY, sr * 0.86, sr * 0.40, 0, 0, TWO_PI);
+      c.fill();
     }
-    c.fill();
 
     // Pass 4b：绘制普通 3 种 1×4 序列帧小怪
     var rig = Game.CharacterRig;
@@ -2011,6 +2022,9 @@
 
   // ---- 辅助：被冰霜新星减速的怪物通透冰晶外壳 + 白色高光斜切面（无 shadowBlur） ----
   function drawFrozenCrystalShell(c, cx, cy, r, seedId, isMax) {
+    if ((frameHighDensity || frameUltraDensity) && r <= 13) {
+      return;
+    }
     var frostCfg = Game.CONFIG.WEAPONS.frostNova;
     var rot = (seedId % 7) * 0.42;
     var sides = 6;
@@ -3857,7 +3871,33 @@
       }
     }
 
-    // 2. 冲锋怪与关底 Boss「充能红框危险带」（精确碰撞宽度矩形 + 由脚下向前充能填满 + 高亮红框）
+    // 2. 冲锋怪与关底 Boss「充能红框危险带」（v2.3：贴合碰撞宽度 + 降噪透明；多条重叠时仅高亮最近/最危急一条）
+    var px = state.player ? state.player.x : state.camera.x;
+    var py = state.player ? state.player.y : state.camera.y;
+    var primaryIndex = -1;
+    var primaryScore = Infinity;
+    for (var pi = 0; pi < count; pi++) {
+      var pe = items[pi];
+      if ((pe.type !== 'charger' && pe.type !== 'boss') || pe.aiState !== windupState) {
+        continue;
+      }
+      if (pe.type === 'boss') {
+        primaryIndex = pi;
+        primaryScore = -1;
+        break;
+      }
+      var pdx = pe.x - px;
+      var pdy = pe.y - py;
+      var pDist = Math.hypot(pdx, pdy);
+      var pProg = pe.telegraphProgress > 0 ? pe.telegraphProgress : 0;
+      var score = pDist * (1.15 - Math.min(1, pProg) * 0.35);
+      if (score < primaryScore) {
+        primaryScore = score;
+        primaryIndex = pi;
+      }
+    }
+    var secondaryAlpha = chargerCfg.TELEGRAPH_SECONDARY_ALPHA !== undefined ? chargerCfg.TELEGRAPH_SECONDARY_ALPHA : 0.36;
+
     for (var i = 0; i < count; i++) {
       var e = items[i];
       if ((e.type !== 'charger' && e.type !== 'boss') || e.aiState !== windupState) {
@@ -3865,6 +3905,7 @@
       }
 
       var isBossLine = e.type === 'boss';
+      var isPrimary = isBossLine || i === primaryIndex;
       var lineCfg = isBossLine ? bossChargeCfg : chargerCfg;
       var zoneW = lineCfg.TELEGRAPH_ZONE_WIDTH;
       var halfW = zoneW * 0.5;
@@ -3893,9 +3934,12 @@
       }
       var ang = Math.atan2(dy, dx);
       var fillLen = len * prog;
-      var pulseFlash = prog > 0.78 && Math.sin(prog * 44) > 0;
+      var pulseFlash = isPrimary && prog > 0.78 && Math.sin(prog * 44) > 0;
 
       c.save();
+      if (!isPrimary) {
+        c.globalAlpha = secondaryAlpha;
+      }
       c.translate(sx, sy);
       c.rotate(ang);
 
@@ -3909,37 +3953,41 @@
         c.fillRect(0, -halfW, fillLen, zoneW);
       }
 
-      // 2c. 内部方向指引箭头刻度（提示冲刺走向）
-      var chevStep = isBossLine ? 66 : 48;
-      var chevSize = halfW * 0.52;
-      c.strokeStyle = 'rgba(255, 132, 152, 0.42)';
-      c.lineWidth = isBossLine ? 2.4 : 1.6;
-      c.lineCap = 'round';
-      c.lineJoin = 'round';
-      c.beginPath();
-      for (var cxPos = chevStep * 0.7; cxPos < len - chevSize; cxPos += chevStep) {
-        c.moveTo(cxPos - chevSize * 0.55, -chevSize * 0.65);
-        c.lineTo(cxPos + chevSize * 0.45, 0);
-        c.lineTo(cxPos - chevSize * 0.55, chevSize * 0.65);
+      // 2c. 内部方向指引箭头刻度（仅主危险带绘制，次级预警条省去箭头避免遮挡怪群与经验豆）
+      if (isPrimary) {
+        var chevStep = isBossLine ? 66 : 52;
+        var chevSize = halfW * 0.48;
+        c.strokeStyle = 'rgba(255, 132, 152, 0.36)';
+        c.lineWidth = isBossLine ? 2.2 : 1.4;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.beginPath();
+        for (var cxPos = chevStep * 0.7; cxPos < len - chevSize; cxPos += chevStep) {
+          c.moveTo(cxPos - chevSize * 0.55, -chevSize * 0.65);
+          c.lineTo(cxPos + chevSize * 0.45, 0);
+          c.lineTo(cxPos - chevSize * 0.55, chevSize * 0.65);
+        }
+        c.stroke();
       }
-      c.stroke();
 
-      // 2d. 外框高亮红线（lowPerfMode / 高密度跳过宽外晕，保留锐利主红框与冲锋充能前沿）
-      setLighterWithBudget(c);
-      if (!skipOuterGlow) {
-        c.strokeStyle = lineCfg.TELEGRAPH_BORDER_GLOW;
-        c.lineWidth = lineCfg.TELEGRAPH_BORDER_WIDTH * 2.5;
-        c.strokeRect(0, -halfW, len, zoneW);
+      // 2d. 外框高亮红线（仅主危险带保留外晕与高亮红框，次级预警条绘克制细框）
+      if (isPrimary) {
+        setLighterWithBudget(c);
+        if (!skipOuterGlow) {
+          c.strokeStyle = lineCfg.TELEGRAPH_BORDER_GLOW;
+          c.lineWidth = lineCfg.TELEGRAPH_BORDER_WIDTH * 2.2;
+          c.strokeRect(0, -halfW, len, zoneW);
+        }
       }
 
       c.strokeStyle = pulseFlash ? lineCfg.TELEGRAPH_PULSE_COLOR : lineCfg.TELEGRAPH_BORDER_COLOR;
-      c.lineWidth = lineCfg.TELEGRAPH_BORDER_WIDTH;
+      c.lineWidth = isPrimary ? lineCfg.TELEGRAPH_BORDER_WIDTH : 1.1;
       c.strokeRect(0, -halfW, len, zoneW);
 
       // 2e. 蓄力推进前沿高亮充能线
       if (fillLen > 1 && fillLen < len) {
         c.strokeStyle = lineCfg.TELEGRAPH_FRONT_COLOR;
-        c.lineWidth = isBossLine ? 3.2 : 2.2;
+        c.lineWidth = isBossLine ? 3.0 : (isPrimary ? 2.0 : 1.3);
         c.beginPath();
         c.moveTo(fillLen, -halfW);
         c.lineTo(fillLen, halfW);
@@ -3950,11 +3998,16 @@
 
       // 2f. 脚底蓄力收缩锁定环
       var ringR2 = e.radius * (1.32 - prog * 0.32);
+      c.save();
+      if (!isPrimary) {
+        c.globalAlpha = secondaryAlpha + 0.14;
+      }
       c.strokeStyle = lineCfg.TELEGRAPH_RING_COLOR;
-      c.lineWidth = isBossLine ? 3.0 : 2.0;
+      c.lineWidth = isBossLine ? 2.8 : (isPrimary ? 1.9 : 1.3);
       c.beginPath();
       c.ellipse(sx, sy + e.radius * 0.55, ringR2, ringR2 * 0.52, 0, 0, TWO_PI);
       c.stroke();
+      c.restore();
     }
   }
 
@@ -4039,8 +4092,13 @@
       };
     },
 
+    getLastRenderError: function () {
+      return { count: renderErrorCount, lastError: lastRenderError };
+    },
+
     /**
      * 严格遵循渲染层级规范：敌方危险预警（红线/红框/Boss危险红圈）独立置顶于全部武器特效之上
+     * v2.3：特效图层单层异常隔离，绝不因某层特效异常跳过怪物/Boss/主角橘猫层导致“主角敌人消失”
      */
     render: function (state) {
       if (!ctx) {
@@ -4061,6 +4119,8 @@
           : 9999);
 
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
 
       var cam = state.camera;
       var hasShake = cam && cam.shakeTimer > 0 && cam.shakeDuration > 0 && cam.shakeIntensity > 0;
@@ -4075,36 +4135,67 @@
         shakeY = Math.cos(phase * 1.47) * amp;
       }
 
+      function resetWorldTransform() {
+        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        if (hasShake) {
+          ctx.translate(shakeX, shakeY);
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      function runIsolatedPass(passName, fn) {
+        try {
+          fn();
+        } catch (err) {
+          lastRenderError = passName + ': ' + (err && err.message ? err.message : String(err));
+          renderErrorCount += 1;
+          if (state && state.perf) {
+            state.perf.renderErrorCount = (state.perf.renderErrorCount || 0) + 1;
+            state.perf.lastRenderError = lastRenderError;
+          }
+          if (typeof console !== 'undefined' && console.error && (renderErrorCount <= 5 || renderErrorCount % 60 === 0)) {
+            console.error('[Renderer] isolated error in ' + passName + ':', err);
+          }
+          resetWorldTransform();
+        }
+      }
+
       ctx.save();
       if (hasShake) {
         ctx.translate(shakeX, shakeY);
       }
 
       // (1) 深色竞技场网格背景（随关卡切换配色）
-      renderLayer1Background(ctx, state);
+      runIsolatedPass('Layer1Background', function () { renderLayer1Background(ctx, state); });
       // (2) 地面掉落物（经验豆 + 回血药 + 奇遇宝箱）
-      renderLayer2GroundAndDrops(ctx, state);
+      runIsolatedPass('Layer2Drops', function () { renderLayer2GroundAndDrops(ctx, state); });
       // (3) 地面 DoT 区（冰霜法阵+冰锥簇 / 熔岩焦坑+火海 / 雷击焦坑+感电电网）与底层范围特效
-      renderLayer3BottomEffects(ctx, state);
+      runIsolatedPass('Layer3BottomEffects', function () { renderLayer3BottomEffects(ctx, state); });
       // (4) 普通怪物层（3 类 1×4 序列帧小怪及异常状态）
-      renderLayer4Enemies(ctx, state);
+      runIsolatedPass('Layer4Enemies', function () { renderLayer4Enemies(ctx, state); });
       // (5) 技能特效层（完整径向飞剑阵 + 扫射激光 + 天雷 + 天降陨石 + 连锁闪电 + 火球 + 粒子，全部置于 Boss 与主角之下）
-      renderOrbitSwordsHalf(ctx, state, true);
-      renderUltimateLaserBeam(ctx, state);
-      renderLayer6TopEffects(ctx, state);
+      runIsolatedPass('Layer5Skills', function () {
+        renderOrbitSwordsHalf(ctx, state, true);
+        renderUltimateLaserBeam(ctx, state);
+        renderLayer6TopEffects(ctx, state);
+      });
       // (6) 关底 Boss「暗影猫王」（压过全部技能特效层，避免被满级冰雷火海遮蔽）
-      renderLayer6Boss(ctx, state);
+      runIsolatedPass('Layer6Boss', function () { renderLayer6Boss(ctx, state); });
       // (7) 主角橘猫层（脚底法阵 + 高对比亮金/暖白识别光环 + 橘猫本体 + 残影 + 血条，永不被特效或怪物遮挡）
-      renderLayer5Player(ctx, state);
+      runIsolatedPass('Layer7Player', function () { renderLayer5Player(ctx, state); });
       // (8) 最高战斗危险预警层（敌方冲锋红框危险带 + Boss 冲锋预警带 + Boss 脚底脉冲危险红圈）
-      renderLayer6bEnemyDangerTelegraphs(ctx, state);
+      runIsolatedPass('Layer8Telegraphs', function () { renderLayer6bEnemyDangerTelegraphs(ctx, state); });
       // (9) 精简伤害飘字（24 上限，优先暴击/Boss/大招）与屏外宝箱箭头
-      renderLayer9FloatingTextAndArrows(ctx, state);
+      runIsolatedPass('Layer9FloatingText', function () { renderLayer9FloatingTextAndArrows(ctx, state); });
 
       ctx.restore();
+      ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
 
       // (10) 干净简洁的虚拟摇杆（半透明外环 + 实心手柄 + 单一方向指示小箭头）
-      renderLayer7Joystick(ctx, state);
+      runIsolatedPass('Layer10Joystick', function () { renderLayer7Joystick(ctx, state); });
 
       if (state && state.perf) {
         state.perf.lastLighterCalls = frameLighterCalls;

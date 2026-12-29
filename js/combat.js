@@ -291,12 +291,17 @@
     target.densityMult = startDensity + (fullDensity - startDensity) * t;
     target.rampProgress = t;
 
-    // v1.9.1：第 4 关起开局前 60 秒刷怪密度与怪物伤害再下调 10%
+    // v2.3：第 4 关起前 75 秒平滑减压保护（从 0.84x 密度 / 0.82x 伤害随时间线性淡出至 1.00x，彻底消除 60s 硬跳涨）
     var lateStartStage = dynCfg.LATE_STAGE_OPENING_START_STAGE || 4;
-    var lateDur = dynCfg.LATE_STAGE_OPENING_DURATION || 60;
-    if (stageNum >= lateStartStage && elapsed < lateDur) {
-      target.densityMult *= (dynCfg.LATE_STAGE_OPENING_DENSITY_MULT || 0.90);
-      target.dmgMult *= (dynCfg.LATE_STAGE_OPENING_DAMAGE_MULT || 0.90);
+    var lateDur = dynCfg.LATE_STAGE_OPENING_DURATION || 75;
+    if (stageNum >= lateStartStage && lateDur > 0 && elapsed < lateDur) {
+      var lateT = elapsed / lateDur;
+      if (lateT < 0) lateT = 0;
+      if (lateT > 1) lateT = 1;
+      var lateDensityBase = dynCfg.LATE_STAGE_OPENING_DENSITY_MULT || 0.84;
+      var lateDamageBase = dynCfg.LATE_STAGE_OPENING_DAMAGE_MULT || 0.82;
+      target.densityMult *= lateDensityBase + (1 - lateDensityBase) * lateT;
+      target.dmgMult *= lateDamageBase + (1 - lateDamageBase) * lateT;
     }
 
     return target;
@@ -1992,7 +1997,7 @@
         state.chest.timer = 0;
       }
 
-      // 低血续航：玩家血量 < 45% 时击杀坦克/精英怪有 15% 概率掉落 1 个回血小鱼干（+18 HP）
+      // 低血续航：血量 < 45% 杀坦克/精英 15% 掉小鱼干 + 45s 后血量 < 55% 累计击杀保底 1 个小鱼干（防 60~90s 血线崩盘）
       var droppedHeal = false;
       var fishCfg = cfg.POTION && cfg.POTION.LOW_HP_FISH_DROP;
       var playerHpRatio = state.player && state.player.maxHp > 0
@@ -2008,6 +2013,24 @@
       ) {
         spawnPotion(deathX, deathY, { kind: 'fish', healAmount: fishCfg.HEAL_AMOUNT });
         droppedHeal = true;
+        lowHpKillPity = 0;
+        lowHpFishCooldown = fishCfg.PITY_COOLDOWN_SECONDS || 14;
+      } else if (
+        !isBoss &&
+        fishCfg &&
+        fishCfg.ENABLED &&
+        fishCfg.PITY_ENABLED &&
+        state.elapsedTime >= (fishCfg.PITY_START_ELAPSED || 45) &&
+        playerHpRatio < (fishCfg.PITY_HP_RATIO_THRESHOLD || 0.55) &&
+        lowHpFishCooldown <= 0
+      ) {
+        lowHpKillPity += 1;
+        if (lowHpKillPity >= (fishCfg.PITY_KILLS_REQUIRED || 28)) {
+          spawnPotion(deathX, deathY, { kind: 'fish', healAmount: fishCfg.HEAL_AMOUNT });
+          droppedHeal = true;
+          lowHpKillPity = 0;
+          lowHpFishCooldown = fishCfg.PITY_COOLDOWN_SECONDS || 14;
+        }
       }
 
       // 低概率掉落回血药
@@ -2174,6 +2197,8 @@
   }
 
   var expCompFracAccum = 0;
+  var lowHpKillPity = 0;
+  var lowHpFishCooldown = 0;
 
   // ---- v2.2 构筑强度估算与 Boss 前构筑陷阱预警 ----
 
@@ -4341,6 +4366,26 @@
     }
 
     var wOrder = wCfg.ORDER;
+    var bcEarly = cfg.BUILD_CHECK || {};
+    var ownedWeaponCount = 0;
+    var highestOwnedWeaponLv = 0;
+    for (var oi = 0; oi < wOrder.length; oi++) {
+      var oLv = state.weapons[wOrder[oi]] || 0;
+      if (oLv > 0) {
+        ownedWeaponCount += 1;
+        if (oLv > highestOwnedWeaponLv) {
+          highestOwnedWeaponLv = oLv;
+        }
+      }
+    }
+    var needFocusMainWeapon = !!(
+      bcEarly.ENABLED &&
+      ownedWeaponCount >= (bcEarly.FOCUS_MAIN_WEAPON_OWNED_THRESHOLD || 2) &&
+      highestOwnedWeaponLv < (bcEarly.FOCUS_MAIN_WEAPON_TARGET_LV || 3)
+    );
+    var ownedBonus = bcEarly.OWNED_UPGRADE_PRIORITY_BONUS || 24;
+    var dilutionPenalty = bcEarly.NEW_WEAPON_DILUTION_PENALTY || 22;
+
     for (var i = 0; i < wOrder.length; i++) {
       var wKey = wOrder[i];
       var curLv = state.weapons[wKey] || 0;
@@ -4352,6 +4397,12 @@
       var isUnlock = curLv === 0;
       var isMaxNext = nextLv >= wCfg.MAX_LEVEL;
       var lvInfo = wSpec.levels[nextLv - 1];
+      var basePriority = isMaxNext
+        ? 64
+        : (nextLv >= 3 ? (44 + nextLv * 4) : (isUnlock ? 28 : (34 + nextLv * 3)));
+      if (needFocusMainWeapon) {
+        basePriority += isUnlock ? -dilutionPenalty : ownedBonus;
+      }
 
       pushUnique(candidates, {
         id: 'weapon_' + wKey,
@@ -4362,11 +4413,12 @@
         levelText: isUnlock ? 'Lv.1' : (isMaxNext ? 'Lv.' + curLv + ' → MAX' : 'Lv.' + curLv + ' → Lv.' + nextLv),
         desc: isUnlock ? wSpec.unlockDesc : lvInfo.upgradeDesc,
         roleType: 'dps',
-        roleTag: isMaxNext ? '满级质变 · 核心输出' : '核心输出',
+        roleTag: isMaxNext ? '满级质变 · 核心输出' : (isUnlock ? '新武器 · 核心输出' : '主力升阶 · 核心输出'),
         accentColor: isMaxNext ? '#FFD859' : wSpec.accentColor,
         badgeBg: isMaxNext ? 'rgba(255, 212, 82, 0.22)' : wSpec.badgeBg,
         _isWeapon: true,
-        _tierPriority: isMaxNext ? 60 : (nextLv >= 3 ? 42 + nextLv * 4 : (isUnlock ? 34 : 26 + nextLv * 3))
+        _isOwnedUpgrade: !isUnlock,
+        _tierPriority: basePriority
       });
     }
 
@@ -4404,8 +4456,11 @@
     var bc = cfg.BUILD_CHECK || {};
     var isRescueSource = opts.source === 'weapon_rescue';
     var diag = getBuildDiagnostics(state);
-    var inWeaponDeficit = !!(bc.ENABLED && (diag.weaponDeficit >= 2 || (state.elapsedTime >= 70 && diag.highestWeaponLv < 3)));
+    var earlyDeficitSec = bc.EARLY_DEFICIT_ELAPSED || 55;
+    var inWeaponDeficit = !!(bc.ENABLED && (diag.weaponDeficit >= 2 || (state.elapsedTime >= earlyDeficitSec && diag.highestWeaponLv < 3)));
 
+    var ownedWeaponUpgradePool = [];
+    var newWeaponPool = [];
     var weaponPool = [];
     var dpsAssistPool = [];
     var utilityPool = [];
@@ -4413,6 +4468,11 @@
       var cand = candidates[kIdx];
       if (cand._isWeapon) {
         weaponPool.push(cand);
+        if (cand._isOwnedUpgrade) {
+          ownedWeaponUpgradePool.push(cand);
+        } else {
+          newWeaponPool.push(cand);
+        }
       } else if (cand.roleType === 'dps_assist') {
         dpsAssistPool.push(cand);
       } else {
@@ -4446,19 +4506,46 @@
       var ordered = freshPool.concat(fallbackPool);
       selected = ordered.slice(0, choiceCount);
     } else if (weaponPool.length > 0) {
-      // v2.2 选卡权重纠偏：武器落后时保底 >=2 张武器卡并压低纯功能被动连刷；常规保底 >=1 张武器卡防 3 被动陷阱
+      // v2.3 选卡权重纠偏：已有 >=2 把武器且未达 Lv.3 时优先保底主力武器升阶、抑制三把 Lv.1 摊薄；武器落后时保底 >=2 张武器卡
       var minWeapons = inWeaponDeficit
         ? Math.min(weaponPool.length, bc.DEFICIT_MIN_WEAPON_CARDS || 2)
         : Math.min(weaponPool.length, bc.NORMAL_MIN_WEAPON_CARDS || 1);
-      if (inWeaponDeficit) {
+      if (inWeaponDeficit || needFocusMainWeapon) {
+        ownedWeaponUpgradePool.sort(function (a, b) {
+          return (b._tierPriority || 0) - (a._tierPriority || 0);
+        });
         weaponPool.sort(function (a, b) {
           return (b._tierPriority || 0) - (a._tierPriority || 0);
         });
       }
-      for (var wp = 0; wp < minWeapons && selected.length < choiceCount; wp++) {
-        selected.push(weaponPool[wp]);
+      var pickedIds = Object.create(null);
+      if (needFocusMainWeapon && ownedWeaponUpgradePool.length > 0) {
+        var focusCount = Math.min(ownedWeaponUpgradePool.length, inWeaponDeficit ? 2 : 1);
+        for (var fp = 0; fp < focusCount && selected.length < choiceCount; fp++) {
+          selected.push(ownedWeaponUpgradePool[fp]);
+          pickedIds[ownedWeaponUpgradePool[fp].id] = true;
+        }
       }
-      var restPool = weaponPool.slice(minWeapons).concat(dpsAssistPool);
+      for (var wp = 0; wp < weaponPool.length && selected.length < minWeapons && selected.length < choiceCount; wp++) {
+        if (!pickedIds[weaponPool[wp].id]) {
+          selected.push(weaponPool[wp]);
+          pickedIds[weaponPool[wp].id] = true;
+        }
+      }
+      var restPool = [];
+      var newUnlockInRest = 0;
+      for (var wr = 0; wr < weaponPool.length; wr++) {
+        if (pickedIds[weaponPool[wr].id]) continue;
+        // 主力纠偏期间至多允许 1 张新武器解锁进入剩余池，避免挤掉升阶与攻速被动
+        if (needFocusMainWeapon && !weaponPool[wr]._isOwnedUpgrade) {
+          if (newUnlockInRest >= 1) continue;
+          newUnlockInRest += 1;
+        }
+        restPool.push(weaponPool[wr]);
+      }
+      for (var dp = 0; dp < dpsAssistPool.length; dp++) {
+        restPool.push(dpsAssistPool[dp]);
+      }
       // 武器落后时至多允许 1 张功能/生存被动进入候选，避免纯被动连刷
       var utilLimit = inWeaponDeficit ? 1 : utilityPool.length;
       for (var up = 0; up < utilLimit && up < utilityPool.length; up++) {
@@ -4467,8 +4554,15 @@
       shuffleArray(restPool);
       for (var rp = 0; rp < restPool.length && selected.length < choiceCount; rp++) {
         selected.push(restPool[rp]);
+        pickedIds[restPool[rp].id] = true;
       }
       // 兜底补齐（若剩余候选不足 3 张）
+      for (var nr = 0; nr < newWeaponPool.length && selected.length < choiceCount; nr++) {
+        if (!pickedIds[newWeaponPool[nr].id]) {
+          selected.push(newWeaponPool[nr]);
+          pickedIds[newWeaponPool[nr].id] = true;
+        }
+      }
       for (var up2 = utilLimit; up2 < utilityPool.length && selected.length < choiceCount; up2++) {
         selected.push(utilityPool[up2]);
       }
@@ -4762,6 +4856,8 @@
           state.chest.rerollUsed = 0;
         }
         expCompFracAccum = 0;
+        lowHpKillPity = 0;
+        lowHpFishCooldown = 0;
         if (state.progression) {
           state.progression.level = Game.CONFIG.EXP.START_LEVEL;
           state.progression.exp = 0;
@@ -4812,6 +4908,10 @@
 
     update: function (dt, state) {
       combatFrameId += 1;
+      if (lowHpFishCooldown > 0) {
+        lowHpFishCooldown -= dt;
+        if (lowHpFishCooldown < 0) lowHpFishCooldown = 0;
+      }
       lowPerfMode = !!(state.perf && state.perf.lowPerfMode);
       updateHighDensityState(state);
       updateTimers(dt, state);

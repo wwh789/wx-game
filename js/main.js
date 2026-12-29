@@ -14,9 +14,20 @@
   var renderFrameAccum = 0;
   var fpsRingCap = 64;
   var fpsRingBuf = new Float32Array(fpsRingCap);
+  var fpsSortScratch = new Float32Array(fpsRingCap);
   var fpsRingHead = 0;
   var fpsRingCount = 0;
   var fpsRingSum = 0;
+  var watchdogTimerId = 0;
+  var lastRenderHeartbeatMs = 0;
+  var lastRecoveryNoticeMs = 0;
+
+  function nowMs() {
+    if (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') {
+      return performance.now();
+    }
+    return Date.now();
+  }
 
   function resetFpsWindow() {
     fpsRingHead = 0;
@@ -281,7 +292,14 @@
         lastLighterCalls: 0,
         lastGroundZoneTextures: 0,
         lowFpsAccum: 0,
-        recoverFpsAccum: 0
+        recoverFpsAccum: 0,
+        avgFrameMs: 16.67,
+        p95FrameMs: 16.67,
+        loopErrorCount: 0,
+        consecutiveLoopErrors: 0,
+        renderErrorCount: 0,
+        lastRenderError: '',
+        watchdogRecoveries: 0
       },
       buildWarn: {
         firstChecked: false,
@@ -1080,6 +1098,33 @@
     var rawSlidingFps = fpsRingSum > 0.0001 ? fpsRingCount / fpsRingSum : loopCfg.INITIAL_FPS;
     var clampedDisplayFps = rawSlidingFps > displayCap ? displayCap : rawSlidingFps;
 
+    // 计算零 GC 帧时间统计（EMA 均值 + 滑动窗口 p95 帧时间，供真机按帧时间门槛触发降载）
+    var curFrameMs = stepDt * 1000;
+    var emaAlpha = (guardCfg && guardCfg.FRAME_TIME_EMA_ALPHA) || 0.18;
+    var p95Ms = curFrameMs;
+    if (fpsRingCount >= 4) {
+      for (var fi = 0; fi < fpsRingCount; fi++) {
+        fpsSortScratch[fi] = fpsRingBuf[(fpsRingHead + fi) % fpsRingCap] * 1000;
+      }
+      // 小数组（<=64）原位插入排序，零堆分配
+      for (var si = 1; si < fpsRingCount; si++) {
+        var keyVal = fpsSortScratch[si];
+        var sj = si - 1;
+        while (sj >= 0 && fpsSortScratch[sj] > keyVal) {
+          fpsSortScratch[sj + 1] = fpsSortScratch[sj];
+          sj -= 1;
+        }
+        fpsSortScratch[sj + 1] = keyVal;
+      }
+      var p95Idx = Math.min(fpsRingCount - 1, Math.floor((fpsRingCount - 1) * 0.95));
+      p95Ms = fpsSortScratch[p95Idx];
+    }
+    if (state.perf) {
+      var prevAvg = state.perf.avgFrameMs > 0 ? state.perf.avgFrameMs : curFrameMs;
+      state.perf.avgFrameMs = prevAvg + (curFrameMs - prevAvg) * emaAlpha;
+      state.perf.p95FrameMs = p95Ms;
+    }
+
     dbg.frameCount += 1;
     dbg.sampleTimer += stepDt;
 
@@ -1090,14 +1135,23 @@
       dbg.sampleTimer = 0;
     }
 
-    // 动态降质保护：滑动平均 FPS 连续 0.8s < 46 自动降 DPR 至 1.0、降同屏怪软上限并启用等效经验补偿
+    // 动态降质保护（v2.3）：同时监测滑动 FPS (<46) 与真实单帧耗时（p95>=20ms 或均值>=18.5ms），自动降 DPR 至 1.0 并启用降怪+经验补偿
     if (guardCfg && state.perf && !state.paused && fpsRingSum >= minWindowSec && fpsRingCount >= 6) {
       var severeThresh = guardCfg.SEVERE_LOW_FPS_THRESHOLD || 26;
       state.perf.severeLowFpsMode = !!(state.perf.lowPerfMode && rawSlidingFps < severeThresh);
-      if (rawSlidingFps < guardCfg.LOW_FPS_THRESHOLD) {
+      var budgetMs = guardCfg.FRAME_TIME_BUDGET_MS || 20.0;
+      var warnMs = guardCfg.FRAME_TIME_WARN_MS || 18.5;
+      var recoverMs = guardCfg.FRAME_TIME_RECOVER_MS || 17.5;
+      var frameTimeExceeded = p95Ms >= budgetMs || state.perf.avgFrameMs >= warnMs;
+      var isLowFps = rawSlidingFps < guardCfg.LOW_FPS_THRESHOLD;
+      var triggerDur = frameTimeExceeded && !isLowFps
+        ? (guardCfg.FRAME_TIME_TRIGGER_DURATION || 0.6)
+        : guardCfg.LOW_FPS_TRIGGER_DURATION;
+
+      if (isLowFps || frameTimeExceeded) {
         state.perf.lowFpsAccum += stepDt;
         state.perf.recoverFpsAccum = 0;
-        if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= guardCfg.LOW_FPS_TRIGGER_DURATION) {
+        if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= triggerDur) {
           state.perf.lowPerfMode = true;
           dbg.lowPerfMode = true;
           dbg.fps = Math.round(clampedDisplayFps);
@@ -1106,10 +1160,13 @@
             Game.Renderer.setDprCap(cfg.CANVAS.LOW_PERF_DPR || 1.0);
           }
           if (typeof console !== 'undefined' && console.info) {
-            console.info('[PerfGuard] lowPerfMode ON (slidingFps=' + Math.round(rawSlidingFps) + ', threshold=' + guardCfg.LOW_FPS_THRESHOLD + ')');
+            console.info(
+              '[PerfGuard] lowPerfMode ON (slidingFps=' + Math.round(rawSlidingFps) +
+              ', p95Ms=' + p95Ms.toFixed(1) + ', avgMs=' + state.perf.avgFrameMs.toFixed(1) + ')'
+            );
           }
         }
-      } else if (rawSlidingFps >= guardCfg.RECOVER_FPS_THRESHOLD) {
+      } else if (rawSlidingFps >= guardCfg.RECOVER_FPS_THRESHOLD && p95Ms < recoverMs) {
         state.perf.lowFpsAccum = 0;
         if (state.perf.lowPerfMode) {
           state.perf.recoverFpsAccum += stepDt;
@@ -1124,7 +1181,7 @@
               Game.Renderer.setDprCap(cfg.CANVAS.MAX_DPR);
             }
             if (typeof console !== 'undefined' && console.info) {
-              console.info('[PerfGuard] lowPerfMode OFF (slidingFps=' + Math.round(rawSlidingFps) + ')');
+              console.info('[PerfGuard] lowPerfMode OFF (slidingFps=' + Math.round(rawSlidingFps) + ', p95Ms=' + p95Ms.toFixed(1) + ')');
             }
           }
         }
@@ -1403,79 +1460,170 @@
     }
   }
 
+  function triggerVisualRecovery(reason, err) {
+    var wdCfg = (Game.CONFIG.LOOP && Game.CONFIG.LOOP.WATCHDOG) || {};
+    if (state.player && state.camera) {
+      state.camera.x = state.player.x;
+      state.camera.y = state.player.y;
+    }
+    lastTimestamp = 0;
+    renderFrameAccum = 0;
+    canvasNeedsRedraw = true;
+    if (Game.Renderer && Game.Renderer.resize) {
+      try {
+        Game.Renderer.resize();
+      } catch (resizeErr) {
+        // 忽略恢复阶段的二次 resize 异常
+      }
+    }
+    var curMs = nowMs();
+    if (curMs - lastRecoveryNoticeMs >= 4000) {
+      lastRecoveryNoticeMs = curMs;
+      if (state.boss && state.boss.bannerTimer <= 0) {
+        state.boss.bannerTitle = wdCfg.RECOVERY_TITLE || '画面已自动恢复';
+        state.boss.bannerSubtitle = wdCfg.RECOVERY_SUBTITLE || '检测到短暂渲染波动，已重新同步镜头与画布';
+        state.boss.bannerTone = 'warning';
+        state.boss.bannerTimer = wdCfg.RECOVERY_BANNER_DURATION || 2.6;
+      }
+      if (Game.UI && Game.UI.forceRefresh) {
+        try {
+          Game.UI.forceRefresh(state);
+        } catch (uiErr) {
+          // 忽略 UI 恢复刷新异常
+        }
+      }
+    }
+    if (typeof console !== 'undefined' && console.error) {
+      console.error('[FrameLoop] auto-recovered (' + reason + '):', err || '');
+    }
+  }
+
+  function startRenderWatchdog() {
+    var wdCfg = (Game.CONFIG.LOOP && Game.CONFIG.LOOP.WATCHDOG) || {};
+    if (wdCfg.ENABLED === false || typeof window.setInterval !== 'function') {
+      return;
+    }
+    if (watchdogTimerId && typeof window.clearInterval === 'function') {
+      window.clearInterval(watchdogTimerId);
+      watchdogTimerId = 0;
+    }
+    var checkMs = wdCfg.CHECK_INTERVAL_MS || 1000;
+    var stallMs = wdCfg.STALL_THRESHOLD_MS || 2000;
+    watchdogTimerId = window.setInterval(function () {
+      if (!running || state.paused || (typeof document !== 'undefined' && document.hidden)) {
+        lastRenderHeartbeatMs = nowMs();
+        return;
+      }
+      var curMs = nowMs();
+      if (lastRenderHeartbeatMs > 0 && curMs - lastRenderHeartbeatMs >= stallMs) {
+        if (state.perf) {
+          state.perf.watchdogRecoveries = (state.perf.watchdogRecoveries || 0) + 1;
+        }
+        triggerVisualRecovery('render_stall_' + Math.round(curMs - lastRenderHeartbeatMs) + 'ms');
+        if (rafId && typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(rafId);
+        }
+        try {
+          if (Game.Renderer && Game.Renderer.render) {
+            Game.Renderer.render(state);
+          }
+        } catch (renderErr) {
+          if (state.perf) {
+            state.perf.loopErrorCount = (state.perf.loopErrorCount || 0) + 1;
+          }
+        }
+        lastRenderHeartbeatMs = nowMs();
+        rafId = window.requestAnimationFrame(frameLoop);
+      }
+    }, checkMs);
+  }
+
   function frameLoop(timestamp) {
     if (!running) {
       return;
     }
 
-    if (lastTimestamp === 0) {
+    try {
+      if (lastTimestamp === 0) {
+        lastTimestamp = timestamp;
+      }
+
+      var rawDt = (timestamp - lastTimestamp) / 1000;
       lastTimestamp = timestamp;
-    }
-
-    var rawDt = (timestamp - lastTimestamp) / 1000;
-    lastTimestamp = timestamp;
-    if (rawDt < 0) {
-      rawDt = 0;
-    }
-    if (rawDt > 1) {
-      rawDt = 1;
-    }
-
-    // 暂停/准备/选卡/宝箱/复活/结算期间：底层 Canvas 停在静止帧，杜绝每帧重复全量重绘（保弹窗 60 FPS 与省电）
-    if (state.paused) {
-      if (canvasNeedsRedraw) {
-        Game.Renderer.render(state);
-        canvasNeedsRedraw = false;
+      if (rawDt < 0) {
+        rawDt = 0;
       }
-      renderFrameAccum = 0;
-      rafId = window.requestAnimationFrame(frameLoop);
-      return;
-    }
+      if (rawDt > 1) {
+        rawDt = 1;
+      }
 
-    // 60 FPS 稳步渲染步进：<=60Hz 设备全帧直通（消除慢帧尾数累积导致的周期性 33ms 跳帧），90/120Hz 高刷屏精准限帧至 60 FPS
-    var loopCfg = Game.CONFIG.LOOP;
-    var targetFps = loopCfg.TARGET_FPS || 60;
-    var frameBudget = 1 / targetFps;
-    var tol = loopCfg.FRAME_PACING_TOLERANCE !== undefined ? loopCfg.FRAME_PACING_TOLERANCE : 0.0015;
-
-    renderFrameAccum += rawDt;
-    if (renderFrameAccum < frameBudget - tol) {
-      rafId = window.requestAnimationFrame(frameLoop);
-      return;
-    }
-
-    var stepRawDt;
-    if (rawDt >= frameBudget - tol || renderFrameAccum >= frameBudget * 1.95) {
-      stepRawDt = renderFrameAccum;
-      renderFrameAccum = 0;
-    } else if (renderFrameAccum > frameBudget) {
-      stepRawDt = frameBudget;
-      renderFrameAccum -= frameBudget;
-    } else {
-      stepRawDt = renderFrameAccum;
-      renderFrameAccum = 0;
-    }
-
-    var maxDt = loopCfg.MAX_DT || 0.05;
-    var maxRealDt = loopCfg.MAX_FRAME_REAL_DT || 0.25;
-    var maxSubsteps = loopCfg.MAX_SUBSTEPS || 4;
-    var clampedRealDt = stepRawDt > maxRealDt ? maxRealDt : stepRawDt;
-
-    updateFps(stepRawDt);
-
-    // 真实时钟校准子步进：低帧率弱机/无头环境下按 <=50ms 拆分多步逻辑（最多 4 步），杜绝游戏内计时被拉长 35% 与武器攻速腰斩
-    var steps = clampedRealDt > maxDt ? Math.min(maxSubsteps, Math.ceil(clampedRealDt / maxDt)) : 1;
-    var subDt = clampedRealDt / steps;
-    for (var sub = 0; sub < steps; sub++) {
+      // 暂停/准备/选卡/宝箱/复活/结算期间：底层 Canvas 停在静止帧，杜绝每帧重复全量重绘（保弹窗 60 FPS 与省电）
       if (state.paused) {
-        break;
+        if (canvasNeedsRedraw) {
+          Game.Renderer.render(state);
+          canvasNeedsRedraw = false;
+        }
+        renderFrameAccum = 0;
+        lastRenderHeartbeatMs = nowMs();
+        return;
       }
-      update(subDt);
-    }
-    Game.Renderer.render(state);
-    canvasNeedsRedraw = false;
 
-    rafId = window.requestAnimationFrame(frameLoop);
+      // 60 FPS 稳步渲染步进：<=60Hz 设备全帧直通（消除慢帧尾数累积导致的周期性 33ms 跳帧），90/120Hz 高刷屏精准限帧至 60 FPS
+      var loopCfg = Game.CONFIG.LOOP;
+      var targetFps = loopCfg.TARGET_FPS || 60;
+      var frameBudget = 1 / targetFps;
+      var tol = loopCfg.FRAME_PACING_TOLERANCE !== undefined ? loopCfg.FRAME_PACING_TOLERANCE : 0.0015;
+
+      renderFrameAccum += rawDt;
+      if (renderFrameAccum < frameBudget - tol) {
+        return;
+      }
+
+      var stepRawDt;
+      if (rawDt >= frameBudget - tol || renderFrameAccum >= frameBudget * 1.95) {
+        stepRawDt = renderFrameAccum;
+        renderFrameAccum = 0;
+      } else if (renderFrameAccum > frameBudget) {
+        stepRawDt = frameBudget;
+        renderFrameAccum -= frameBudget;
+      } else {
+        stepRawDt = renderFrameAccum;
+        renderFrameAccum = 0;
+      }
+
+      var maxDt = loopCfg.MAX_DT || 0.05;
+      var maxRealDt = loopCfg.MAX_FRAME_REAL_DT || 0.25;
+      var maxSubsteps = loopCfg.MAX_SUBSTEPS || 4;
+      var clampedRealDt = stepRawDt > maxRealDt ? maxRealDt : stepRawDt;
+
+      updateFps(stepRawDt);
+
+      // 真实时钟校准子步进：低帧率弱机/无头环境下按 <=50ms 拆分多步逻辑（最多 4 步），杜绝游戏内计时被拉长 35% 与武器攻速腰斩
+      var steps = clampedRealDt > maxDt ? Math.min(maxSubsteps, Math.ceil(clampedRealDt / maxDt)) : 1;
+      var subDt = clampedRealDt / steps;
+      for (var sub = 0; sub < steps; sub++) {
+        if (state.paused) {
+          break;
+        }
+        update(subDt);
+      }
+      Game.Renderer.render(state);
+      canvasNeedsRedraw = false;
+      lastRenderHeartbeatMs = nowMs();
+      if (state.perf) {
+        state.perf.consecutiveLoopErrors = 0;
+      }
+    } catch (err) {
+      if (state.perf) {
+        state.perf.loopErrorCount = (state.perf.loopErrorCount || 0) + 1;
+        state.perf.consecutiveLoopErrors = (state.perf.consecutiveLoopErrors || 0) + 1;
+      }
+      triggerVisualRecovery('frame_exception', err);
+    } finally {
+      if (running) {
+        rafId = window.requestAnimationFrame(frameLoop);
+      }
+    }
   }
 
   function onResize() {
@@ -1563,6 +1711,8 @@
     canvasNeedsRedraw = false;
     running = true;
     lastTimestamp = 0;
+    lastRenderHeartbeatMs = nowMs();
+    startRenderWatchdog();
     rafId = window.requestAnimationFrame(frameLoop);
   }
 
@@ -1571,6 +1721,10 @@
     if (rafId) {
       window.cancelAnimationFrame(rafId);
       rafId = 0;
+    }
+    if (watchdogTimerId && typeof window.clearInterval === 'function') {
+      window.clearInterval(watchdogTimerId);
+      watchdogTimerId = 0;
     }
   }
 

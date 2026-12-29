@@ -35,7 +35,16 @@
       FPS_MIN_WINDOW_SECONDS: 0.25, // 冷启动最小累计时长，消除开局前几帧虚高尖峰
       FPS_SAMPLE_INTERVAL: 0.5, // FPS 文本刷新周期（秒）
       FPS_DISPLAY_CAP: 60,
-      INITIAL_FPS: 60
+      INITIAL_FPS: 60,
+      // v2.3 主循环异常保活与渲染停滞看门狗（>2s 未完成有效帧自动重同步镜头/画布并弹轻量恢复提示）
+      WATCHDOG: {
+        ENABLED: true,
+        CHECK_INTERVAL_MS: 1000,
+        STALL_THRESHOLD_MS: 2000,
+        RECOVERY_BANNER_DURATION: 2.6,
+        RECOVERY_TITLE: '画面已自动恢复',
+        RECOVERY_SUBTITLE: '检测到短暂渲染波动，已重新同步镜头与画布'
+      }
     },
 
     // 关卡开局缓冲、连环三选一弹窗节流与结算防误触参数（v2.1）
@@ -120,7 +129,14 @@
       LOW_PERF_TARGET_ENEMY_CAP: 68, // 触发低帧保护后进一步下调同屏怪上限至 68，释放 CPU/绘制预算
       LOW_FPS_EXP_COMP_MAX_MULT: 1.85, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
       SEVERE_LOW_FPS_THRESHOLD: 26, // 持续低于 26 FPS 触发极端弱机输出兜底
-      SEVERE_LOW_FPS_DPS_BONUS: 0.14 // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
+      SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
+      // v2.3 真机帧时间门槛（不依赖合成层 60 FPS，直接按 p95 / 平均单帧耗时提前触发渲染降载）
+      FRAME_TIME_BUDGET_MS: 20.0, // p95 单帧耗时 >= 20ms 视为超预算（目标真机 p95 < 25ms，留 5ms 裕量）
+      FRAME_TIME_WARN_MS: 18.5, // 滑动平均单帧耗时 >= 18.5ms 提前计入降载触发
+      FRAME_TIME_TRIGGER_DURATION: 0.6, // 帧时间连续超标 0.6s 立即启降载
+      FRAME_TIME_RECOVER_MS: 17.5, // p95 稳定回落到 17.5ms 以内才恢复高档
+      FRAME_TIME_EMA_ALPHA: 0.18,
+      LOW_PERF_SKIP_ENEMY_SHADOW_THRESHOLD: 36 // 低帧降质且同屏怪 > 36 时跳过普通怪脚底椭圆阴影批绘制
     },
 
     // v2.1 后期与 Boss 段分级高密度战斗渲染保护（>40 怪或 Boss 在场启一级保护，>80 怪或降质叠高密度启极限保护）
@@ -173,6 +189,11 @@
       DEFICIT_WEAPON_WEIGHT_MULT: 3.2, // 武器落后时选卡武器权重倍率
       DEFICIT_MIN_WEAPON_CARDS: 2, // 武器落后时三选一保底至少出现 2 张武器卡
       NORMAL_MIN_WEAPON_CARDS: 1, // 常规三选一保底至少 1 张武器卡（只要还有可升武器），杜绝纯被动连刷陷阱
+      EARLY_DEFICIT_ELAPSED: 55, // 55s 起若最高武器仍 < Lv.3 即提前进入武器追赶保护
+      FOCUS_MAIN_WEAPON_OWNED_THRESHOLD: 2, // 已有 >=2 把武器且尚未有 Lv.3 主力武器时，下调新武器权重、优先推升主力至 Lv.3+
+      FOCUS_MAIN_WEAPON_TARGET_LV: 3,
+      OWNED_UPGRADE_PRIORITY_BONUS: 24,
+      NEW_WEAPON_DILUTION_PENALTY: 22,
       RESCUE_CHEST_OFFSET_DIST: 108, // 应急武器强化宝箱在主角身侧 108px 处空投
       WARNING_TITLE: '输出预警：主力武器等级偏低！',
       WARNING_SUBTITLE: '已空投【武器强化宝箱】· 速捡并将核心武器冲至 Lv.4~5！',
@@ -200,7 +221,7 @@
       AD_POLICY: {
         MAX_REWARDED_PER_RUN: 2,
         INTERSTITIAL_EVERY_N_RUNS: 3,
-        INTERSTITIAL_MIN_INTERVAL_SEC: 180,
+        INTERSTITIAL_MIN_INTERVAL_SEC: 300,
         NEWBIE_FREE_RUNS: 3
       },
       POSTER: {
@@ -249,9 +270,9 @@
       ORIGIN_CROSS_SIZE: 16,
       ORIGIN_COLOR: 'rgba(255, 214, 130, 0.10)',
       ORIGIN_LINE_WIDTH: 1.8,
-      VIGNETTE_INNER_RATIO: 0.36,
-      VIGNETTE_OUTER_RATIO: 0.88,
-      VIGNETTE_EDGE_COLOR: 'rgba(3, 6, 10, 0.62)',
+      VIGNETTE_INNER_RATIO: 0.48,
+      VIGNETTE_OUTER_RATIO: 0.94,
+      VIGNETTE_EDGE_COLOR: 'rgba(5, 10, 18, 0.30)',
       MAP_TILE_SIZE: 256,
       MAP_TILE_ALPHA: 1.0,
       MAP_TILE_BLEED_PADDING: 32
@@ -713,25 +734,25 @@
       SUPER_VALUE_THRESHOLD: 18,
       TIERS: [
         {
-          radius: 5.5,
-          fillColor: '#4EE89E',
-          coreColor: '#E8FFF4',
-          glowColor: 'rgba(78, 232, 158, 0.34)',
-          rimColor: '#13573B'
+          radius: 6.0,
+          fillColor: '#5CFFAC',
+          coreColor: '#F2FFF8',
+          glowColor: 'rgba(92, 255, 172, 0.48)',
+          rimColor: '#156A46'
         },
         {
-          radius: 7.8,
-          fillColor: '#8B7BFF',
-          coreColor: '#F3EEFF',
-          glowColor: 'rgba(148, 126, 255, 0.44)',
-          rimColor: '#2B1C66'
+          radius: 8.2,
+          fillColor: '#9C8CFF',
+          coreColor: '#FAF7FF',
+          glowColor: 'rgba(164, 144, 255, 0.54)',
+          rimColor: '#322078'
         },
         {
-          radius: 9.8,
-          fillColor: '#D670FF',
-          coreColor: '#FFF3A6',
-          glowColor: 'rgba(232, 152, 255, 0.52)',
-          rimColor: '#5B1A6E'
+          radius: 10.0,
+          fillColor: '#E282FF',
+          coreColor: '#FFF7B8',
+          glowColor: 'rgba(240, 168, 255, 0.58)',
+          rimColor: '#661E7A'
         },
         {
           radius: 11.4,
@@ -1260,10 +1281,10 @@
         WINDUP_SHAKE_FREQ: 52,
         DASH_STRETCH_X: 1.24,
         DASH_SQUASH_Y: 0.80,
-        TELEGRAPH_ZONE_WIDTH: 84, // 精确匹配 Boss 碰撞宽度（2 * radius）
-        TELEGRAPH_BORDER_WIDTH: 2.8,
-        TELEGRAPH_BG_COLOR: 'rgba(255, 28, 66, 0.18)',
-        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 40, 76, 0.44)',
+        TELEGRAPH_ZONE_WIDTH: 68, // 收窄贴合 Boss 有效冲锋走廊，避免铺满屏幕遮挡走位信息
+        TELEGRAPH_BORDER_WIDTH: 2.5,
+        TELEGRAPH_BG_COLOR: 'rgba(255, 28, 66, 0.12)',
+        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 40, 76, 0.32)',
         TELEGRAPH_FRONT_COLOR: 'rgba(255, 212, 220, 0.98)',
         TELEGRAPH_BORDER_GLOW: 'rgba(255, 42, 82, 0.46)',
         TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 120, 0.98)',
@@ -1393,13 +1414,18 @@
       BOB_AMP: 2.4,
       SPARK_COUNT: 8,
       SPARK_COLOR: '#6EFFA8',
-      // v1.9.1 低血续航：玩家血量 < 45% 时击杀坦克/精英怪 15% 概率掉落回血小鱼干（+18 HP）
+      // v1.9.1 / v2.3 低血续航：血量 < 45% 杀坦克/精英 15% 掉小鱼干 + 45s 后血量 < 55% 每 28 杀保底 1 个小鱼干（防 70s 血崩）
       LOW_HP_FISH_DROP: {
         ENABLED: true,
         HP_RATIO_THRESHOLD: 0.45,
         DROP_CHANCE: 0.15,
         HEAL_AMOUNT: 18,
         ELIGIBLE_ENEMY_TYPES: ['tank', 'elite'],
+        PITY_ENABLED: true,
+        PITY_START_ELAPSED: 45,
+        PITY_HP_RATIO_THRESHOLD: 0.55,
+        PITY_KILLS_REQUIRED: 28,
+        PITY_COOLDOWN_SECONDS: 14,
         SPARK_COLOR: '#FFD57A',
         VISUAL: {
           WIDTH: 22,
@@ -1546,35 +1572,37 @@
       HP_PER_LEVEL: 0.08,
       DAMAGE_START_LEVEL: 5, // Lv.6 起生效：1 + Math.max(0, playerLevel - 5) * 0.03
       DAMAGE_PER_LEVEL: 0.03,
-      STAGE_DAMAGE_STEP: 0.12, // 每高 1 关额外 +12% 接触伤害（第 1 关 = 1.0）
+      STAGE_DAMAGE_STEP: 0.09, // 每高 1 关额外 +9% 接触伤害（平滑第 4~5 关承压断崖，第 1 关 = 1.0）
       SPEED_START_LEVEL: 7, // Lv.8 起生效：1 + Math.min(0.18, Math.max(0, playerLevel - 7) * 0.015)
       SPEED_PER_LEVEL: 0.015,
       SPEED_MAX_BONUS: 0.18,
-      // 跨关开局平滑曲线（第 2~10 关前 30s 温和构筑，0~45s 线性过渡到本关完整难度）
+      // 跨关开局平滑曲线（v2.3：0~75s 线性平滑过渡到本关完整倍率，彻底消除第 4~5 关 60~70s 硬跳涨）
       CROSS_STAGE_RAMP_ENABLED: true,
-      CROSS_STAGE_RAMP_DURATION: 45, // 0~45 秒线性平滑过渡到本关完整倍率
-      CROSS_STAGE_OPENING_DENSITY_FACTOR: 0.90, // 开局刷怪密度起跳：max(1.0, prevStage.spawnDensityMult * 0.90)
-      CROSS_STAGE_OPENING_DAMAGE_FACTOR: 0.85, // 开局怪物伤害起跳：max(1.0, prevStageDmgMult * 0.85)
-      CROSS_STAGE_OPENING_HP_FACTOR: 0.85, // 开局怪物血量起跳：max(1.0, prevStage.enemyHpMult * 0.85)
-      // v1.9.1 第 4 关起开局前 60 秒刷怪密度与怪物伤害再下调 10%
+      CROSS_STAGE_RAMP_DURATION: 75, // 0~75 秒线性平滑过渡到本关完整倍率
+      CROSS_STAGE_OPENING_DENSITY_FACTOR: 0.82, // 开局刷怪密度起跳：max(1.0, prevStage.spawnDensityMult * 0.82)
+      CROSS_STAGE_OPENING_DAMAGE_FACTOR: 0.78, // 开局怪物伤害起跳：max(1.0, prevStageDmgMult * 0.78)
+      CROSS_STAGE_OPENING_HP_FACTOR: 0.78, // 开局怪物血量起跳：max(1.0, prevStage.enemyHpMult * 0.78)
+      // v2.3 第 4 关起前 75 秒渐进保护（0s 起 0.84x 密度 / 0.82x 伤害，随时间线性平滑过渡回 1.00x，无 60s 硬阶跃）
       LATE_STAGE_OPENING_START_STAGE: 4,
-      LATE_STAGE_OPENING_DURATION: 60,
-      LATE_STAGE_OPENING_DENSITY_MULT: 0.90,
-      LATE_STAGE_OPENING_DAMAGE_MULT: 0.90,
-      // 随时间波次平滑抬升中后期压力（0~35s 严格保持 1.00 不改前期手感，60s 起抬升血量/接触伤/移速消除前松后陡）
+      LATE_STAGE_OPENING_DURATION: 75,
+      LATE_STAGE_OPENING_DENSITY_MULT: 0.84,
+      LATE_STAGE_OPENING_DAMAGE_MULT: 0.82,
+      // 随时间波次平滑抬升中后期压力（0~35s 严格保持 1.00 不改前期手感，60~90s 缓坡承压防暴毙，120s+ 保留后期张力）
       TIME_HP_TIMELINE: [
         { time: 0, hpMult: 1.00 },
         { time: 30, hpMult: 1.04 },
-        { time: 60, hpMult: 1.24 },
-        { time: 120, hpMult: 1.68 },
-        { time: 180, hpMult: 2.15 }
+        { time: 60, hpMult: 1.20 },
+        { time: 90, hpMult: 1.42 },
+        { time: 120, hpMult: 1.66 },
+        { time: 180, hpMult: 2.12 }
       ],
       TIME_DAMAGE_TIMELINE: [
         { time: 0, dmgMult: 1.00 },
         { time: 35, dmgMult: 1.00 },
-        { time: 60, dmgMult: 1.18 },
-        { time: 120, dmgMult: 1.38 },
-        { time: 165, dmgMult: 1.50 }
+        { time: 60, dmgMult: 1.08 },
+        { time: 90, dmgMult: 1.20 },
+        { time: 120, dmgMult: 1.34 },
+        { time: 165, dmgMult: 1.48 }
       ],
       TIME_SPEED_TIMELINE: [
         { time: 0, speedMult: 1.00 },
@@ -1619,10 +1647,11 @@
         WINDUP_SHAKE_FREQ: 48,
         DASH_STRETCH_X: 1.28,
         DASH_SQUASH_Y: 0.78,
-        TELEGRAPH_ZONE_WIDTH: 34, // 清晰呈现冲锋怪碰撞宽度（略大于 2 * radius）
-        TELEGRAPH_BORDER_WIDTH: 1.9,
-        TELEGRAPH_BG_COLOR: 'rgba(255, 36, 68, 0.13)',
-        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 48, 82, 0.36)',
+        TELEGRAPH_ZONE_WIDTH: 24, // 收窄贴合冲锋怪碰撞宽度（防宽红条遮挡怪群与经验豆）
+        TELEGRAPH_BORDER_WIDTH: 1.6,
+        TELEGRAPH_BG_COLOR: 'rgba(255, 36, 68, 0.09)',
+        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 48, 82, 0.26)',
+        TELEGRAPH_SECONDARY_ALPHA: 0.36, // 多条预警重叠时次级预警条降至 36% 透明，仅高亮最近/最危急一条
         TELEGRAPH_FRONT_COLOR: 'rgba(255, 206, 214, 0.94)',
         TELEGRAPH_BORDER_GLOW: 'rgba(255, 46, 84, 0.36)',
         TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 118, 0.92)',
@@ -1745,9 +1774,10 @@
         { time: 4.99, targetCount: 8, spawnRate: 2.0, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
         { time: 5, targetCount: 12, spawnRate: 2.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
         { time: 30, targetCount: 24, spawnRate: 5.0, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
-        { time: 60, targetCount: 56, spawnRate: 10.6, weights: { swarm: 0.68, tank: 0.18, charger: 0.14 } },
-        { time: 120, targetCount: 120, spawnRate: 20.0, weights: { swarm: 0.60, tank: 0.22, charger: 0.18 } },
-        { time: 180, targetCount: 165, spawnRate: 26.0, weights: { swarm: 0.56, tank: 0.24, charger: 0.20 } }
+        { time: 60, targetCount: 44, spawnRate: 8.6, weights: { swarm: 0.70, tank: 0.16, charger: 0.14 } },
+        { time: 90, targetCount: 74, spawnRate: 13.8, weights: { swarm: 0.65, tank: 0.19, charger: 0.16 } },
+        { time: 120, targetCount: 112, spawnRate: 19.0, weights: { swarm: 0.58, tank: 0.22, charger: 0.20 } },
+        { time: 180, targetCount: 155, spawnRate: 25.0, weights: { swarm: 0.54, tank: 0.24, charger: 0.22 } }
       ]
     },
 
@@ -1780,7 +1810,7 @@
         enemyTheme: 'shadow',
         enemyVariant: 'shadow_elite',
         mapTile: 'assets/maps/tile_lv2.png',
-        enemyHpMult: 1.22,
+        enemyHpMult: 1.16,
         bossHpMult: 1.22,
         spawnDensityMult: 1.05,
         theme: {
@@ -1800,7 +1830,7 @@
         enemyTheme: 'shadow',
         enemyVariant: 'crimson_tint',
         mapTile: 'assets/maps/tile_lv3.png',
-        enemyHpMult: 1.44,
+        enemyHpMult: 1.32,
         bossHpMult: 1.46,
         spawnDensityMult: 1.10,
         theme: {
@@ -1820,7 +1850,7 @@
         enemyTheme: 'poison',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv4.png',
-        enemyHpMult: 1.68,
+        enemyHpMult: 1.48,
         bossHpMult: 1.72,
         spawnDensityMult: 1.15,
         theme: {
@@ -1840,7 +1870,7 @@
         enemyTheme: 'frost',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv5.png',
-        enemyHpMult: 1.92,
+        enemyHpMult: 1.64,
         bossHpMult: 1.98,
         spawnDensityMult: 1.20,
         theme: {
@@ -1860,7 +1890,7 @@
         enemyTheme: 'frost',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv6.png',
-        enemyHpMult: 2.16,
+        enemyHpMult: 1.82,
         bossHpMult: 2.26,
         spawnDensityMult: 1.24,
         theme: {
@@ -1880,7 +1910,7 @@
         enemyTheme: 'lava',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv7.png',
-        enemyHpMult: 2.42,
+        enemyHpMult: 2.02,
         bossHpMult: 2.55,
         spawnDensityMult: 1.28,
         theme: {
@@ -1900,7 +1930,7 @@
         enemyTheme: 'lava',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv8.png',
-        enemyHpMult: 2.68,
+        enemyHpMult: 2.24,
         bossHpMult: 2.86,
         spawnDensityMult: 1.32,
         theme: {
@@ -1920,7 +1950,7 @@
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv9.png',
-        enemyHpMult: 2.95,
+        enemyHpMult: 2.46,
         bossHpMult: 3.18,
         spawnDensityMult: 1.36,
         theme: {
@@ -1940,7 +1970,7 @@
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv10.png',
-        enemyHpMult: 3.22,
+        enemyHpMult: 2.70,
         bossHpMult: 3.52,
         spawnDensityMult: 1.40,
         theme: {

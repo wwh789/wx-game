@@ -18,9 +18,11 @@ OUT_DIR = os.path.join(REPO_ROOT, "assets", "maps")
 
 TARGET_SIZE = 256
 SEAM_BAND = 16
-LUMA_THRESHOLD = 40.0
-LUMA_TARGET = 35.0
-SATURATION_SCALE = 0.85
+LUMA_MIN = 41.0
+LUMA_MAX = 47.0
+LUMA_TARGET = 44.0
+FROST_LUMA_TARGET = 46.5
+SATURATION_SCALE = 0.86
 MAX_SINGLE_KB = 38.0
 PALETTE_STEPS = (256, 192, 160, 128)
 
@@ -108,17 +110,17 @@ def make_seamless_crossfade(img_rgb, band=SEAM_BAND):
     return out
 
 
-def auto_darken_and_desaturate(img_rgb):
+def auto_darken_and_desaturate(img_rgb, lv=1):
     luma_before = mean_luma(img_rgb)
     out = img_rgb
-    if luma_before > LUMA_THRESHOLD:
-        scale = LUMA_TARGET / max(1.0, luma_before)
+    target = FROST_LUMA_TARGET if lv in (5, 6) else LUMA_TARGET
+    if luma_before > LUMA_MAX or luma_before < LUMA_MIN or lv in (5, 6):
+        scale = target / max(1.0, luma_before)
         out = ImageEnhance.Brightness(out).enhance(scale)
         out = ImageEnhance.Color(out).enhance(SATURATION_SCALE)
-        # 微调确保稳定落在 [32, 38] 区间内
         luma_mid = mean_luma(out)
-        if luma_mid > 38.0 or luma_mid < 32.0:
-            fix = LUMA_TARGET / max(1.0, luma_mid)
+        if abs(luma_mid - target) > 1.5:
+            fix = target / max(1.0, luma_mid)
             out = ImageEnhance.Brightness(out).enhance(fix)
     return out, luma_before, mean_luma(out)
 
@@ -151,7 +153,7 @@ def process_all():
             rgb = im.convert("RGB")
             resized = rgb.resize((TARGET_SIZE, TARGET_SIZE), Image.Resampling.LANCZOS)
             seamless = make_seamless_crossfade(resized, SEAM_BAND)
-            toned, luma_raw, luma_after = auto_darken_and_desaturate(seamless)
+            toned, luma_raw, luma_after = auto_darken_and_desaturate(seamless, lv)
             colors, out_bytes = save_quantized_png(toned, dst_path)
 
         with Image.open(dst_path) as check_im:
