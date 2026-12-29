@@ -2611,7 +2611,7 @@
     rigAnim.facingSign = p.facingSign;
     rigAnim.isHurtFlash = false;
 
-    if (warmCatAuraGradient) {
+    if (warmCatAuraGradient && !frameIsMobile && !frameIsLowPerf && !frameSevereLowPerf) {
       var auraR = drawH * 0.52;
       c.save();
       setLighterWithBudget(c);
@@ -4479,13 +4479,16 @@
       frameUltraDensity = !!(state && state.perf && state.perf.ultraDensityMode);
       frameLighterCalls = 0;
       frameGroundZoneTextures = 0;
-      frameLighterBudget = frameSevereLowPerf && hdCfg.SEVERE_MAX_LIGHTER_CALLS > 0
-        ? hdCfg.SEVERE_MAX_LIGHTER_CALLS
+      frameLighterBudget = frameSevereLowPerf
+        ? (hdCfg.SEVERE_MAX_LIGHTER_CALLS !== undefined ? hdCfg.SEVERE_MAX_LIGHTER_CALLS : 0)
         : (frameUltraDensity && hdCfg.ULTRA_MAX_LIGHTER_CALLS > 0
           ? hdCfg.ULTRA_MAX_LIGHTER_CALLS
           : ((frameHighDensity || isLowPerf) && hdCfg.MAX_LIGHTER_CALLS_PER_FRAME > 0
             ? hdCfg.MAX_LIGHTER_CALLS_PER_FRAME
             : 9999));
+      if (frameIsMobile && hdCfg.MOBILE_MAX_LIGHTER_CALLS !== undefined && frameLighterBudget > hdCfg.MOBILE_MAX_LIGHTER_CALLS) {
+        frameLighterBudget = hdCfg.MOBILE_MAX_LIGHTER_CALLS;
+      }
 
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       ctx.globalAlpha = 1;

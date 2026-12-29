@@ -171,7 +171,8 @@
       dailyQuestClaimed: initDq.claimed,
       codex: sanitizeCodex(null, 0),
       bonusRerolls: 0,
-      catShards: 0
+      catShards: 0,
+      talentCoins: 0
     };
 
     try {
@@ -216,6 +217,7 @@
             result.codex = sanitizeCodex(parsed.codex, result.clearedStageCount);
             result.bonusRerolls = Math.max(0, parseInt(parsed.bonusRerolls, 10) || 0);
             result.catShards = Math.max(0, parseInt(parsed.catShards, 10) || 0);
+            result.talentCoins = Math.max(0, parseInt(parsed.talentCoins, 10) || 0);
           }
         }
       }
@@ -253,7 +255,8 @@
             dailyQuestClaimed: dqClean.claimed,
             codex: sanitizeCodex(meta.codex, meta.clearedStageCount),
             bonusRerolls: Math.max(0, parseInt(meta.bonusRerolls, 10) || 0),
-            catShards: Math.max(0, parseInt(meta.catShards, 10) || 0)
+            catShards: Math.max(0, parseInt(meta.catShards, 10) || 0),
+            talentCoins: Math.max(0, parseInt(meta.talentCoins, 10) || 0)
           })
         );
       }
@@ -413,7 +416,8 @@
         dailyQuestClaimed: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).claimed,
         codex: sanitizeCodex(loaded.codex, clearedCount),
         bonusRerolls: Math.max(0, parseInt(loaded.bonusRerolls, 10) || 0),
-        catShards: Math.max(0, parseInt(loaded.catShards, 10) || 0)
+        catShards: Math.max(0, parseInt(loaded.catShards, 10) || 0),
+        talentCoins: Math.max(0, parseInt(loaded.talentCoins, 10) || 0)
       },
       onboarding: {
         moveDone: !!onbSaved.moveDone,
@@ -641,7 +645,8 @@
       dailyQuestClaimed: target.meta.dailyQuestClaimed,
       codex: target.meta.codex,
       bonusRerolls: target.meta.bonusRerolls || 0,
-      catShards: target.meta.catShards || 0
+      catShards: target.meta.catShards || 0,
+      talentCoins: target.meta.talentCoins || 0
     };
     var keepOnb = target.onboarding
       ? { moveDone: target.onboarding.moveDone, ultDone: target.onboarding.ultDone }
@@ -884,6 +889,9 @@
     var starInfo = Game.Combat && Game.Combat.getStarMilestoneBonuses
       ? Game.Combat.getStarMilestoneBonuses(state)
       : { totalStars: 0, unlockedCount: 0, totalCount: 0, nextMilestone: null };
+    var talentInfo = Game.Combat && Game.Combat.getTalentMilestoneBonuses
+      ? Game.Combat.getTalentMilestoneBonuses(state)
+      : { totalCoins: meta.talentCoins || 0, unlockedCount: 0, totalCount: 0, nextMilestone: null };
     var qDefs = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.DAILY_QUESTS) || [];
     var quests = [];
     var claimableCount = 0;
@@ -916,6 +924,7 @@
     }
     return {
       stars: starInfo,
+      talents: talentInfo,
       quests: quests,
       claimableQuestCount: claimableCount,
       catShards: curShards,
@@ -1037,6 +1046,21 @@
       if (runShards > 0) {
         state.meta.catShards = (state.meta.catShards || 0) + runShards;
       }
+      // v2.8 失败局保底天赋币结算：无论胜负均按存活秒数 + 击杀数 + Boss 削血发放天赋币
+      var tcCfg = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.TALENT_COINS) || {};
+      var bossDealtPctCalc = 0;
+      if (victory) {
+        bossDealtPctCalc = 100;
+      } else if (state.boss && state.boss.spawned && state.boss.maxHp > 0) {
+        bossDealtPctCalc = Math.max(0, Math.min(100, Math.round((1 - state.boss.hp / state.boss.maxHp) * 100)));
+      }
+      var runTalentCoins = Math.max(
+        tcCfg.MIN_PER_RUN || 10,
+        Math.floor((state.elapsedTime || 0) / (tcCfg.SEC_DIVISOR || 6)) +
+        Math.floor(((state.combat && state.combat.killCount) || 0) / (tcCfg.KILLS_DIVISOR || 25)) +
+        (victory ? (tcCfg.VICTORY_BONUS || 30) : Math.floor(bossDealtPctCalc * (tcCfg.BOSS_DEALT_PCT_MULT || 0.25)))
+      );
+      state.meta.talentCoins = (state.meta.talentCoins || 0) + runTalentCoins;
       recordRunToLeaderboard(victory, starsEarned);
       var newCodex = updateDailyQuestsAndCodexOnFinish(victory);
       saveMetaProgress(state.meta);
@@ -1050,6 +1074,7 @@
     state.result.bestStars = bestStars;
     state.result.blessingClaimed = false;
     state.result.shardsEarned = (state.combat && state.combat.shardsEarned) || 0;
+    state.result.talentCoinsEarned = typeof runTalentCoins === 'number' ? runTalentCoins : 0;
     state.result.newCodexEntries = newCodex || [];
 
     setPauseState(true, 'result');
@@ -2289,6 +2314,7 @@
         state.meta.codex = reloaded.codex;
         state.meta.bonusRerolls = reloaded.bonusRerolls || 0;
         state.meta.catShards = reloaded.catShards || 0;
+        state.meta.talentCoins = reloaded.talentCoins || 0;
         if (Game.Combat && Game.Combat.recalcPlayerStats) {
           Game.Combat.recalcPlayerStats(state, 0);
         }

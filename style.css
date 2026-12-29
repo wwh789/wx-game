@@ -741,15 +741,18 @@ body {
 
 .upgrade-card-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 3px 6px;
 }
 
 .upgrade-card-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -767,7 +770,12 @@ body {
 }
 
 .upgrade-card-lv {
-  font: 700 10.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  flex-shrink: 0;
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  background: rgba(255, 224, 130, 0.14);
+  border: 1px solid rgba(255, 224, 130, 0.34);
+  font: 700 10.5px/1.15 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: #ffe494;
   white-space: nowrap;
 }
@@ -2076,11 +2084,28 @@ body {
 
 .stage-card-num {
   color: #ffbe66;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .stage-card-stars {
   color: #ffd85c;
   font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.result-talent-gain {
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(68, 44, 16, 0.90);
+  border: 1px solid rgba(255, 212, 92, 0.54);
+  color: #ffe99e;
+  font: 700 11px/1.25 system-ui, -apple-system, sans-serif;
+  margin-bottom: 3px;
+}
+
+.next-unlock-fill.is-talent {
+  background: linear-gradient(90deg, #4be39a 0%, #ffd85c 100%);
 }
 
 .stage-card-name {

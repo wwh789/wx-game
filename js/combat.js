@@ -1444,8 +1444,12 @@
       }
     }
 
-    // 地面经验豆超过 40 颗时，立即将最远 15 颗批量合并为高价值金晶飞吸向主角，杜绝 70 颗满地堆积
-    var vacuumTrigger = expCfg.AUTO_VACUUM_TRIGGER_COUNT || 40;
+    // 地面经验豆超过 40 颗（移动端/低帧提前至 24 颗）时，批量合并最远 15 颗飞吸向主角，降低真机 drawImage 开销
+    var guardExp = Game.CONFIG.PERF_GUARD || {};
+    var isMobOrLowExp = !!(lowPerfMode || severeLowFpsMode || (state && state.perf && state.perf.isMobile));
+    var vacuumTrigger = isMobOrLowExp
+      ? (guardExp.MOBILE_GEM_VACUUM_TRIGGER || 24)
+      : (expCfg.AUTO_VACUUM_TRIGGER_COUNT || 40);
     if (expGemPool.activeCount > vacuumTrigger && gemAutoVacuumCooldown <= 0) {
       triggerDistantGemVacuum(player.x, player.y, expCfg);
       gemAutoVacuumCooldown = expCfg.AUTO_VACUUM_COOLDOWN || 0.25;
@@ -2398,6 +2402,37 @@
   var ultSectorSumY = new Float32Array(8);
 
   // ---- v2.4 猫神殿 30 星级里程碑永久天赋汇总 ----
+  function getTalentMilestoneBonuses(state) {
+    var cfg = Game.CONFIG;
+    var list = (cfg.RETENTION && cfg.RETENTION.TALENT_MILESTONES) || [];
+    var coins = (state && state.meta && state.meta.talentCoins) || 0;
+    var out = {
+      totalCoins: coins,
+      invulnBonus: 0,
+      pickupPct: 0,
+      fishHealBonus: 0,
+      maxHpFlat: 0,
+      chestHealBonus: 0,
+      unlockedCount: 0,
+      totalCount: list.length,
+      nextMilestone: null
+    };
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (coins >= m.coins) {
+        out.unlockedCount += 1;
+        if (m.invulnBonus) out.invulnBonus += m.invulnBonus;
+        if (m.pickupPct) out.pickupPct += m.pickupPct;
+        if (m.fishHealBonus) out.fishHealBonus += m.fishHealBonus;
+        if (m.maxHpFlat) out.maxHpFlat += m.maxHpFlat;
+        if (m.chestHealBonus) out.chestHealBonus += m.chestHealBonus;
+      } else if (!out.nextMilestone) {
+        out.nextMilestone = m;
+      }
+    }
+    return out;
+  }
+
   function getStarMilestoneBonuses(state) {
     var cfg = Game.CONFIG;
     var milestones = (cfg.RETENTION && cfg.RETENTION.STAR_MILESTONES) || [];
@@ -2497,6 +2532,23 @@
     var spawnCfg = Game.CONFIG.SPAWN;
     var camX = state.camera ? state.camera.x : 0;
     var camY = state.camera ? state.camera.y : 0;
+
+    // v2.8：96s 压平 90~120s 承伤尖峰——若血量 <78% 空投紧急保底小鱼干并赋予 1.5s 短护盾
+    var supplyTime = ewCfg.MID_WAVE_SUPPLY_TIME || 96;
+    if (elapsed >= supplyTime && !state.eliteWaves.midSupplyDropped && state.player) {
+      state.eliteWaves.midSupplyDropped = true;
+      var curRatioS = state.player.maxHp > 0 ? state.player.hp / state.player.maxHp : 1;
+      if (curRatioS < (ewCfg.MID_WAVE_SUPPLY_HP_THRESHOLD || 0.78)) {
+        var fishCfgS = Game.CONFIG.POTION && Game.CONFIG.POTION.LOW_HP_FISH_DROP;
+        var tBonS = getTalentMilestoneBonuses(state);
+        var fAmt = ((fishCfgS && fishCfgS.HEAL_AMOUNT) || 22) + (tBonS.fishHealBonus || 0);
+        var ptnS = spawnPotion(state.player.x + 22, state.player.y - 16, { kind: 'fish', healAmount: fAmt });
+        if (ptnS) ptnS.magnetized = true;
+        state.player.invulnTimer = Math.max(state.player.invulnTimer, ewCfg.MID_WAVE_SUPPLY_SHIELD_SECONDS || 1.5);
+        spawnGroundEffect('reviveWave', state.player.x, state.player.y, 130, 0.36);
+        spawnFloatingText(state.player.x, state.player.y - 30, '🐟 紧急补给空投！', 'heal', 0, 0);
+      }
+    }
 
     for (var i = 0; i < waves.length; i++) {
       var wv = waves[i];
@@ -4187,7 +4239,7 @@
 
   // ---- 怪群 AI（含冲锋怪并发蓄力上限）、减速、击退、防重叠与主角受击结算 ----
 
-  function applyPlayerDamage(damage, state) {
+  function applyPlayerDamage(damage, state, isBossHit) {
     var player = state.player;
     var pCfg = Game.CONFIG.PLAYER;
     var fxCfg = Game.CONFIG.EFFECTS;
@@ -4196,11 +4248,19 @@
       return false;
     }
 
-    player.hp -= damage;
+    // v2.8 单次接触伤害硬上限（普通怪 <=16% maxHp，Boss <=22% maxHp），彻底杜绝 90->3 数秒崩盘
+    var capRatio = isBossHit
+      ? (pCfg.MAX_BOSS_HIT_HP_RATIO || 0.22)
+      : (pCfg.MAX_SINGLE_HIT_HP_RATIO || 0.16);
+    var maxSingleHit = Math.max(1, Math.round((player.maxHp || 100) * capRatio));
+    var finalDmg = damage > maxSingleHit ? maxSingleHit : damage;
+
+    player.hp -= finalDmg;
     if (player.hp < 0) {
       player.hp = 0;
     }
-    player.invulnTimer = pCfg.INVULN_DURATION;
+    var talentBon = getTalentMilestoneBonuses(state);
+    player.invulnTimer = pCfg.INVULN_DURATION + (talentBon.invulnBonus || 0);
     player.hitFlashTimer = pCfg.HIT_FLASH_DURATION;
 
     spawnSparkBurst(
@@ -4388,7 +4448,7 @@
 
       var hurtDist = player.radius + e.radius - pCfg.HURT_RADIUS_MARGIN;
       if (hurtDist > 0 && distSqP <= hurtDist * hurtDist) {
-        applyPlayerDamage(e.contactDamage, state);
+        applyPlayerDamage(e.contactDamage, state, isBoss);
       }
 
       var moveVx = 0;
@@ -4744,13 +4804,14 @@
     var hpLv = pas.maxHp || 0;
     var atkLv = pas.attackSpeed || 0;
     var starBonuses = getStarMilestoneBonuses(state);
+    var talentBonuses = getTalentMilestoneBonuses(state);
 
     player.speed = pCfg.MOVE_SPEED * (1 + (speedLv * pasCfg.moveSpeed.perLevelPct) / 100);
-    player.pickupRadius = pCfg.PICKUP_RADIUS * (1 + (pickupLv * pasCfg.pickupRange.perLevelPct + (starBonuses.pickupPct || 0)) / 100);
+    player.pickupRadius = pCfg.PICKUP_RADIUS * (1 + (pickupLv * pasCfg.pickupRange.perLevelPct + (starBonuses.pickupPct || 0) + (talentBonuses.pickupPct || 0)) / 100);
     player.attackSpeedMult = 1 + (atkLv * pasCfg.attackSpeed.perLevelPct + (eg.atkSpeedPct || 0)) / 100;
     player.atkMult = getPlayerAtkMult(state);
 
-    var newMaxHp = pCfg.MAX_HP + hpLv * pasCfg.maxHp.perLevelFlat + (eg.maxHpFlat || 0) + (starBonuses.maxHpFlat || 0);
+    var newMaxHp = pCfg.MAX_HP + hpLv * pasCfg.maxHp.perLevelFlat + (eg.maxHpFlat || 0) + (starBonuses.maxHpFlat || 0) + (talentBonuses.maxHpFlat || 0);
     player.maxHp = newMaxHp;
     if (healDelta > 0) {
       player.hp = Math.min(newMaxHp, player.hp + healDelta);
@@ -5126,15 +5187,17 @@
 
       if (!hasSustainCard && chestGuarantee.HEAL_CARD) {
         var hc = chestGuarantee.HEAL_CARD;
-        var estHeal = Math.max(hc.minHealFlat || 40, Math.round((pRef ? pRef.maxHp : 100) * (hc.healRatio || 0.35)));
+        var tBonH = getTalentMilestoneBonuses(state);
+        var estHeal = Math.max(hc.minHealFlat || 40, Math.round((pRef ? pRef.maxHp : 100) * (hc.healRatio || 0.35))) + (tBonH.chestHealBonus || 0);
+        var extraMaxTxt = hc.maxHpFlat ? ('，且最大生命 +' + hc.maxHpFlat) : '';
         var sustainCard = {
           id: hc.id,
           category: 'chest_heal',
           key: hc.key || 'fallback_heal',
           name: hc.name,
           badgeText: hc.badgeText || '低血保底',
-          levelText: '+' + estHeal + ' HP / +' + (hc.maxHpFlat || 0) + ' 上限',
-          desc: hc.desc,
+          levelText: '+' + estHeal + ' HP',
+          desc: '立即回复 ' + estHeal + ' 生命' + extraMaxTxt + '，稳住续航状态',
           accentColor: hc.accentColor || '#63E69A',
           badgeBg: hc.badgeBg || 'rgba(99, 230, 154, 0.20)',
           healSpec: hc
@@ -5450,6 +5513,7 @@
     applyUpgradeChoice: applyUpgradeChoice,
     getBuildDiagnostics: getBuildDiagnostics,
     getStarMilestoneBonuses: getStarMilestoneBonuses,
+    getTalentMilestoneBonuses: getTalentMilestoneBonuses,
     checkWeaponSynergies: checkWeaponSynergies,
 
     upgradeWeapon: function (state, weaponKey) {

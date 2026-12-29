@@ -139,14 +139,15 @@
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true,
-      MOBILE_TARGET_ENEMY_CAP: 48, // 移动端同屏怪群软上限（v2.6：58->48，真机密集与 Boss 段稳 >=45 FPS）
-      LOW_PERF_TARGET_ENEMY_CAP: 40, // 触发 1 档降载后压至 40 并主动裁剪超量远端怪
-      SEVERE_LOW_FPS_ENEMY_CAP: 28, // 触发 2 档降载（<36 FPS）主动裁剪普通怪上限至 28，1 秒内拉回 >=45 FPS
+      MOBILE_TARGET_ENEMY_CAP: 38, // v2.8 真机强力保帧：移动端同屏软上限 38（等额经验补偿，密集与 Boss 段稳 >=45 FPS）
+      LOW_PERF_TARGET_ENEMY_CAP: 32, // 1 档降载软上限 32
+      SEVERE_LOW_FPS_ENEMY_CAP: 24, // 2 档强降载（<38 FPS）软上限 24，1 秒内拉回 >=45 FPS
       ACTIVE_CULL_PER_FRAME: 4, // 低帧降载每帧最多裁剪最远端非精英普通怪数量（等额折算进经验补偿）
       DENSE_SWARM_SPARK_COUNT: 1, // 移动端/高密度/低帧下普通小怪阵亡精简为 1 颗火花，大幅降低 Skia 绘制峰值
+      MOBILE_GEM_VACUUM_TRIGGER: 24, // v2.8 移动端经验豆超 24 颗即合并飞吸，省去满屏经验豆 drawImage 开销
       MOBILE_BOSS_AUTO_TIER1: true, // 移动端进 Boss 战立即预启用 1 档降载，彻底杜绝 Boss 段 27~32 FPS 塌陷
-      LOW_FPS_EXP_COMP_MAX_MULT: 2.0, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
-      SEVERE_LOW_FPS_THRESHOLD: 36, // v2.6：低于 36 FPS 即提前进入 2 档强力降载，防止跌破 30 FPS
+      LOW_FPS_EXP_COMP_MAX_MULT: 2.3, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
+      SEVERE_LOW_FPS_THRESHOLD: 38, // v2.8：低于 38 FPS 即提前进入 2 档强力降载，防止真机掉下 35 FPS
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
       // v2.5.1 真机帧时间门槛：更早介入保护，防止真机掉下 45 FPS
       FRAME_TIME_BUDGET_MS: 19.0, // p95 单帧耗时 >= 19ms 即视为超预算，提前介入降载
@@ -180,9 +181,10 @@
       SEVERE_PARTICLE_HARD_CAP: 12, // 2 档强降载粒子硬上限 12
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
       MOBILE_SKIP_ZONE_LIGHTER: true, // 移动端/降载档地面 DoT 改走低透明 source-over，省下 Mali/华为 GPU 高开销 lighter 填充率
+      MOBILE_MAX_LIGHTER_CALLS: 4, // v2.8 移动端单帧 lighter 上限 4 次，大幅降低 Android Skia 渲染通道刷新
       MAX_LIGHTER_CALLS_PER_FRAME: 16, // 单帧 globalCompositeOperation = 'lighter' 严格上限
       ULTRA_MAX_LIGHTER_CALLS: 8, // 1 档/极限高密度单帧 lighter 上限 8
-      SEVERE_MAX_LIGHTER_CALLS: 3, // 2 档强降载单帧 lighter 严格压至 3
+      SEVERE_MAX_LIGHTER_CALLS: 0, // v2.8 2 档强降载零 lighter 刷新，全走高亮 source-over 保真机 >=45 FPS
       GROUND_ZONE_MAX_VISIBLE: 5, // 同屏地面 DoT 贴图硬上限 5 张
       ULTRA_GROUND_ZONE_MAX_VISIBLE: 4, // 1 档/移动高密度地面 DoT 上限 4 张
       SEVERE_GROUND_ZONE_MAX_VISIBLE: 2, // 2 档强降载地面 DoT 贴图硬上限 2 张
@@ -308,6 +310,21 @@
         { shards: 100, id: 'golden_bell', title: '金铃招财猫外观' },
         { shards: 250, id: 'shadow_cloak', title: '暗影锦衣猫外观' },
         { shards: 500, id: 'astral_cat_god', title: '星界猫神外观' }
+      ],
+      // v2.8 失败局保底天赋币与生存向天赋里程碑（不叠加攻击力，防破坏裸开局差距 <=20%）
+      TALENT_COINS: {
+        MIN_PER_RUN: 10,
+        SEC_DIVISOR: 6,
+        KILLS_DIVISOR: 25,
+        VICTORY_BONUS: 30,
+        BOSS_DEALT_PCT_MULT: 0.25
+      },
+      TALENT_MILESTONES: [
+        { coins: 80, id: 'soft_paw', title: '软垫猫爪', desc: '受击无敌 +0.08s', invulnBonus: 0.08 },
+        { coins: 180, id: 'lucky_pouch', title: '招财猫袋', desc: '经验磁吸半径 +10%', pickupPct: 10 },
+        { coins: 320, id: 'vital_fish', title: '元气鱼干', desc: '小鱼干回复 +4 HP', fishHealBonus: 4 },
+        { coins: 500, id: 'guard_bell', title: '护主金铃', desc: '初始生命上限 +15', maxHpFlat: 15 },
+        { coins: 750, id: 'cat_blessing', title: '猫神眷顾', desc: '宝箱低血回复 +10 HP', chestHealBonus: 10 }
       ]
     },
 
@@ -380,16 +397,19 @@
           id: 2,
           triggerTime: 110,
           title: '决战前哨 · 狂暴双精英！',
-          subtitle: '【狂暴词缀】移速与伤害提升！注意走位躲避高危冲锋！',
+          subtitle: '【狂暴词缀】移速与伤害提升！击败必掉金晶与续航补给！',
           affix: 'frenzy',
           eliteCount: 2,
-          escortChargers: 3,
-          hpMult: 1.80,
-          speedMult: 1.22,
-          dmgMult: 1.24,
+          escortChargers: 2,
+          hpMult: 1.65,
+          speedMult: 1.14,
+          dmgMult: 1.12,
           expValue: 24
         }
-      ]
+      ],
+      MID_WAVE_SUPPLY_TIME: 96, // v2.8：96s 时若血量 <78% 空投紧急保底小鱼干 + 1.5s 护盾，压平 90~120s 承伤尖峰
+      MID_WAVE_SUPPLY_HP_THRESHOLD: 0.78,
+      MID_WAVE_SUPPLY_SHIELD_SECONDS: 1.5
     },
 
     // 一次性新手引导配置（localStorage 持久化，顶部偏下 <=48px 小横条；大招提示气泡 8s 自动淡出销毁）
@@ -448,7 +468,9 @@
       PICKUP_RADIUS: 155, // 基础经验豆磁吸半径（大幅提升，防止走位风筝漏豆）
       // 受击闪红与无敌帧参数
       HURT_RADIUS_MARGIN: 3, // 略微宽容的受击判定缓冲，提升走位手感
-      INVULN_DURATION: 1.05, // v2.6：受击后 1.05 秒无敌帧，防止首局贴脸连吃多段接触伤害暴毙
+      INVULN_DURATION: 1.20, // v2.8：受击后 1.20 秒无敌帧 + 单次承伤硬上限，杜绝 90->3 数秒血崩
+      MAX_SINGLE_HIT_HP_RATIO: 0.16, // 普通怪单次接触伤害上限 16% 最大生命
+      MAX_BOSS_HIT_HP_RATIO: 0.22, // Boss 单次伤害上限 22% 最大生命
       HIT_FLASH_DURATION: 0.18, // 短暂闪红时长（秒）
       INVULN_BLINK_FREQ: 34, // 无敌帧闪烁频率
       INVULN_MIN_ALPHA: 0.46,
@@ -1402,14 +1424,14 @@
       SPAWN_OFFSET_Y: -200, // v2.5：避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 240,
-      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 10, // v2.6：移动端/1档降载 Boss 战存量小怪压至 10 只保 >=45 FPS
-      MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 6, // v2.6：2 档强降载 Boss 战小怪上限 6 只，根治真机 Boss 27~32 FPS 塌陷
+      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 8, // v2.8：移动端/1档降载 Boss 战存量小怪压至 8 只稳保 >=45 FPS
+      MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 5, // v2.8：2 档强降载 Boss 战小怪上限 5 只，根治真机 Boss 掉帧
       SPAWN_PLAYER_HEAL_RATIO: 0.28, // v2.6：Boss 登场瞬间保底回复 28% 最大生命，保障首局至少打掉 Boss >=50%
       SPAWN_PLAYER_SHIELD_SECONDS: 2.2, // v2.6：Boss 登场清场同步赋予 2.2 秒护盾无敌保护
       KILL_SHARDS_REWARD: 20, // 斩杀关底 Boss 固定战利品：+20 猫神外观碎片
       KILL_BANNER_TITLE: '👑 关底 Boss 斩杀！',
       KILL_BANNER_SUB: '「{bossName}」轰然倒下！获得 +20 猫神碎片战利品！',
-      MAX_HP: 5200, // 基础血量 5200（按玩家总武器等级与等级平滑缩放，弱构筑不卡死、全满构筑不 6 秒秒杀）
+      MAX_HP: 4800, // v2.8：基础血量 4800（配动态武器等级缩放与漏桶，保证 30~42s 决战且新档稳打掉 >=60% 进二阶段）
       DYNAMIC_HP_START_LEVEL: 13,
       DYNAMIC_HP_PER_LEVEL: 0.08,
       WEAPON_LV_HP_START: 10, // 总武器等级超过 10 级起每级 +11% Boss 血量（全 4 把 MAX = 20 级时自动抬升至 2.1x）
@@ -1785,10 +1807,10 @@
       TIME_DAMAGE_TIMELINE: [
         { time: 0, dmgMult: 1.00 },
         { time: 35, dmgMult: 1.00 },
-        { time: 60, dmgMult: 1.10 },
-        { time: 90, dmgMult: 1.30 },
-        { time: 120, dmgMult: 1.52 },
-        { time: 165, dmgMult: 1.68 }
+        { time: 60, dmgMult: 1.06 },
+        { time: 90, dmgMult: 1.18 },
+        { time: 120, dmgMult: 1.32 },
+        { time: 165, dmgMult: 1.46 }
       ],
       TIME_SPEED_TIMELINE: [
         { time: 0, speedMult: 1.00 },
@@ -1962,9 +1984,11 @@
         { time: 5, targetCount: 12, spawnRate: 2.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
         { time: 30, targetCount: 24, spawnRate: 5.0, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
         { time: 60, targetCount: 44, spawnRate: 8.6, weights: { swarm: 0.70, tank: 0.16, charger: 0.14 } },
-        { time: 90, targetCount: 96, spawnRate: 16.5, weights: { swarm: 0.60, tank: 0.20, charger: 0.20 } },
-        { time: 120, targetCount: 138, spawnRate: 22.0, weights: { swarm: 0.52, tank: 0.24, charger: 0.24 } },
-        { time: 180, targetCount: 172, spawnRate: 27.0, weights: { swarm: 0.50, tank: 0.25, charger: 0.25 } }
+        { time: 90, targetCount: 76, spawnRate: 13.5, weights: { swarm: 0.62, tank: 0.19, charger: 0.19 } },
+        { time: 110, targetCount: 94, spawnRate: 16.5, weights: { swarm: 0.57, tank: 0.22, charger: 0.21 } },
+        { time: 120, targetCount: 108, spawnRate: 18.8, weights: { swarm: 0.54, tank: 0.23, charger: 0.23 } },
+        { time: 150, targetCount: 126, spawnRate: 21.5, weights: { swarm: 0.52, tank: 0.24, charger: 0.24 } },
+        { time: 180, targetCount: 146, spawnRate: 24.5, weights: { swarm: 0.50, tank: 0.25, charger: 0.25 } }
       ]
     },
 

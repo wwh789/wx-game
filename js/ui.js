@@ -1486,10 +1486,10 @@
             var stStars = starsMap[String(stNum)] || 0;
             var starLine = unlocked
               ? (stStars > 0 ? ('★'.repeat(stStars) + '☆'.repeat(3 - stStars)) : '尚未通关')
-              : ('🔒 通关第 ' + (stNum - 1) + ' 关解锁');
+              : ('🔒 过第' + (stNum - 1) + '关');
             gHtml +=
               '<button class="stage-card-btn' + (isCur ? ' is-selected' : '') + (unlocked ? '' : ' is-locked') + '" type="button" data-stage="' + stNum + '"' + (unlocked ? '' : ' disabled') + '>' +
-              '<div class="stage-card-top"><span class="stage-card-num">STAGE ' + stNum + '</span><span class="stage-card-stars">' + starLine + '</span></div>' +
+              '<div class="stage-card-top"><span class="stage-card-num">第' + stNum + '关</span><span class="stage-card-stars">' + starLine + '</span></div>' +
               '<div class="stage-card-name">' + stItem.arenaName + '</div>' +
               '<div class="stage-card-boss">Boss · ' + stItem.bossName + '</div>' +
               '</button>';
@@ -2034,7 +2034,17 @@
     },
 
     update: function (dt, state) {
-      // 击杀数、等级、当前血量、经验条与倒计时全部走轻量脏检查实时同步，杜绝慢轮询滞后
+      // v2.8 移动端/低帧 15Hz DOM 节流（血量变动即时穿透），避免 60Hz DOM 布局重排拖垮真机 HUD 帧率
+      var isMobThrottle = !!(state && !state.paused && state.perf && (state.perf.isMobile || state.perf.lowPerfMode));
+      if (isMobThrottle) {
+        var curHpStrNow = state.player ? (Math.ceil(state.player.hp) + '/' + Math.ceil(state.player.maxHp)) : '';
+        var hpChangedNow = curHpStrNow !== lastHpText;
+        hudRefreshTimer += (dt || 0.016);
+        if (!hpChangedNow && hudRefreshTimer < 0.065) {
+          return;
+        }
+        hudRefreshTimer = 0;
+      }
       renderTopHud(state);
       renderBossHud(state);
       renderEvolutionBanner(state);
@@ -2627,10 +2637,28 @@
         }
       }
 
-      // v2.5 结算明示下一解锁差多少（星级天赋 / 下一关卡 / 猫神碎片外观 / 图鉴）
+      // v2.8 结算明示本局保底天赋币 + 距下一天赋进度条 + 星级/下一关/碎片/图鉴
       if (resultNextUnlockEl && Game.Main && Game.Main.getRetentionSummary) {
         var nuSum = Game.Main.getRetentionSummary();
         var nuLines = [];
+        var earnedCoins = (res && res.talentCoinsEarned) || 0;
+        if (earnedCoins > 0) {
+          var coinNote = isVictory ? '通关结算' : '失败局保底照发';
+          nuLines.push(
+            '<div class="result-talent-gain">🪙 本局获得 <span class="nowrap-token">+' + earnedCoins + ' 天赋币</span>（' + coinNote + '）</div>'
+          );
+        }
+        if (nuSum.talents && nuSum.talents.nextMilestone) {
+          var tm = nuSum.talents.nextMilestone;
+          var coinDiff = Math.max(1, tm.coins - nuSum.talents.totalCoins);
+          var tPct = Math.min(100, Math.round((nuSum.talents.totalCoins / Math.max(1, tm.coins)) * 100));
+          nuLines.push(
+            '<div class="next-unlock-row"><span>🪙 下一天赋【' + tm.title + '】</span><strong class="nowrap-token">还差 ' + coinDiff + ' 币（' + nuSum.talents.totalCoins + '/' + tm.coins + '）</strong></div>' +
+            '<div class="next-unlock-track"><div class="next-unlock-fill is-talent" style="width:' + tPct + '%"></div></div>'
+          );
+        } else if (nuSum.talents && nuSum.talents.totalCount > 0) {
+          nuLines.push('<div class="next-unlock-row"><span>🪙 猫爪天赋树</span><strong class="nowrap-token">已全解锁（' + nuSum.talents.totalCoins + ' 币）</strong></div>');
+        }
         var barPct = 0;
         if (nuSum.stars && nuSum.stars.nextMilestone) {
           var nm = nuSum.stars.nextMilestone;

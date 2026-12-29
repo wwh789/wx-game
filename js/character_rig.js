@@ -517,6 +517,46 @@
         }
       }
       if (!slot || !slot.loaded) {
+        // v2.8 缺图矢量兜底：即使贴图首屏未加载完或弱网失败，也必须绘出清晰粗描边橘猫轮廓，绝不出现「只剩光圈」
+        var fbScale = 1 + idx * 0.14;
+        var fbHurt = !!(animState && animState.isHurtFlash);
+        c.save();
+        c.scale(fbScale, fbScale);
+        // 高对比亮金外描边轮廓
+        c.strokeStyle = fbHurt ? '#FF6B7B' : '#FFF6CE';
+        c.lineWidth = 4.5;
+        c.fillStyle = fbHurt ? '#FF8A96' : '#F49833';
+        // 身体
+        c.beginPath();
+        c.ellipse(0, -18, 15, 13, 0, 0, TWO_PI);
+        c.stroke();
+        c.fill();
+        // 头部 + 双猫耳
+        c.beginPath();
+        c.moveTo(-14, -36);
+        c.lineTo(-16, -52);
+        c.lineTo(-4, -42);
+        c.lineTo(4, -42);
+        c.lineTo(16, -52);
+        c.lineTo(14, -36);
+        c.closePath();
+        c.stroke();
+        c.fill();
+        c.beginPath();
+        c.ellipse(0, -33, 17, 14, 0, 0, TWO_PI);
+        c.stroke();
+        c.fill();
+        // 奶油肚皮与双眼
+        c.fillStyle = '#FFF2D6';
+        c.beginPath();
+        c.ellipse(0, -16, 9, 7, 0, 0, TWO_PI);
+        c.fill();
+        c.fillStyle = '#24140D';
+        c.beginPath();
+        c.arc(-6, -34, 2.6, 0, TWO_PI);
+        c.arc(6, -34, 2.6, 0, TWO_PI);
+        c.fill();
+        c.restore();
         return;
       }
     }
@@ -549,6 +589,23 @@
     }
     var slot = enemySlots && enemySlots[typeKey];
     if (!slot || !slot.loaded) {
+      // v2.8 敌人缺图矢量兜底轮廓（按小怪/冲锋/坦克配色区分）
+      var fbR = typeKey === 'tank' ? 20 : (typeKey === 'charger' ? 16 : 12);
+      c.save();
+      c.translate(x, y - fbR * 0.9);
+      c.scale(facingSign < 0 ? -scaleW : scaleW, scaleH);
+      c.fillStyle = isHitFlash ? '#FFFFFF' : (typeKey === 'tank' ? '#7E6B42' : (typeKey === 'charger' ? '#B93E3E' : '#583A7A'));
+      c.strokeStyle = '#181022';
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.arc(0, 0, fbR, 0, TWO_PI);
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#FFE066';
+      c.beginPath();
+      c.arc(fbR * 0.25, -fbR * 0.15, Math.max(2, fbR * 0.18), 0, TWO_PI);
+      c.fill();
+      c.restore();
       return;
     }
 
@@ -723,10 +780,7 @@
       c.restore();
     }
 
-    // 3. 绘制当前关 Boss 高对比轮廓光环 + 4 帧序列帧（确保满屏技能特效下 Boss 本体全程清晰可辨）
-    if (!slot || !slot.loaded) {
-      return;
-    }
+    // 3. 绘制当前关 Boss 高对比轮廓光环 + 4 帧序列帧（缺图时绘带王冠暗影猫王兜底轮廓）
     c.save();
     c.strokeStyle = isPhase2 ? 'rgba(255, 76, 132, 0.92)' : 'rgba(255, 206, 84, 0.86)';
     c.lineWidth = isPhase2 ? 3.2 : 2.6;
@@ -734,6 +788,25 @@
     c.ellipse(drawX, drawY, r * 1.18, r * 1.12, 0, 0, TWO_PI);
     c.stroke();
     c.restore();
+
+    if (!slot || !slot.loaded) {
+      c.save();
+      c.translate(drawX, drawY);
+      c.fillStyle = isFlash ? '#FFFFFF' : (isPhase2 ? '#6E1E4A' : '#3C2358');
+      c.strokeStyle = '#FFD859';
+      c.lineWidth = 3.2;
+      c.beginPath();
+      c.arc(0, 0, r * 0.95, 0, TWO_PI);
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#FF5277';
+      c.beginPath();
+      c.arc(-r * 0.28, -r * 0.12, r * 0.15, 0, TWO_PI);
+      c.arc(r * 0.28, -r * 0.12, r * 0.15, 0, TWO_PI);
+      c.fill();
+      c.restore();
+      return;
+    }
 
     var cfg = getSheetCfg();
     var spec = slot.spec;
