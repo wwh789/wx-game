@@ -100,6 +100,9 @@
   function getEffectiveParticleCap() {
     var cfg = Game.CONFIG;
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
+    if (severeLowFpsMode && hdCfg && hdCfg.SEVERE_PARTICLE_HARD_CAP > 0) {
+      return hdCfg.SEVERE_PARTICLE_HARD_CAP;
+    }
     if (ultraDensityMode && hdCfg && hdCfg.ULTRA_PARTICLE_HARD_CAP > 0) {
       return hdCfg.ULTRA_PARTICLE_HARD_CAP;
     }
@@ -115,25 +118,28 @@
   }
 
   var ultraDensityMode = false;
+  var severeLowFpsMode = false;
 
   function updateHighDensityState(state) {
     var cfg = Game.CONFIG;
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
     var activeEnemies = enemyPool ? enemyPool.activeCount : 0;
     var bossActive = !!(state && state.boss && state.boss.active && !state.boss.defeated);
+    var isSevere = !!(state && state.perf && state.perf.severeLowFpsMode);
     var threshold = hdCfg && hdCfg.ENEMY_COUNT_THRESHOLD !== undefined ? hdCfg.ENEMY_COUNT_THRESHOLD : 40;
     var ultraThreshold = hdCfg && hdCfg.ULTRA_DENSITY_THRESHOLD !== undefined ? hdCfg.ULTRA_DENSITY_THRESHOLD : 80;
     var active = !!(
       hdCfg &&
       hdCfg.ENABLED &&
-      ((hdCfg.ACTIVATE_ON_BOSS && bossActive) || activeEnemies > threshold)
+      (isSevere || (hdCfg.ACTIVATE_ON_BOSS && bossActive) || activeEnemies > threshold)
     );
     var ultra = !!(
       active &&
-      (activeEnemies > ultraThreshold || lowPerfMode)
+      (isSevere || activeEnemies > ultraThreshold || lowPerfMode)
     );
     highDensityMode = active;
     ultraDensityMode = ultra;
+    severeLowFpsMode = isSevere;
 
     if (state && state.perf) {
       state.perf.highDensityMode = active;
@@ -141,10 +147,15 @@
     }
 
     if (groundZonePool && groundZonePool.setDynamicLimits) {
-      if (active) {
+      if (isSevere) {
         groundZonePool.setDynamicLimits(
-          hdCfg.GROUND_ZONE_MAX_VISIBLE || 8,
-          hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 78
+          (hdCfg && hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE) || 4,
+          (hdCfg && hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS) || 84
+        );
+      } else if (active) {
+        groundZonePool.setDynamicLimits(
+          hdCfg.GROUND_ZONE_MAX_VISIBLE || 6,
+          hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 84
         );
       } else {
         groundZonePool.setDynamicLimits(cfg.POOL.GROUND_ZONE_MAX_CAPACITY || 10, 0);
@@ -158,9 +169,11 @@
           particlePool.release(particlePool.items[0]);
         }
       }
-      var ftCap = ultra
-        ? ((hdCfg && hdCfg.ULTRA_FLOATING_TEXT_HARD_CAP) || 12)
-        : ((hdCfg && hdCfg.FLOATING_TEXT_HARD_CAP) || 16);
+      var ftCap = isSevere
+        ? ((hdCfg && hdCfg.SEVERE_FLOATING_TEXT_HARD_CAP) || 8)
+        : (ultra
+          ? ((hdCfg && hdCfg.ULTRA_FLOATING_TEXT_HARD_CAP) || 10)
+          : ((hdCfg && hdCfg.FLOATING_TEXT_HARD_CAP) || 16));
       if (floatingTextPool && floatingTextPool.activeCount > ftCap) {
         while (floatingTextPool.activeCount > ftCap) {
           var evictFt = floatingTextPool.items[0];
@@ -762,23 +775,28 @@
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
     var useHighDensity = !!(highDensityMode && hdCfg && hdCfg.ENABLED);
     var useUltra = !!(useHighDensity && ultraDensityMode);
-    var maxCap = useUltra
-      ? (hdCfg.ULTRA_FLOATING_TEXT_HARD_CAP || 12)
-      : (useHighDensity
-        ? (hdCfg.FLOATING_TEXT_HARD_CAP || 16)
-        : (cfg.POOL.FLOATING_TEXT_HARD_CAP || cfg.POOL.FLOATING_TEXT_INITIAL_CAPACITY));
-    var normalSoftCap = useUltra
-      ? (hdCfg.ULTRA_NORMAL_TEXT_SOFT_CAP || 6)
-      : (useHighDensity
-        ? (hdCfg.NORMAL_TEXT_SOFT_CAP || 10)
-        : (dtCfg.NORMAL_TEXT_SOFT_CAP || 14));
+    var useSevere = !!(useHighDensity && severeLowFpsMode);
+    var maxCap = useSevere
+      ? (hdCfg.SEVERE_FLOATING_TEXT_HARD_CAP || 8)
+      : (useUltra
+        ? (hdCfg.ULTRA_FLOATING_TEXT_HARD_CAP || 10)
+        : (useHighDensity
+          ? (hdCfg.FLOATING_TEXT_HARD_CAP || 16)
+          : (cfg.POOL.FLOATING_TEXT_HARD_CAP || cfg.POOL.FLOATING_TEXT_INITIAL_CAPACITY)));
+    var normalSoftCap = useSevere
+      ? (hdCfg.SEVERE_NORMAL_TEXT_SOFT_CAP || 3)
+      : (useUltra
+        ? (hdCfg.ULTRA_NORMAL_TEXT_SOFT_CAP || 5)
+        : (useHighDensity
+          ? (hdCfg.NORMAL_TEXT_SOFT_CAP || 10)
+          : (dtCfg.NORMAL_TEXT_SOFT_CAP || 14)));
     var k = kind || 'normal';
     var isNormal = k === 'normal';
     var dmgVal = rawDamage > 0 ? Math.round(rawDamage) : 0;
 
-    // 高密度战斗保护：相邻 40px 同帧同类型跳伤合并为 1 条，减少同帧重叠与绘制开销
+    // 高密度战斗保护：相邻 64~82px 同帧同类型跳伤合并为 1 条，减少同帧重叠与绘制开销
     if (useHighDensity && dmgVal > 0 && k !== 'heal') {
-      var mergeR = hdCfg.SAME_FRAME_MERGE_RADIUS || 40;
+      var mergeR = useSevere ? (hdCfg.SEVERE_MERGE_RADIUS || 82) : (hdCfg.SAME_FRAME_MERGE_RADIUS || 64);
       var mergeRSq = mergeR * mergeR;
       var activeItems = floatingTextPool.items;
       var activeLen = floatingTextPool.activeCount;
@@ -1662,7 +1680,7 @@
     return normal;
   }
 
-  function releaseFarthestNormalEnemy(playerX, playerY) {
+  function releaseFarthestNormalEnemy(playerX, playerY, skipElite) {
     var items = enemyPool.items;
     var count = enemyPool.activeCount;
     var farthest = null;
@@ -1670,6 +1688,9 @@
     for (var i = 0; i < count; i++) {
       var e = items[i];
       if (!e.active || e.type === 'boss') {
+        continue;
+      }
+      if (skipElite && e.isElite) {
         continue;
       }
       var dx = e.x - playerX;
@@ -1696,7 +1717,10 @@
     var kbR = bossCfg.SPAWN_KNOCKBACK_RADIUS || 420;
     var kbRSq = kbR * kbR;
     var kbDist = bossCfg.SPAWN_KNOCKBACK_DIST || 135;
-    var maxNormal = bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25;
+    var isLowOrMobile = !!(lowPerfMode || severeLowFpsMode || (state && state.perf && state.perf.isMobile));
+    var maxNormal = isLowOrMobile
+      ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF || 14)
+      : (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25);
 
     var items = enemyPool.items;
     var clearedSparks = 0;
@@ -1963,15 +1987,75 @@
           Game.Audio.playUltimate();
         }
         if (state.boss) {
+          var slainName = state.boss.name || bossCfg.NAME;
           state.boss.active = false;
           state.boss.defeated = true;
           state.boss.entity = null;
           state.boss.hp = 0;
           state.boss.victoryDelayTimer = bossCfg.VICTORY_DELAY;
+          setBossBanner(
+            state,
+            bossCfg.KILL_BANNER_TITLE || '👑 关底 Boss 斩杀！',
+            formatBossText(bossCfg.KILL_BANNER_SUB || '「{bossName}」轰然倒下！获得 +20 猫神碎片战利品！', slainName),
+            'spawn',
+            bossCfg.VICTORY_DELAY + 0.4
+          );
         }
+        var bossShards = bossCfg.KILL_SHARDS_REWARD || 20;
+        if (state.combat) {
+          state.combat.shardsEarned = (state.combat.shardsEarned || 0) + bossShards;
+        }
+        spawnFloatingText(deathX, deathY - 34, '👑 +' + bossShards + ' 猫神碎片', 'boss', 0, 0);
         // 击杀演出期间主角无敌，避免演出中意外暴毙
         if (state.player) {
           state.player.invulnTimer = Math.max(state.player.invulnTimer, bossCfg.VICTORY_DELAY + 0.5);
+        }
+      } else if (wasElite) {
+        // v2.5 精英领主击破爽点演出：金环爆发 + 4秒狩猎振奋 + 3颗环爆金晶 + 奇遇宝箱 + 猫神碎片
+        var elRw = (cfg.ELITE_WAVES && cfg.ELITE_WAVES.KILL_REWARD) || {};
+        triggerScreenShake(state, 5.5, 0.22);
+        spawnGroundEffect('evolutionWave', deathX, deathY, 155, 0.46, true);
+        spawnStarSparkBurst(deathX, deathY, 10, '#FFD859');
+        spawnSparkBurst(deathX, deathY, 10, '#FFE799', 110, 290, true);
+        if (Game.Audio && Game.Audio.playLevelUp) {
+          Game.Audio.playLevelUp();
+        }
+        var eliteShards = elRw.SHARDS_PER_ELITE || 5;
+        if (state.combat) {
+          state.combat.shardsEarned = (state.combat.shardsEarned || 0) + eliteShards;
+          state.combat.eliteKills = (state.combat.eliteKills || 0) + 1;
+          state.combat.eliteFrenzyTimer = Math.max(
+            state.combat.eliteFrenzyTimer || 0,
+            elRw.FRENZY_BUFF_DURATION || 4.0
+          );
+        }
+        spawnFloatingText(deathX, deathY - 26, '👑 精英击破 +' + eliteShards + '碎片', 'boss', 0, 0);
+        if (state.boss && state.boss.bannerTimer <= 0 && !state.boss.active) {
+          setBossBanner(
+            state,
+            elRw.KILL_BANNER_TITLE || '👑 精英领主击破！',
+            elRw.KILL_BANNER_SUB || '金晶爆发 + 奇遇宝箱 + 4秒狩猎振奋（+5 猫神碎片）',
+            'warning',
+            2.1
+          );
+        }
+        var burstGemCnt = elRw.BURST_GOLD_GEM_COUNT || 3;
+        var perBurstExp = Math.max(6, Math.round(dropExp / burstGemCnt));
+        for (var bg = 0; bg < burstGemCnt; bg++) {
+          var bgAng = (TWO_PI * bg) / burstGemCnt;
+          var bgGem = spawnExpGem(
+            deathX + Math.cos(bgAng) * 24,
+            deathY + Math.sin(bgAng) * 24,
+            perBurstExp,
+            state.player.x,
+            state.player.y
+          );
+          if (bgGem) {
+            bgGem.magnetized = true;
+          }
+        }
+        if (elRw.BONUS_CHEST_ON_ELITE && chestPool && chestPool.activeCount < cfg.CHEST.MAX_ACTIVE_CHESTS) {
+          spawnChest(deathX, deathY);
         }
       } else {
         // 普通怪死亡爆散 4~6 颗简洁粒子
@@ -1988,7 +2072,7 @@
 
       // 45s 后普通小怪经验豆掉率按波次降至 50%~60%；低帧/移动端降怪保护时按比例补偿经验，保证进 Boss 等级一致
       var expCompMult = (state && state.perf && state.perf.expCompMult > 1) ? state.perf.expCompMult : 1;
-      var shouldDropGem = true;
+      var shouldDropGem = !wasElite;
       if (enemyType === 'swarm') {
         var swarmChance = sampleSwarmGemDropChance(state.elapsedTime);
         if (expCompMult > 1) {
@@ -2402,6 +2486,8 @@
     var wOrder = wCfg.ORDER || [];
     var totalWeaponLv = 0;
     var highestWeaponLv = 0;
+    var highTierWeaponCount = 0;
+    var maxedWeaponCount = 0;
     var rawDps = 0;
 
     for (var i = 0; i < wOrder.length; i++) {
@@ -2410,6 +2496,12 @@
       totalWeaponLv += lv;
       if (lv > highestWeaponLv) {
         highestWeaponLv = lv;
+      }
+      if (lv >= 4) {
+        highTierWeaponCount += 1;
+      }
+      if (lv >= (wCfg.MAX_LEVEL || 5)) {
+        maxedWeaponCount += 1;
       }
       if (lv > 0) {
         var arr = estTable[k];
@@ -2458,6 +2550,8 @@
     return {
       totalWeaponLv: totalWeaponLv,
       highestWeaponLv: highestWeaponLv,
+      highTierWeaponCount: highTierWeaponCount,
+      maxedWeaponCount: maxedWeaponCount,
       totalPassiveLv: totalPassiveLv,
       utilityPassiveLv: utilityPassiveLv,
       expectedWeaponLv: expectedWeaponLv,
@@ -2575,11 +2669,13 @@
       ? ((bossCfg.PHASE2 && bossCfg.PHASE2.MAX_NORMAL_MOBS) || 21)
       : (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25);
 
-    // v2.2 移动端/持续低帧动态同屏上限 + 等效经验补偿（防真机 p95=33ms 与弱机 Lv.10 死亡螺旋）
+    // v2.5 移动端/低帧/极端低帧动态同屏上限 + 存量超限主动裁剪 + 等效经验补偿（防真机 90s+ 掉帧）
     var guardCfg = Game.CONFIG.PERF_GUARD || {};
     var isMobile = !!(state && state.perf && state.perf.isMobile);
     var perfTargetCap = spawnCfg.HARD_CAP;
-    if (lowPerfMode && guardCfg.LOW_PERF_TARGET_ENEMY_CAP > 0) {
+    if (severeLowFpsMode && guardCfg.SEVERE_LOW_FPS_ENEMY_CAP > 0) {
+      perfTargetCap = Math.min(perfTargetCap, guardCfg.SEVERE_LOW_FPS_ENEMY_CAP);
+    } else if (lowPerfMode && guardCfg.LOW_PERF_TARGET_ENEMY_CAP > 0) {
       perfTargetCap = Math.min(perfTargetCap, guardCfg.LOW_PERF_TARGET_ENEMY_CAP);
     } else if (isMobile && guardCfg.MOBILE_TARGET_ENEMY_CAP > 0) {
       perfTargetCap = Math.min(perfTargetCap, guardCfg.MOBILE_TARGET_ENEMY_CAP);
@@ -2591,7 +2687,7 @@
       baseRate *= Math.max(0.62, ratio);
       var maxComp = guardCfg.LOW_FPS_EXP_COMP_MAX_MULT || 1.85;
       expCompMult = Math.min(maxComp, rawTarget / Math.max(1, target));
-    } else if (lowPerfMode && !bossActive) {
+    } else if ((lowPerfMode || severeLowFpsMode) && !bossActive) {
       expCompMult = 1.25;
     }
     if (state && state.perf) {
@@ -2599,9 +2695,12 @@
     }
 
     if (bossActive) {
-      // Boss 战期间存量普通小怪硬上限压低（一阶段 25 / 二阶段 21），防止怪海淹没
+      // Boss 战期间存量普通小怪硬上限压低（移动端/低帧 14 只 / 桌面 21~25 只），确保真机 Boss 段 FPS >= 40
+      var lowBossCap = (lowPerfMode || severeLowFpsMode || isMobile)
+        ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF || 14)
+        : maxNormalDuringBoss;
       var duelCap = bossCfg.DUEL_TARGET_COUNT_CAP || 25;
-      var bossCap = inDuel ? Math.min(maxNormalDuringBoss, duelCap) : maxNormalDuringBoss;
+      var bossCap = inDuel ? Math.min(lowBossCap, duelCap) : lowBossCap;
       if (target > bossCap) {
         target = bossCap;
       }
@@ -2614,6 +2713,17 @@
     state.combat.targetEnemyCount = target;
 
     var activeCompare = bossActive ? countNormalEnemies() : enemyPool.activeCount;
+    // v2.5 主动存量裁剪：触发 lowPerfMode / severeLowFpsMode / 移动端高密度后，若场上已有普通怪超上限，每帧裁剪最远端非精英杂兵，1 秒内立竿见影拉回帧率
+    if ((lowPerfMode || severeLowFpsMode || (isMobile && highDensityMode)) && activeCompare > target) {
+      var cullQuota = guardCfg.ACTIVE_CULL_PER_FRAME || 3;
+      var toCull = Math.min(cullQuota, activeCompare - target);
+      for (var ci = 0; ci < toCull; ci++) {
+        if (!releaseFarthestNormalEnemy(state.player.x, state.player.y, true)) {
+          break;
+        }
+        activeCompare -= 1;
+      }
+    }
     if (activeCompare >= target || enemyPool.activeCount >= spawnCfg.HARD_CAP) {
       spawnAccumulator = 0;
       return;
@@ -4181,11 +4291,12 @@
       var distSqP = dxP * dxP + dyP * dyP;
 
       if (isBoss) {
-        // Boss 极端拉远时平滑传送到主角行进方向视野外，保持决战压迫
+        // Boss 极端拉远时平滑传送到主角行进方向视野内安全位置（避开顶部 HUD 遮挡带）
         if (distSqP > bossRepositionDistSq) {
           var farDist = Math.sqrt(distSqP);
           e.x = player.x - (dxP / farDist) * bossCfg.REPOSITION_OFFSET;
-          e.y = player.y - (dyP / farDist) * bossCfg.REPOSITION_OFFSET;
+          var rawRepoY = player.y - (dyP / farDist) * bossCfg.REPOSITION_OFFSET;
+          e.y = Math.max(player.y - 210, rawRepoY);
           e.aiState = AI_STATE.CHASE;
           e.aiTimer = 0;
           e.telegraphProgress = 0;
@@ -4665,6 +4776,37 @@
         basePriority += isUnlock ? -dilutionPenalty : ownedBonus;
       }
 
+      // v2.5 构筑协同可见：在武器卡上明确提示所属羁绊及「还差几件 / 还差几级 / 本次直接激活」
+      var synTag = '';
+      var synReady = false;
+      var synCfg = cfg.SYNERGIES;
+      if (synCfg && synCfg.ENABLED && synCfg.ORDER) {
+        for (var si = 0; si < synCfg.ORDER.length; si++) {
+          var sKey = synCfg.ORDER[si];
+          var sSpec = synCfg[sKey];
+          if (!sSpec || !sSpec.weapons || sSpec.weapons.indexOf(wKey) === -1) continue;
+          var partnerKey = sSpec.weapons[0] === wKey ? sSpec.weapons[1] : sSpec.weapons[0];
+          var partnerSpec = wCfg[partnerKey] || {};
+          var partnerName = partnerSpec.shortName || partnerSpec.name || partnerKey;
+          var partnerLv = (state.weapons && state.weapons[partnerKey]) || 0;
+          var reqLv = sSpec.minLevel || 3;
+          var alreadyActive = !!(state.synergies && state.synergies[sKey]);
+          if (alreadyActive) {
+            synTag = '⚡ 【' + sSpec.name + '】已激活 · 协同增伤中';
+          } else if (nextLv >= reqLv && partnerLv >= reqLv) {
+            synTag = '✨ 选此立即激活【' + sSpec.name + '】！';
+            synReady = true;
+            basePriority += 14;
+          } else if (partnerLv === 0) {
+            synTag = '🔗 【' + sSpec.name + '】还缺 1 件（待解锁 ' + partnerName + '）';
+          } else {
+            var missAfter = Math.max(0, reqLv - nextLv) + Math.max(0, reqLv - partnerLv);
+            synTag = '🔗 【' + sSpec.name + '】选后还差 ' + missAfter + ' 级（' + partnerName + ' Lv.' + partnerLv + '/' + reqLv + '）';
+          }
+          break;
+        }
+      }
+
       pushUnique(candidates, {
         id: 'weapon_' + wKey,
         category: isUnlock ? 'weapon_unlock' : 'weapon_upgrade',
@@ -4675,6 +4817,8 @@
         desc: isUnlock ? wSpec.unlockDesc : lvInfo.upgradeDesc,
         roleType: 'dps',
         roleTag: isMaxNext ? '满级质变 · 核心输出' : (isUnlock ? '新武器 · 核心输出' : '主力升阶 · 核心输出'),
+        synergyTag: synTag,
+        synergyReady: synReady,
         accentColor: isMaxNext ? '#FFD859' : wSpec.accentColor,
         badgeBg: isMaxNext ? 'rgba(255, 212, 82, 0.22)' : wSpec.badgeBg,
         _isWeapon: true,
@@ -5195,10 +5339,16 @@
       }
       lowPerfMode = !!(state.perf && state.perf.lowPerfMode);
       updateHighDensityState(state);
+      var weaponDt = dt;
+      if (state.combat && state.combat.eliteFrenzyTimer > 0) {
+        state.combat.eliteFrenzyTimer = Math.max(0, state.combat.eliteFrenzyTimer - dt);
+        var frenzyAtk = (Game.CONFIG.ELITE_WAVES && Game.CONFIG.ELITE_WAVES.KILL_REWARD && Game.CONFIG.ELITE_WAVES.KILL_REWARD.FRENZY_ATK_SPEED_BONUS) || 0.15;
+        weaponDt = dt * (1 + frenzyAtk);
+      }
       updateTimers(dt, state);
       updateSpawner(dt, state);
       rebuildEnemyGrid();
-      updateWeapons(dt, state);
+      updateWeapons(weaponDt, state);
       updateUltimateLaser(dt, state);
       updateGroundZones(dt, state);
       updateEnemyStatusEffects(dt, state);

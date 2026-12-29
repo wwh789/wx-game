@@ -128,10 +128,12 @@
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true,
-      MOBILE_TARGET_ENEMY_CAP: 72, // 移动端同屏怪群软上限（v2.4.1：86->72，真机密集期稳 45+ / Boss 段稳 40+）
-      LOW_PERF_TARGET_ENEMY_CAP: 56, // 触发低帧保护后进一步下调同屏怪上限至 56，激进释放 CPU/绘制预算
+      MOBILE_TARGET_ENEMY_CAP: 64, // 移动端同屏怪群软上限（v2.5：72->64，真机密集期稳 45+ / Boss 段稳 40+）
+      LOW_PERF_TARGET_ENEMY_CAP: 50, // 触发低帧保护后进一步下调同屏怪上限至 50 并主动裁剪超量远端怪
+      SEVERE_LOW_FPS_ENEMY_CAP: 36, // 极端低帧（<28 FPS）主动裁剪普通怪上限至 36，1 秒内快速拉回帧率
+      ACTIVE_CULL_PER_FRAME: 3, // 低帧降载每帧最多裁剪最远端非精英普通怪数量（等额折算进经验补偿）
       LOW_FPS_EXP_COMP_MAX_MULT: 1.85, // 降怪时单怪经验最高补偿倍率，保证进 Boss 仍稳达 Lv.12~14
-      SEVERE_LOW_FPS_THRESHOLD: 26, // 持续低于 26 FPS 触发极端弱机输出兜底
+      SEVERE_LOW_FPS_THRESHOLD: 28, // 持续低于 28 FPS 触发极端低帧渲染降载 + 弱机输出兜底
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
       // v2.3 真机帧时间门槛（不依赖合成层 60 FPS，直接按 p95 / 平均单帧耗时提前触发渲染降载）
       FRAME_TIME_BUDGET_MS: 20.0, // p95 单帧耗时 >= 20ms 视为超预算（目标真机 p95 < 25ms，留 5ms 裕量）
@@ -156,13 +158,19 @@
       NORMAL_TEXT_SOFT_CAP: 10, // 普通小额飘字软上限收紧至 10，预留至少 6 槽给高优伤害
       ULTRA_FLOATING_TEXT_HARD_CAP: 10, // 极限高密度飘字硬上限 10
       ULTRA_NORMAL_TEXT_SOFT_CAP: 5, // 极限高密度普通小额飘字软上限 5
+      SEVERE_FLOATING_TEXT_HARD_CAP: 8, // 极端低帧飘字硬上限 8（只保留高优伤害）
+      SEVERE_NORMAL_TEXT_SOFT_CAP: 3, // 极端低帧普通飘字软上限 3
       SAME_FRAME_MERGE_RADIUS: 64, // 相邻 64px 同帧同类型跳伤强力合并为 1 条
+      SEVERE_MERGE_RADIUS: 82, // 极端低帧扩大同帧合并半径至 82px
       PARTICLE_HARD_CAP: 68, // 粒子硬上限动态收紧至 68
       ULTRA_PARTICLE_HARD_CAP: 36, // 极限高密度粒子硬上限收紧至 36
+      SEVERE_PARTICLE_HARD_CAP: 20, // 极端低帧粒子硬上限 20
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
       MAX_LIGHTER_CALLS_PER_FRAME: 20, // 单帧 globalCompositeOperation = 'lighter' 严格上限
       ULTRA_MAX_LIGHTER_CALLS: 10, // 极限高密度单帧 lighter 上限 10
+      SEVERE_MAX_LIGHTER_CALLS: 6, // 极端低帧单帧 lighter 严格压至 6
       GROUND_ZONE_MAX_VISIBLE: 6, // 同屏地面 DoT 贴图硬上限不超过 6 张（保 Boss 本体全程可辨与真机 45+ FPS）
+      SEVERE_GROUND_ZONE_MAX_VISIBLE: 4, // 极端低帧地面 DoT 贴图硬上限 4 张
       GROUND_ZONE_NO_OVERLAP_RADIUS: 84 // 禁止原地叠绘的最小中心间距（px）
     },
 
@@ -279,7 +287,13 @@
       // v2.4 收藏图鉴目录（4 阶猫形态 + 4 把满级觉醒武器 + 7 位关底 Boss，共 15 项）
       CODEX: {
         BOSS_NAMES: ['暗影猫王', '幽影猫王', '猩红影尊', '翠毒魔喵', '霜翼猫皇', '炼狱炎魔猫', '终焉虚空猫神']
-      }
+      },
+      // v2.5 非输出向猫神外观碎片收集里程碑（溢出奖励与精英/Boss战利品统一沉淀到非输出向收藏）
+      CAT_SKIN_MILESTONES: [
+        { shards: 100, id: 'golden_bell', title: '金铃招财猫外观' },
+        { shards: 250, id: 'shadow_cloak', title: '暗影锦衣猫外观' },
+        { shards: 500, id: 'astral_cat_god', title: '星界猫神外观' }
+      ]
     },
 
     // v2.4 轻量化武器羁绊共鸣（两把对应武器均达 Lv.3+ 自动激活，零新增贴图、显著抬升构筑深度）
@@ -311,11 +325,21 @@
       }
     },
 
-    // v2.4.1 局内三幕式精英突袭节点（60s / 110s，第 2 波附带狂暴词缀增强后期压迫）
+    // v2.5 局内三幕式精英突袭节点（60s / 110s，强化精英击破战利品与 4 秒狩猎振奋爽点）
     ELITE_WAVES: {
       ENABLED: true,
       BANNER_DURATION: 2.4,
       FISH_DROP_HP_THRESHOLD: 0.55,
+      KILL_REWARD: {
+        BURST_GOLD_GEM_COUNT: 3, // 精英阵亡环爆 3 颗高值金晶（磁吸直飞）
+        FRENZY_BUFF_DURATION: 4.0, // 击杀精英获得 4 秒「狩猎振奋」爽感加速
+        FRENZY_MOVE_BONUS: 0.14,
+        FRENZY_ATK_SPEED_BONUS: 0.15,
+        SHARDS_PER_ELITE: 5, // 非输出向猫神外观碎片奖励
+        BONUS_CHEST_ON_ELITE: true, // 精英阵亡且场上未达宝箱上限时必掉 1 个黄金奇遇宝箱
+        KILL_BANNER_TITLE: '👑 精英领主击破！',
+        KILL_BANNER_SUB: '金晶爆发 + 奇遇宝箱 + 4秒狩猎振奋（+5 猫神碎片）'
+      },
       WAVES: [
         {
           id: 1,
@@ -1352,9 +1376,13 @@
       NAME: '暗影猫王',
       WARNING_REMAINING_SECONDS: 52, // 02:08（Boss 登场前 10 秒）弹出暗红预警横幅
       TRIGGER_REMAINING_SECONDS: 42, // 02:18（倒计时剩 00:42）登场，留足 32~40s Boss 决战窗口，单局总时长稳控 <= 03:00
-      SPAWN_OFFSET_Y: -310,
+      SPAWN_OFFSET_Y: -200, // v2.5：避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
       REPOSITION_DISTANCE: 820,
-      REPOSITION_OFFSET: 340,
+      REPOSITION_OFFSET: 240,
+      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 14, // 移动端/低帧 Boss 战存量小怪压至 14 只保 40~55 FPS
+      KILL_SHARDS_REWARD: 20, // 斩杀关底 Boss 固定战利品：+20 猫神外观碎片
+      KILL_BANNER_TITLE: '👑 关底 Boss 斩杀！',
+      KILL_BANNER_SUB: '「{bossName}」轰然倒下！获得 +20 猫神碎片战利品！',
       MAX_HP: 5200, // 基础血量 5200（按玩家总武器等级与等级平滑缩放，弱构筑不卡死、全满构筑不 6 秒秒杀）
       DYNAMIC_HP_START_LEVEL: 13,
       DYNAMIC_HP_PER_LEVEL: 0.08,
@@ -1494,6 +1522,7 @@
         BOSS_NEAR_KILL: '只差最后一口气！优先升级核心输出或留大招斩杀二阶段',
         BOSS_PHASE2: '已打进二阶段！留意红线冲锋走位，把大招留到护盾期集中爆发',
         BOSS_PHASE1: '主力武器输出成型偏慢：优先把 2 把核心武器冲至 Lv.4~5 满级觉醒',
+        BOSS_PHASE1_SURVIVE: '主力火力已成型！留意 Boss 红线冲锋节奏，把大招留作危急保命与爆发',
         PASSIVE_TRAP: '本局非输出被动占比偏高：升级优先拿武器与攻速卡，再补磁吸/生命',
         EARLY_SWARM: '前期承压偏高：开局先绕圈拾取经验豆，优先强化飞剑或冰霜保命',
         UNFOCUSED_BUILD: '火力偏分散：升级优先把 1~2 把核心武器拉到 Lv.4~5 质变',

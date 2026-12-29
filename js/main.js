@@ -555,7 +555,10 @@
         activeGemCount: 0,
         targetEnemyCount: cfg.SPAWN.START_TARGET_COUNT,
         hardCap: cfg.SPAWN.HARD_CAP,
-        killCount: 0
+        killCount: 0,
+        eliteKills: 0,
+        shardsEarned: 0,
+        eliteFrenzyTimer: 0
       },
       debug: {
         fps: initialFps,
@@ -653,10 +656,17 @@
     var reward = table[nextStreak - 1] || table[0];
 
     var maxBlessCap = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
+    var atkCapPct = (Game.CONFIG && Game.CONFIG.META_ATTACK_CAP_PCT) || 24;
+    var permaPctNow = Math.round((state.meta.clearedStageCount || 0) * (Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0) * 100);
+    var alreadyHadBlessing = !!(state.meta.pendingNextRunBlessing || (state.meta.pendingBlessingCount || 0) >= maxBlessCap);
     state.meta.lastCheckInDate = today;
     state.meta.checkInStreak = nextStreak;
     state.meta.pendingNextRunBlessing = true;
     state.meta.pendingBlessingCount = Math.min(maxBlessCap, Math.max(state.meta.pendingBlessingCount || 0, reward.blessingOpens || 1));
+    if (alreadyHadBlessing) {
+      // 开局赐福已封顶 1 次：溢出部分自动转为非输出向碎片 + 刷新券
+      state.meta.catShards = (state.meta.catShards || 0) + 15;
+    }
     if (reward.shards > 0) {
       state.meta.catShards = (state.meta.catShards || 0) + reward.shards;
     }
@@ -664,8 +674,14 @@
       state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + reward.bonusRerolls;
     }
     if (reward.bonusAtkPct > 0) {
-      state.meta.dailyBonusAtkPct = Math.max(state.meta.dailyBonusAtkPct || 0, reward.bonusAtkPct);
-      state.meta.dailyBonusDate = today;
+      if (permaPctNow + (state.meta.dailyBonusAtkPct || 0) >= atkCapPct) {
+        // 攻击加成已触顶 24%：溢出转为非输出向奖励（刷新券 + 猫神碎片）
+        state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + 1;
+        state.meta.catShards = (state.meta.catShards || 0) + 20;
+      } else {
+        state.meta.dailyBonusAtkPct = Math.max(state.meta.dailyBonusAtkPct || 0, reward.bonusAtkPct);
+        state.meta.dailyBonusDate = today;
+      }
     }
     saveMetaProgress(state.meta);
     if (Game.Combat && Game.Combat.recalcPlayerStats) {
@@ -712,21 +728,33 @@
     }
 
     var maxBlessQ = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
+    var atkCapQ = (Game.CONFIG && Game.CONFIG.META_ATTACK_CAP_PCT) || 24;
+    var permaPctQ = Math.round((state.meta.clearedStageCount || 0) * (Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0) * 100);
     state.meta.dailyQuestClaimed[questId] = true;
     if (spec.rewardType === 'blessing') {
+      var hadBlessQ = !!(state.meta.pendingNextRunBlessing || (state.meta.pendingBlessingCount || 0) >= maxBlessQ);
       state.meta.pendingNextRunBlessing = true;
       state.meta.pendingBlessingCount = Math.min(
         maxBlessQ,
         Math.max(state.meta.pendingBlessingCount || 0, spec.rewardAmount || 1)
       );
+      if (hadBlessQ) {
+        state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + 1;
+        state.meta.catShards = (state.meta.catShards || 0) + 15;
+      }
     } else if (spec.rewardType === 'reroll_shards') {
       state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + (spec.rewardAmount || 1);
       state.meta.catShards = (state.meta.catShards || 0) + (spec.shardsAmount || 30);
     } else if (spec.rewardType === 'dailyAtk') {
       var todayKey = getTodayDateKey();
       var baseDaily = state.meta.dailyBonusDate === todayKey ? (state.meta.dailyBonusAtkPct || 0) : 0;
-      state.meta.dailyBonusDate = todayKey;
-      state.meta.dailyBonusAtkPct = Math.max(baseDaily, spec.rewardAmount || 6);
+      if (permaPctQ + baseDaily >= atkCapQ) {
+        state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + 1;
+        state.meta.catShards = (state.meta.catShards || 0) + 20;
+      } else {
+        state.meta.dailyBonusDate = todayKey;
+        state.meta.dailyBonusAtkPct = Math.max(baseDaily, spec.rewardAmount || 6);
+      }
     }
     saveMetaProgress(state.meta);
     if (Game.Combat && Game.Combat.recalcPlayerStats) {
@@ -825,10 +853,22 @@
     }
     var codex = sanitizeCodex(meta.codex, meta.clearedStageCount);
     var bossCatalog = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.CODEX && Game.CONFIG.RETENTION.CODEX.BOSS_NAMES) || [];
+    var skinList = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.CAT_SKIN_MILESTONES) || [];
+    var curShards = Math.max(0, meta.catShards || 0);
+    var nextSkin = null;
+    for (var sm = 0; sm < skinList.length; sm++) {
+      if (curShards < skinList[sm].shards) {
+        nextSkin = skinList[sm];
+        break;
+      }
+    }
     return {
       stars: starInfo,
       quests: quests,
       claimableQuestCount: claimableCount,
+      catShards: curShards,
+      bonusRerolls: Math.max(0, meta.bonusRerolls || 0),
+      nextSkinMilestone: nextSkin,
       codex: {
         forms: codex.forms.length,
         formsTotal: (Game.CONFIG.EVOLUTION_STAGES && Game.CONFIG.EVOLUTION_STAGES.length) || 4,
@@ -933,6 +973,10 @@
           saveMetaProgress(state.meta);
         }
       }
+      var runShards = (state.combat && state.combat.shardsEarned) || 0;
+      if (runShards > 0) {
+        state.meta.catShards = (state.meta.catShards || 0) + runShards;
+      }
       recordRunToLeaderboard(victory, starsEarned);
       var newCodex = updateDailyQuestsAndCodexOnFinish(victory);
       saveMetaProgress(state.meta);
@@ -945,6 +989,7 @@
     state.result.starsEarned = starsEarned;
     state.result.bestStars = bestStars;
     state.result.blessingClaimed = false;
+    state.result.shardsEarned = (state.combat && state.combat.shardsEarned) || 0;
     state.result.newCodexEntries = newCodex || [];
 
     setPauseState(true, 'result');
@@ -1083,8 +1128,15 @@
     if (state.result.blessingClaimed) {
       return false;
     }
+    var maxBlessRes = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
+    var hadBlessRes = !!(state.meta.pendingNextRunBlessing || (state.meta.pendingBlessingCount || 0) >= maxBlessRes);
     state.result.blessingClaimed = true;
     state.meta.pendingNextRunBlessing = true;
+    state.meta.pendingBlessingCount = maxBlessRes;
+    if (hadBlessRes) {
+      state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + 1;
+      state.meta.catShards = (state.meta.catShards || 0) + 15;
+    }
     saveMetaProgress(state.meta);
     if (Game.UI) {
       Game.UI.showResultModal(state);
@@ -1530,9 +1582,14 @@
       }
       p.aimAngle = ult.angle;
     } else {
+      var frenzySpdMult = 1;
+      if (state.combat && state.combat.eliteFrenzyTimer > 0) {
+        var fBonus = (Game.CONFIG.ELITE_WAVES && Game.CONFIG.ELITE_WAVES.KILL_REWARD && Game.CONFIG.ELITE_WAVES.KILL_REWARD.FRENZY_MOVE_BONUS) || 0.14;
+        frenzySpdMult = 1 + fBonus;
+      }
       p.isMoving = moving;
-      p.vx = dir.x * p.speed;
-      p.vy = dir.y * p.speed;
+      p.vx = dir.x * p.speed * frenzySpdMult;
+      p.vy = dir.y * p.speed * frenzySpdMult;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 

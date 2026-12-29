@@ -66,7 +66,7 @@
   var recordsCloseBtnEl = null;
 
   var posterModalEl = null;
-  var posterPreviewImgEl = null;
+  var posterPreviewCanvasEl = null;
   var posterDownloadBtnEl = null;
   var posterCloseBtnEl = null;
   var resultShareBtnEl = null;
@@ -85,12 +85,14 @@
   var upgradeQueueBadgeEl = null;
   var upgradeKickerEl = null;
   var upgradeTitleEl = null;
+  var upgradeSynergyBarEl = null;
   var upgradeCardsEl = null;
   var chestRerollBtnEl = null;
 
   var pauseModalEl = null;
   var pauseSummaryEl = null;
   var pauseAtkEl = null;
+  var pauseSynergyWrapEl = null;
   var resumeBtnEl = null;
 
   var reviveModalEl = null;
@@ -113,6 +115,7 @@
   var resultCodexBadgeEl = null;
   var resultProgressHintEl = null;
   var resultAdviceTipEl = null;
+  var resultNextUnlockEl = null;
   var resultQuestsWrapEl = null;
   var resultBlessingBtnEl = null;
   var resultBlessingStatusEl = null;
@@ -298,6 +301,54 @@
     var capPct = cfg.META_ATTACK_CAP_PCT !== undefined ? cfg.META_ATTACK_CAP_PCT : 24;
     var raw = Math.round(clears * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0) * 100) + dailyPct;
     return raw > capPct ? capPct : raw;
+  }
+
+  function isAtkAtCap(state) {
+    var cfg = Game.CONFIG;
+    var clears = state && state.meta ? state.meta.clearedStageCount : 0;
+    var dailyPct = state && state.meta ? (state.meta.dailyBonusAtkPct || 0) : 0;
+    var capPct = cfg.META_ATTACK_CAP_PCT !== undefined ? cfg.META_ATTACK_CAP_PCT : 24;
+    return (Math.round(clears * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0) * 100) + dailyPct) >= capPct;
+  }
+
+  function buildSynergyTrackerHtml(state) {
+    var synCfg = Game.CONFIG.SYNERGIES;
+    var wCfg = Game.CONFIG.WEAPONS || {};
+    if (!synCfg || !synCfg.ENABLED || !synCfg.ORDER) {
+      return '';
+    }
+    var weapons = (state && state.weapons) || {};
+    var activeSyns = (state && state.synergies) || {};
+    var html = '';
+    for (var i = 0; i < synCfg.ORDER.length; i++) {
+      var key = synCfg.ORDER[i];
+      var spec = synCfg[key];
+      if (!spec || !spec.weapons || spec.weapons.length < 2) continue;
+      var wA = spec.weapons[0];
+      var wB = spec.weapons[1];
+      var lvA = weapons[wA] || 0;
+      var lvB = weapons[wB] || 0;
+      var req = spec.minLevel || 3;
+      var nameA = (wCfg[wA] && (wCfg[wA].shortName || wCfg[wA].name)) || wA;
+      var nameB = (wCfg[wB] && (wCfg[wB].shortName || wCfg[wB].name)) || wB;
+      var isAct = !!activeSyns[key] || (lvA >= req && lvB >= req);
+      var statusText = '';
+      if (isAct) {
+        statusText = '已激活';
+      } else {
+        var missingPieces = (lvA === 0 ? 1 : 0) + (lvB === 0 ? 1 : 0);
+        var missingLvs = Math.max(0, req - lvA) + Math.max(0, req - lvB);
+        statusText = missingPieces > 0
+          ? ('缺' + missingPieces + '件 · ' + nameA + lvA + '/' + req + ' ' + nameB + lvB + '/' + req)
+          : ('差' + missingLvs + '级 · ' + nameA + lvA + '/' + req + ' ' + nameB + lvB + '/' + req);
+      }
+      html +=
+        '<span class="upgrade-synergy-pill' + (isAct ? ' is-active' : '') + '">' +
+        '<strong>' + (spec.badgeText || spec.name) + '</strong>' +
+        '<span>' + statusText + '</span>' +
+        '</span>';
+    }
+    return html;
   }
 
   function getStageMetaInfo(state) {
@@ -931,7 +982,7 @@
       recordsCloseBtnEl = document.getElementById('btn-records-close');
 
       posterModalEl = document.getElementById('poster-modal');
-      posterPreviewImgEl = document.getElementById('poster-preview-img');
+      posterPreviewCanvasEl = document.getElementById('poster-preview-canvas');
       posterDownloadBtnEl = document.getElementById('btn-poster-download');
       posterCloseBtnEl = document.getElementById('btn-poster-close');
       resultShareBtnEl = document.getElementById('btn-result-share');
@@ -948,12 +999,14 @@
       upgradeQueueBadgeEl = document.getElementById('upgrade-queue-badge');
       upgradeKickerEl = document.getElementById('upgrade-kicker');
       upgradeTitleEl = document.getElementById('upgrade-title');
+      upgradeSynergyBarEl = document.getElementById('upgrade-synergy-bar');
       upgradeCardsEl = document.getElementById('upgrade-cards');
       chestRerollBtnEl = document.getElementById('btn-chest-reroll');
 
       pauseModalEl = document.getElementById('pause-modal');
       pauseSummaryEl = document.getElementById('pause-summary');
       pauseAtkEl = document.getElementById('pause-atk-bonus');
+      pauseSynergyWrapEl = document.getElementById('pause-synergy-wrap');
       resumeBtnEl = document.getElementById('btn-resume');
 
       reviveModalEl = document.getElementById('revive-modal');
@@ -976,6 +1029,7 @@
       resultCodexBadgeEl = document.getElementById('result-codex-badge');
       resultProgressHintEl = document.getElementById('result-progress-hint');
       resultAdviceTipEl = document.getElementById('result-advice-tip');
+      resultNextUnlockEl = document.getElementById('result-next-unlock');
       resultQuestsWrapEl = document.getElementById('result-quests-wrap');
       resultBlessingBtnEl = document.getElementById('btn-result-blessing');
       resultBlessingStatusEl = document.getElementById('result-blessing-status');
@@ -1093,46 +1147,47 @@
         recordsModalEl.classList.remove('is-hidden');
       }
 
-      function renderSharePosterDataUrl(st) {
+      function renderSharePosterToCanvas(st, targetCanvas) {
         var retCfg = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.POSTER) || {};
         var pw = retCfg.WIDTH || 540;
         var ph = retCfg.HEIGHT || 720;
-        var cvs = document.createElement('canvas');
-        cvs.width = pw;
-        cvs.height = ph;
+        var cvs = targetCanvas || document.createElement('canvas');
+        if (cvs.width !== pw) cvs.width = pw;
+        if (cvs.height !== ph) cvs.height = ph;
         var c = cvs.getContext('2d');
+        if (!c) return cvs;
         var stageInfo = getStageMetaInfo(st);
         var res = (st && st.result) || {};
         var isVic = !!res.victory;
         var stars = res.starsEarned || 0;
 
-        // 1. 深空渐层战报底板
+        // 1. 暖橘暗夜渐层猫神战报底板
         var bg = c.createLinearGradient(0, 0, 0, ph);
-        bg.addColorStop(0, isVic ? '#1a2444' : '#261426');
-        bg.addColorStop(0.55, '#0e1424');
-        bg.addColorStop(1, '#080b14');
+        bg.addColorStop(0, isVic ? '#2a1d3a' : '#2d1626');
+        bg.addColorStop(0.55, '#131326');
+        bg.addColorStop(1, '#090b15');
         c.fillStyle = bg;
         c.fillRect(0, 0, pw, ph);
 
-        // 2. 金色战报外框
-        c.strokeStyle = isVic ? '#ffd85c' : '#ff6b85';
+        // 2. 金橘战报外框与猫耳徽章装饰
+        c.strokeStyle = isVic ? '#ffbe55' : '#ff6b85';
         c.lineWidth = 4;
         c.strokeRect(18, 18, pw - 36, ph - 36);
-        c.strokeStyle = 'rgba(255,255,255,0.16)';
+        c.strokeStyle = 'rgba(255, 214, 130, 0.22)';
         c.lineWidth = 1;
         c.strokeRect(26, 26, pw - 52, ph - 52);
 
         // 3. 顶部标题与关卡徽章
         c.textAlign = 'center';
-        c.fillStyle = '#ffd85c';
+        c.fillStyle = '#ffbe55';
         c.font = '800 18px system-ui, -apple-system, sans-serif';
-        c.fillText(retCfg.TITLE || '橘猫割草 · 战绩战报', pw / 2, 68);
+        c.fillText('🐾 ' + (retCfg.TITLE || '橘猫割草 · 战绩战报'), pw / 2, 68);
 
         c.fillStyle = '#ffffff';
         c.font = '900 34px system-ui, -apple-system, sans-serif';
         c.fillText(isVic ? ('第 ' + stageInfo.stage + ' 关 · 通关成功！') : ('第 ' + stageInfo.stage + ' 关 · 激战战报'), pw / 2, 120);
 
-        c.fillStyle = '#9fd8ff';
+        c.fillStyle = '#ffd999';
         c.font = '700 20px system-ui, -apple-system, sans-serif';
         c.fillText(stageInfo.arenaName + ' · 关底 ' + stageInfo.bossName, pw / 2, 154);
 
@@ -1151,12 +1206,12 @@
         for (var sc = 0; sc < statCards.length; sc++) {
           var bx = 42 + sc * 156;
           var by = 278;
-          c.fillStyle = 'rgba(20, 28, 52, 0.92)';
+          c.fillStyle = 'rgba(28, 22, 44, 0.94)';
           c.fillRect(bx, by, 144, 108);
-          c.strokeStyle = 'rgba(160, 200, 255, 0.34)';
+          c.strokeStyle = 'rgba(255, 198, 102, 0.36)';
           c.lineWidth = 1.5;
           c.strokeRect(bx, by, 144, 108);
-          c.fillStyle = 'rgba(210, 224, 248, 0.78)';
+          c.fillStyle = 'rgba(245, 224, 192, 0.80)';
           c.font = '600 15px system-ui, -apple-system, sans-serif';
           c.fillText(statCards[sc].label, bx + 72, by + 38);
           c.fillStyle = '#ffffff';
@@ -1180,7 +1235,7 @@
             built.push((ws.shortName || ws.name || wk) + ' ' + (wl >= maxWLv ? 'MAX' : 'Lv.' + wl));
           }
         }
-        c.fillStyle = '#e8f4ff';
+        c.fillStyle = '#fff3dc';
         c.font = '700 20px system-ui, -apple-system, sans-serif';
         c.fillText(built.length > 0 ? built.join('  ·  ') : '初出茅庐橘猫', pw / 2, 476);
 
@@ -1201,20 +1256,20 @@
           508
         );
 
-        c.fillStyle = 'rgba(255, 214, 102, 0.16)';
+        c.fillStyle = 'rgba(255, 196, 86, 0.16)';
         c.fillRect(58, 526, pw - 116, 62);
-        c.strokeStyle = 'rgba(255, 214, 102, 0.5)';
+        c.strokeStyle = 'rgba(255, 196, 86, 0.55)';
         c.strokeRect(58, 526, pw - 116, 62);
         c.fillStyle = '#ffe8a8';
         c.font = '700 18px system-ui, -apple-system, sans-serif';
-        c.fillText('累计总星级 ★ ' + totalSt + '/30   |   永久攻击 +' + getAtkBonusPct(st) + '%', pw / 2, 564);
+        c.fillText('累计总星级 ★ ' + totalSt + '/30   |   攻击 +' + getAtkBonusPct(st) + '%', pw / 2, 564);
 
         // 8. 底部宣传语
-        c.fillStyle = 'rgba(216, 228, 250, 0.78)';
+        c.fillStyle = 'rgba(240, 224, 200, 0.78)';
         c.font = '600 16px system-ui, -apple-system, sans-serif';
         c.fillText(retCfg.TAGLINE || '3 分钟竖屏爽快割草 · 来挑战你的最高星级！', pw / 2, 650);
 
-        return cvs.toDataURL('image/png');
+        return cvs;
       }
 
       function bindDailyQuestDelegate(containerEl) {
@@ -1313,8 +1368,9 @@
           resultShareBtnEl.blur();
           if (isResultInputGuarded()) return;
           try {
-            lastPosterDataUrl = renderSharePosterDataUrl(lastUiStateRef || state);
-            if (posterPreviewImgEl) posterPreviewImgEl.src = lastPosterDataUrl;
+            // v2.5 实时 Canvas 零解码延迟预览：打开弹窗直接同步绘制，仅保存时按需导出 PNG
+            lastPosterDataUrl = '';
+            renderSharePosterToCanvas(lastUiStateRef || state, posterPreviewCanvasEl);
             if (posterModalEl) posterModalEl.classList.remove('is-hidden');
           } catch (err) {
             // ignore
@@ -1326,8 +1382,11 @@
         posterDownloadBtnEl.addEventListener('pointerdown', stopPointerPropagation);
         posterDownloadBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
-          if (!lastPosterDataUrl) return;
           try {
+            if (!lastPosterDataUrl && posterPreviewCanvasEl && posterPreviewCanvasEl.toDataURL) {
+              lastPosterDataUrl = posterPreviewCanvasEl.toDataURL('image/png');
+            }
+            if (!lastPosterDataUrl) return;
             var a = document.createElement('a');
             a.href = lastPosterDataUrl;
             a.download = 'orange-cat-report-' + getTodayKeyLocal() + '.png';
@@ -1732,9 +1791,15 @@
         readyNextBtnEl.disabled = curStage >= maxUnlocked;
       }
       if (readyAtkBonusEl) {
+        var capPctReady = (Game.CONFIG && Game.CONFIG.META_ATTACK_CAP_PCT) || 24;
+        var capHint = isAtkAtCap(state) ? '（已达封顶，溢出转碎片/刷新券）' : ('（封顶 +' + capPctReady + '%）');
+        var shardsNow = meta.catShards || 0;
+        var ticketsNow = meta.bonusRerolls || 0;
+        var extraMeta = (shardsNow > 0 || ticketsNow > 0)
+          ? (' · 🐾碎片 ' + shardsNow + (ticketsNow > 0 ? (' · 🎟刷新券 ' + ticketsNow) : ''))
+          : '';
         readyAtkBonusEl.textContent =
-          '永久攻击加成：+' + atkPct + '%（已首通 ' + clears + ' 关）' +
-          (dailyAtkPct > 0 ? ' · 今日签到 +' + dailyAtkPct + '%' : '');
+          '攻击加成：+' + atkPct + '%' + capHint + extraMeta;
       }
       if (readyCheckInBtnEl) {
         readyCheckInBtnEl.disabled = checkedToday;
@@ -1822,6 +1887,11 @@
             ? '开局赐福 · 免费三选一'
             : (isChest ? '宝箱奇遇 · 免费三选一' : '升级至 Lv.' + state.progression.level + ' · 选择一项强化'));
       }
+      if (upgradeSynergyBarEl) {
+        var synBarHtml = buildSynergyTrackerHtml(state);
+        upgradeSynergyBarEl.innerHTML = synBarHtml;
+        upgradeSynergyBarEl.classList.toggle('is-hidden', !synBarHtml);
+      }
       if (upgradeCardsEl) {
         var html = '';
         for (var i = 0; i < choices.length; i++) {
@@ -1833,8 +1903,11 @@
           var roleHtml = ch.roleTag
             ? '<div class="upgrade-role-tag ' + roleCls + '">' + ch.roleTag + '</div>'
             : '';
+          var synHtml = ch.synergyTag
+            ? '<div class="upgrade-card-synergy' + (ch.synergyReady ? ' is-ready' : '') + '">' + ch.synergyTag + '</div>'
+            : '';
           html +=
-            '<button class="upgrade-card" type="button" data-idx="' + i + '" style="border-color:' + ch.accentColor + '">' +
+            '<button class="upgrade-card' + (ch.synergyReady ? ' is-synergy-ready' : '') + '" type="button" data-idx="' + i + '" style="border-color:' + ch.accentColor + '">' +
             '<div class="upgrade-card-icon" style="color:' + ch.accentColor + ';background:' + ch.badgeBg + '">' + iconSvg + '</div>' +
             '<div class="upgrade-card-body">' +
             '<div class="upgrade-card-top">' +
@@ -1845,6 +1918,7 @@
             '<span class="upgrade-card-lv">' + ch.levelText + '</span>' +
             '</div>' +
             '<div class="upgrade-card-desc">' + ch.desc + '</div>' +
+            synHtml +
             roleHtml +
             '</div>' +
             '<span class="upgrade-card-key">' + (i + 1) + '</span>' +
@@ -1919,7 +1993,13 @@
         pauseSummaryEl.textContent = '第 ' + stageInfo.stage + ' 关 · ' + timeLabel + ' · 已击杀 ' + state.combat.killCount + starPart;
       }
       if (pauseAtkEl) {
-        pauseAtkEl.textContent = '永久攻击加成：+' + getAtkBonusPct(state) + '%';
+        var pCapHint = isAtkAtCap(state) ? '（已达封顶）' : '';
+        pauseAtkEl.textContent = '攻击加成：+' + getAtkBonusPct(state) + '%' + pCapHint;
+      }
+      if (pauseSynergyWrapEl) {
+        var pSynHtml = buildSynergyTrackerHtml(state);
+        pauseSynergyWrapEl.innerHTML = pSynHtml;
+        pauseSynergyWrapEl.classList.toggle('is-hidden', !pSynHtml);
       }
       if (pauseModalEl) {
         pauseModalEl.classList.remove('is-hidden');
@@ -2016,7 +2096,9 @@
         }
       }
       if (resultAtkEl) {
-        resultAtkEl.textContent = '永久攻击加成：+' + atkPct + '%（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）';
+        var capStrR = isAtkAtCap(state) ? '（已封顶，溢出转碎片/刷新券）' : ('（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）');
+        var runShardsEarned = (res && res.shardsEarned) || 0;
+        resultAtkEl.textContent = '攻击加成：+' + atkPct + '%' + capStrR + (runShardsEarned > 0 ? (' · 本局战利品 +' + runShardsEarned + ' 碎片') : '');
       }
       if (resultTimeEl) {
         resultTimeEl.textContent = formatElapsed(state.elapsedTime);
@@ -2088,6 +2170,11 @@
       var bossRemPct = bossActiveOnDefeat
         ? Math.max(1, Math.ceil((state.boss.hp / Math.max(1, state.boss.maxHp)) * 100))
         : 0;
+      var buildDiag = Game.Combat && Game.Combat.getBuildDiagnostics ? Game.Combat.getBuildDiagnostics(state) : null;
+      var hasFormedBuild = !!(
+        (buildDiag && (buildDiag.highTierWeaponCount >= 2 || buildDiag.totalWeaponLv >= 12)) ||
+        highestWeaponLv >= 5
+      );
 
       if (resultProgressHintEl) {
         if (isVictory) {
@@ -2113,6 +2200,8 @@
               hintText = '关底 Boss 仅剩 ' + bossRemPct + '% 血量（' + phaseLabel + '），只差最后一口气！';
             } else if (bossRemPct <= phase2Pct) {
               hintText = '已打掉 Boss ' + bossDealtPct + '% 血量（' + phaseLabel + '，剩余 ' + bossRemPct + '%），补强主力输出即可拿下！';
+            } else if (hasFormedBuild) {
+              hintText = '已消耗 Boss ' + bossDealtPct + '% 血量（剩余 ' + bossRemPct + '%），火力已成型，注意走位躲避冲锋！';
             } else {
               hintText = '已消耗 Boss ' + bossDealtPct + '% 血量（剩余 ' + bossRemPct + '%），主力武器等级不足。';
             }
@@ -2135,7 +2224,6 @@
         } else {
           var revCfg = Game.CONFIG.RESULT_REVIEW || {};
           var tips = revCfg.TIPS || {};
-          var buildDiag = Game.Combat && Game.Combat.getBuildDiagnostics ? Game.Combat.getBuildDiagnostics(state) : null;
           var isPassiveTrap = !!(buildDiag && buildDiag.utilityPassiveLv >= Math.max(4, buildDiag.totalWeaponLv - 1));
           var adviceText = '';
           if (bossActiveOnDefeat) {
@@ -2143,6 +2231,8 @@
               adviceText = tips.BOSS_NEAR_KILL || '';
             } else if (bossRemPct <= (revCfg.BOSS_PHASE2_PCT || 50)) {
               adviceText = tips.BOSS_PHASE2 || '';
+            } else if (hasFormedBuild && tips.BOSS_PHASE1_SURVIVE) {
+              adviceText = tips.BOSS_PHASE1_SURVIVE;
             } else if (isPassiveTrap && tips.PASSIVE_TRAP) {
               adviceText = tips.PASSIVE_TRAP;
             } else {
@@ -2160,6 +2250,51 @@
           resultAdviceTipEl.textContent = adviceText ? '复盘建议：' + adviceText : '';
           resultAdviceTipEl.classList.toggle('is-hidden', !adviceText);
         }
+      }
+
+      // v2.5 结算明示下一解锁差多少（星级天赋 / 下一关卡 / 猫神碎片外观 / 图鉴）
+      if (resultNextUnlockEl && Game.Main && Game.Main.getRetentionSummary) {
+        var nuSum = Game.Main.getRetentionSummary();
+        var nuLines = [];
+        var barPct = 0;
+        if (nuSum.stars && nuSum.stars.nextMilestone) {
+          var nm = nuSum.stars.nextMilestone;
+          var starDiff = Math.max(1, nm.stars - nuSum.stars.totalStars);
+          barPct = Math.min(100, Math.round((nuSum.stars.totalStars / Math.max(1, nm.stars)) * 100));
+          nuLines.push(
+            '<div class="next-unlock-row"><span>★ 下一天赋【' + nm.title + '】</span><strong>还差 ' + starDiff + '★（' + nuSum.stars.totalStars + '/' + nm.stars + '）</strong></div>' +
+            '<div class="next-unlock-track"><div class="next-unlock-fill" style="width:' + barPct + '%"></div></div>'
+          );
+        } else if (nuSum.stars) {
+          nuLines.push('<div class="next-unlock-row"><span>★ 猫神殿星级天赋</span><strong>已全部解锁 ' + nuSum.stars.totalStars + '/30★</strong></div>');
+        }
+        var nextStageNum = (stageInfo.stage || 1) + 1;
+        var allStages = Game.CONFIG.STAGES || [];
+        if (nextStageNum <= allStages.length) {
+          var nextStSpec = allStages[nextStageNum - 1];
+          var unlockedNext = state.meta && state.meta.maxUnlockedStage >= nextStageNum;
+          nuLines.push(
+            '<div class="next-unlock-sub">🔓 ' + (unlockedNext ? '已解锁下一关：' : '通关本关解锁：') +
+            '第 ' + nextStageNum + ' 关·' + (nextStSpec ? nextStSpec.arenaName : '') + '</div>'
+          );
+        }
+        if (nuSum.nextSkinMilestone) {
+          var sk = nuSum.nextSkinMilestone;
+          var shardDiff = Math.max(1, sk.shards - (nuSum.catShards || 0));
+          nuLines.push(
+            '<div class="next-unlock-sub">🐾 外观【' + sk.title + '】：还差 <strong>' + shardDiff + '</strong> 碎片（' + (nuSum.catShards || 0) + '/' + sk.shards + '）</div>'
+          );
+        }
+        if (nuSum.codex) {
+          var cNow = nuSum.codex.forms + nuSum.codex.maxWeapons + nuSum.codex.bosses;
+          var cTot = nuSum.codex.formsTotal + nuSum.codex.maxWeaponsTotal + nuSum.codex.bossesTotal;
+          var cRem = Math.max(0, cTot - cNow);
+          if (cRem > 0) {
+            nuLines.push('<div class="next-unlock-sub">📖 图鉴收藏：' + cNow + '/' + cTot + '（还差 <strong>' + cRem + '</strong> 项全收集）</div>');
+          }
+        }
+        resultNextUnlockEl.innerHTML = nuLines.join('');
+        resultNextUnlockEl.classList.toggle('is-hidden', nuLines.length === 0);
       }
 
       // 结算页可选模拟激励：看广告领下局赐福（通关/失败均可，每局限 1 次）
@@ -2217,7 +2352,9 @@
       }
       if (resultAtkEl) {
         var atkPctR = getAtkBonusPct(state);
-        resultAtkEl.textContent = '永久攻击加成：+' + atkPctR + '%（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）';
+        var capStrQ = isAtkAtCap(state) ? '（已封顶，溢出转碎片/刷新券）' : ('（已首通 ' + (state.meta ? state.meta.clearedStageCount : 0) + ' 关）');
+        var resShardsQ = (state && state.result && state.result.shardsEarned) || 0;
+        resultAtkEl.textContent = '攻击加成：+' + atkPctR + '%' + capStrQ + (resShardsQ > 0 ? (' · 本局战利品 +' + resShardsQ + ' 碎片') : '');
       }
       var res = state && state.result;
       var hasBlessing = !!(res && res.blessingClaimed) || !!(state && state.meta && state.meta.pendingNextRunBlessing);

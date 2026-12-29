@@ -49,6 +49,7 @@
   var frameGroundZoneTextures = 0;
   var frameIsMobile = false;
   var frameIsLowPerf = false;
+  var frameSevereLowPerf = false;
   var frameHasShake = false;
   var frameShakeX = 0;
   var frameShakeY = 0;
@@ -1040,9 +1041,9 @@
     var items = zPool.items;
     var count = zPool.activeCount;
     var hdCfg = cfg.HIGH_DENSITY_GUARD || {};
-    var maxVisibleTex = frameHighDensity
-      ? (hdCfg.GROUND_ZONE_MAX_VISIBLE || 8)
-      : 9999;
+    var maxVisibleTex = frameSevereLowPerf
+      ? (hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE || 4)
+      : (frameHighDensity ? (hdCfg.GROUND_ZONE_MAX_VISIBLE || 6) : 9999);
     var noOverlapR = frameHighDensity ? (hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 78) : 0;
     var noOverlapRSq = noOverlapR * noOverlapR;
     var drawnCentersCount = 0;
@@ -2051,6 +2052,9 @@
 
   // ---- 辅助：灼伤火晕与感电青紫跳动电弧（高密度下跳过小怪次级描边以保真机 55+ FPS，完整保留 Boss/坦克/冲锋） ----
   function drawEnemyStatusVfx(c, cx, cy, r, e) {
+    if (frameSevereLowPerf && r <= 30 && !(e && e.isElite)) {
+      return;
+    }
     if (frameHighDensity && r <= 13) {
       return;
     }
@@ -2103,6 +2107,9 @@
 
   // ---- 辅助：被冰霜新星减速的怪物通透冰晶外壳 + 白色高光斜切面（无 shadowBlur） ----
   function drawFrozenCrystalShell(c, cx, cy, r, seedId, isMax) {
+    if (frameSevereLowPerf && r <= 30) {
+      return;
+    }
     if ((frameHighDensity || frameUltraDensity) && r <= 13) {
       return;
     }
@@ -2630,7 +2637,8 @@
       var baseHalfW = 2.2 * sc;
       var guardHalfW = 5.6 * sc;
 
-      // 1. 剑气弧形拖尾：移动端/高密度/低帧模式下合并为 2 层 8 段流光（砍掉 65% 多边形路径计算，视觉高对比无损）
+      // 1. 剑气弧形拖尾：极端低帧跳过拖尾只绘清晰径向飞剑；移动/高密度/低帧合并为 2 层 8 段流光
+      if (!frameSevereLowPerf) {
       var compactTrail = frameIsMobile || frameHighDensity || frameIsLowPerf;
       var effTrailSegs = compactTrail
         ? Math.min(trailSegs, (cfg.PERF_GUARD && cfg.PERF_GUARD.COMPACT_SWORD_TRAIL_SEGS) || 8)
@@ -2688,6 +2696,7 @@
         isMax ? swordCfg.maxTrailCoreColor : swordCfg.trailCoreColor
       );
       c.restore();
+      }
 
       // 2. 径向放射状飞剑本体：
       //    先平移到轨道点 (player.x + cos(angle)*r, player.y + sin(angle)*r)，
@@ -3590,7 +3599,8 @@
       var ptCount = ptPool.activeCount;
       var hasDust = false;
 
-      // Pass 1：脚步扬尘微粒（自然柔和淡尘，使用 source-over）
+      // Pass 1：脚步扬尘微粒（极端低帧跳过扬尘微粒，保真机流畅）
+      if (!frameSevereLowPerf) {
       c.save();
       c.globalCompositeOperation = 'source-over';
       for (var d = 0; d < ptCount; d++) {
@@ -3616,6 +3626,7 @@
         c.fill();
       }
       c.restore();
+      }
 
       // Pass 2：全部战斗发光粒子（lighter 叠光，零 shadowBlur，受单帧 lighter 预算约束；移动/高密度启用快速矩形火花）
       var fastSparkRect = !!(
@@ -4272,16 +4283,19 @@
       var hdCfg = cfg.HIGH_DENSITY_GUARD || {};
       var isLowPerf = !!(state && state.perf && state.perf.lowPerfMode);
       frameIsLowPerf = isLowPerf;
+      frameSevereLowPerf = !!(state && state.perf && state.perf.severeLowFpsMode);
       frameIsMobile = !!(state && state.perf && state.perf.isMobile);
       frameHighDensity = !!(state && state.perf && state.perf.highDensityMode);
       frameUltraDensity = !!(state && state.perf && state.perf.ultraDensityMode);
       frameLighterCalls = 0;
       frameGroundZoneTextures = 0;
-      frameLighterBudget = frameUltraDensity && hdCfg.ULTRA_MAX_LIGHTER_CALLS > 0
-        ? hdCfg.ULTRA_MAX_LIGHTER_CALLS
-        : ((frameHighDensity || isLowPerf) && hdCfg.MAX_LIGHTER_CALLS_PER_FRAME > 0
-          ? hdCfg.MAX_LIGHTER_CALLS_PER_FRAME
-          : 9999);
+      frameLighterBudget = frameSevereLowPerf && hdCfg.SEVERE_MAX_LIGHTER_CALLS > 0
+        ? hdCfg.SEVERE_MAX_LIGHTER_CALLS
+        : (frameUltraDensity && hdCfg.ULTRA_MAX_LIGHTER_CALLS > 0
+          ? hdCfg.ULTRA_MAX_LIGHTER_CALLS
+          : ((frameHighDensity || isLowPerf) && hdCfg.MAX_LIGHTER_CALLS_PER_FRAME > 0
+            ? hdCfg.MAX_LIGHTER_CALLS_PER_FRAME
+            : 9999));
 
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       ctx.globalAlpha = 1;

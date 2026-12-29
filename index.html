@@ -203,6 +203,7 @@
             <span id="upgrade-kicker" class="upgrade-kicker">LEVEL UP!</span>
             <h2 id="upgrade-title">升级至 Lv.2 · 选择一项强化</h2>
           </div>
+          <div id="upgrade-synergy-bar" class="upgrade-synergy-bar" aria-label="武器羁绊进度"></div>
           <div id="upgrade-cards" class="upgrade-cards"></div>
           <button id="btn-chest-reroll" class="chest-reroll-btn is-hidden" type="button">看广告刷新奖励（本局剩余 1 次）</button>
           <div class="upgrade-tip">点击卡牌或按 1 / 2 / 3 立即生效</div>
@@ -215,6 +216,7 @@
           <h2 id="pause-title">战斗已暂停</h2>
           <p id="pause-summary" class="pause-summary">第 1 关 · 剩余 03:00 · 已击杀 0</p>
           <p id="pause-atk-bonus" class="pause-atk">永久攻击加成：+0%</p>
+          <div id="pause-synergy-wrap" class="pause-synergy-wrap is-hidden" aria-label="武器羁绊进度"></div>
           <button id="btn-resume" class="primary-btn" type="button">继续战斗</button>
         </div>
       </div>
@@ -266,6 +268,7 @@
           <div id="result-codex-badge" class="result-codex-badge is-hidden"></div>
           <div id="result-progress-hint" class="result-progress-hint is-hidden"></div>
           <div id="result-advice-tip" class="result-advice-tip is-hidden"></div>
+          <div id="result-next-unlock" class="result-next-unlock is-hidden" aria-label="下一解锁目标"></div>
           <div id="result-quests-wrap" class="daily-quests-box is-compact" aria-label="今日挑战进度"></div>
           <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">看广告领下局赐福：开局免费三选一</button>
           <div id="result-blessing-status" class="result-blessing-status is-hidden">已领取下局赐福：下局开局立刻免费三选一！</div>
@@ -281,8 +284,8 @@
       <div id="poster-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="poster-title">
         <div class="modal-panel poster-panel">
           <h2 id="poster-title" class="poster-title">橘猫割草 · 战绩战报</h2>
-          <img id="poster-preview-img" class="poster-preview-img" alt="战报分享图">
-          <div class="poster-tip">长按图片或点击下方按钮保存分享给好友</div>
+          <canvas id="poster-preview-canvas" class="poster-preview-canvas" width="540" height="720" aria-label="战报分享图"></canvas>
+          <div class="poster-tip">实时高清预览 · 点击下方按钮导出 PNG 保存分享</div>
           <div class="modal-actions">
             <button id="btn-poster-download" class="primary-btn" type="button">保存战报图片</button>
             <button id="btn-poster-close" class="secondary-btn" type="button">关闭</button>
