@@ -769,6 +769,9 @@
     if (!state || !state.camera) {
       return;
     }
+    if (state.settings && state.settings.screenShake === false) {
+      return;
+    }
     var cam = state.camera;
     var curRemainingStrength = cam.shakeDuration > 0 && cam.shakeTimer > 0
       ? cam.shakeIntensity * (cam.shakeTimer / cam.shakeDuration)

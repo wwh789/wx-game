@@ -57,6 +57,38 @@
   var readyFullscreenBtnEl = null;
   var readyBlessingBadgeEl = null;
   var readyStartBtnEl = null;
+  var lobbyHeroFormTagEl = null;
+  var lobbyStageThumbEl = null;
+  var lobbyStageBossEl = null;
+  var lobbyStageProgressEl = null;
+  var lobbyCheckInDotEl = null;
+  var lobbyCheckInLabelEl = null;
+  var lobbyCheckInSubEl = null;
+  var lobbyRecordsSubEl = null;
+  var lobbyQuestsDotEl = null;
+  var lobbyQuestsSubEl = null;
+  var openStageSelectBtnEl = null;
+  var openQuestsBtnEl = null;
+  var openSettingsBtnEl = null;
+
+  var stageSelectModalEl = null;
+  var stageSelectProgressEl = null;
+  var stageSelectGridEl = null;
+  var stageSelectCloseBtnEl = null;
+
+  var questsModalEl = null;
+  var questsCloseBtnEl = null;
+
+  var settingsModalEl = null;
+  var setAudioBtnEl = null;
+  var setFpsBtnEl = null;
+  var setShakeBtnEl = null;
+  var setPerfBtnEl = null;
+  var setFullscreenBtnEl = null;
+  var settingsCloseBtnEl = null;
+
+  var pauseLobbyBtnEl = null;
+  var resultLobbyBtnEl = null;
 
   var recordsModalEl = null;
   var recordsTotalStarsEl = null;
@@ -133,6 +165,9 @@
   var onClaimDailyQuestCb = null;
   var onReadyStartCb = null;
   var onReadySwitchStageCb = null;
+  var onReadySelectStageCb = null;
+  var onReturnToLobbyCb = null;
+  var onUpdateSettingsCb = null;
   var reviveLoading = false;
   var reviveTimerId = 0;
   var rerollLoading = false;
@@ -927,8 +962,14 @@
       onClaimDailyQuestCb = cbs.onClaimDailyQuest || null;
       onReadyStartCb = cbs.onReadyStart || null;
       onReadySwitchStageCb = cbs.onReadySwitchStage || null;
+      onReadySelectStageCb = cbs.onReadySelectStage || null;
+      onReturnToLobbyCb = cbs.onReturnToLobby || null;
+      onUpdateSettingsCb = cbs.onUpdateSettings || null;
       lastUiStateRef = state;
-      showFps = Game.CONFIG.HUD.DEFAULT_SHOW_FPS;
+      showFps = state && state.settings ? state.settings.showFps !== false : Game.CONFIG.HUD.DEFAULT_SHOW_FPS;
+      if (state && state.settings && state.settings.muted && Game.Audio && !Game.Audio.isMuted()) {
+        Game.Audio.toggleMuted();
+      }
 
       expFillEl = document.getElementById('exp-bar-fill');
       levelEl = document.getElementById('hud-level');
@@ -996,6 +1037,38 @@
       readyFullscreenBtnEl = document.getElementById('btn-ready-fullscreen');
       readyBlessingBadgeEl = document.getElementById('ready-blessing-badge');
       readyStartBtnEl = document.getElementById('btn-ready-start');
+      lobbyHeroFormTagEl = document.getElementById('lobby-hero-form-tag');
+      lobbyStageThumbEl = document.getElementById('lobby-stage-thumb');
+      lobbyStageBossEl = document.getElementById('lobby-stage-boss');
+      lobbyStageProgressEl = document.getElementById('lobby-stage-progress');
+      lobbyCheckInDotEl = document.getElementById('lobby-checkin-dot');
+      lobbyCheckInLabelEl = document.getElementById('lobby-checkin-label');
+      lobbyCheckInSubEl = document.getElementById('lobby-checkin-sub');
+      lobbyRecordsSubEl = document.getElementById('lobby-records-sub');
+      lobbyQuestsDotEl = document.getElementById('lobby-quests-dot');
+      lobbyQuestsSubEl = document.getElementById('lobby-quests-sub');
+      openStageSelectBtnEl = document.getElementById('btn-open-stage-select');
+      openQuestsBtnEl = document.getElementById('btn-open-quests');
+      openSettingsBtnEl = document.getElementById('btn-open-settings');
+
+      stageSelectModalEl = document.getElementById('stage-select-modal');
+      stageSelectProgressEl = document.getElementById('stage-select-progress');
+      stageSelectGridEl = document.getElementById('stage-select-grid');
+      stageSelectCloseBtnEl = document.getElementById('btn-stage-select-close');
+
+      questsModalEl = document.getElementById('quests-modal');
+      questsCloseBtnEl = document.getElementById('btn-quests-close');
+
+      settingsModalEl = document.getElementById('settings-modal');
+      setAudioBtnEl = document.getElementById('btn-set-audio');
+      setFpsBtnEl = document.getElementById('btn-set-fps');
+      setShakeBtnEl = document.getElementById('btn-set-shake');
+      setPerfBtnEl = document.getElementById('btn-set-perf');
+      setFullscreenBtnEl = document.getElementById('btn-set-fullscreen');
+      settingsCloseBtnEl = document.getElementById('btn-settings-close');
+
+      pauseLobbyBtnEl = document.getElementById('btn-pause-lobby');
+      resultLobbyBtnEl = document.getElementById('btn-result-lobby');
 
       recordsModalEl = document.getElementById('records-modal');
       recordsTotalStarsEl = document.getElementById('records-total-stars');
@@ -1083,6 +1156,9 @@
       blockHudPassthrough(resultModalEl, false);
       blockHudPassthrough(recordsModalEl, false);
       blockHudPassthrough(posterModalEl, false);
+      blockHudPassthrough(stageSelectModalEl, false);
+      blockHudPassthrough(questsModalEl, false);
+      blockHudPassthrough(settingsModalEl, false);
 
       function getTodayKeyLocal() {
         var d = new Date();
@@ -1358,28 +1434,258 @@
         });
       }
 
+      function requestFullscreenToggle(triggerBtn) {
+        var docEl = document.documentElement;
+        try {
+          if (!document.fullscreenElement && docEl.requestFullscreen) {
+            var p = docEl.requestFullscreen();
+            if (p && p.catch) {
+              p.catch(function () {
+                if (triggerBtn) triggerBtn.textContent = '可加主屏';
+              });
+            }
+          } else if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen();
+          } else if (triggerBtn) {
+            triggerBtn.textContent = '可加主屏';
+          }
+        } catch (err) {
+          if (triggerBtn) triggerBtn.textContent = '可加主屏';
+        }
+      }
+
+      function closeTopOverlayModal() {
+        var overlays = [posterModalEl, settingsModalEl, questsModalEl, stageSelectModalEl, recordsModalEl];
+        for (var oi = 0; oi < overlays.length; oi++) {
+          if (overlays[oi] && !overlays[oi].classList.contains('is-hidden')) {
+            overlays[oi].classList.add('is-hidden');
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function openStageSelectModal(st) {
+        if (!stageSelectModalEl) return;
+        var s = st || lastUiStateRef || state;
+        var meta = (s && s.meta) || {};
+        var stages = Game.CONFIG.STAGES || [];
+        var curStage = meta.currentStage || 1;
+        var maxUnlocked = Math.min(stages.length, Math.max(1, meta.maxUnlockedStage || 1));
+        var starsMap = meta.stageStars || {};
+        if (stageSelectProgressEl) {
+          stageSelectProgressEl.textContent = '已解锁 ' + maxUnlocked + ' / ' + stages.length + ' 关';
+        }
+        if (stageSelectGridEl) {
+          var gHtml = '';
+          for (var si = 0; si < stages.length; si++) {
+            var stItem = stages[si];
+            var stNum = stItem.stage;
+            var unlocked = stNum <= maxUnlocked;
+            var isCur = stNum === curStage;
+            var stStars = starsMap[String(stNum)] || 0;
+            var starLine = unlocked
+              ? (stStars > 0 ? ('★'.repeat(stStars) + '☆'.repeat(3 - stStars)) : '尚未通关')
+              : ('🔒 通关第 ' + (stNum - 1) + ' 关解锁');
+            gHtml +=
+              '<button class="stage-card-btn' + (isCur ? ' is-selected' : '') + (unlocked ? '' : ' is-locked') + '" type="button" data-stage="' + stNum + '"' + (unlocked ? '' : ' disabled') + '>' +
+              '<div class="stage-card-top"><span class="stage-card-num">STAGE ' + stNum + '</span><span class="stage-card-stars">' + starLine + '</span></div>' +
+              '<div class="stage-card-name">' + stItem.arenaName + '</div>' +
+              '<div class="stage-card-boss">Boss · ' + stItem.bossName + '</div>' +
+              '</button>';
+          }
+          stageSelectGridEl.innerHTML = gHtml;
+        }
+        stageSelectModalEl.classList.remove('is-hidden');
+      }
+
+      function syncSettingsModal(st) {
+        var s = st || lastUiStateRef || state;
+        var cfgS = (s && s.settings) || { muted: false, showFps: true, screenShake: true, perfMode: 'auto' };
+        var isMutedNow = Game.Audio ? Game.Audio.isMuted() : !!cfgS.muted;
+        if (setAudioBtnEl) {
+          setAudioBtnEl.textContent = isMutedNow ? '已静音' : '开启';
+          setAudioBtnEl.classList.toggle('is-on', !isMutedNow);
+        }
+        if (setFpsBtnEl) {
+          setFpsBtnEl.textContent = showFps ? '开启' : '隐藏';
+          setFpsBtnEl.classList.toggle('is-on', !!showFps);
+        }
+        if (setShakeBtnEl) {
+          var shakeOn = cfgS.screenShake !== false;
+          setShakeBtnEl.textContent = shakeOn ? '开启' : '关闭';
+          setShakeBtnEl.classList.toggle('is-on', shakeOn);
+        }
+        if (setPerfBtnEl) {
+          var isEco = cfgS.perfMode === 'eco';
+          setPerfBtnEl.textContent = isEco ? '极致省电' : '自动降载';
+          setPerfBtnEl.classList.toggle('is-on', !isEco);
+        }
+      }
+
+      function openSettingsModal(st) {
+        if (!settingsModalEl) return;
+        syncSettingsModal(st);
+        settingsModalEl.classList.remove('is-hidden');
+      }
+
+      function openQuestsModal(st) {
+        if (!questsModalEl) return;
+        if (readyQuestsWrapEl && Game.Main && Game.Main.getRetentionSummary) {
+          readyQuestsWrapEl.innerHTML = buildDailyQuestsHtml(Game.Main.getRetentionSummary(), '今日挑战');
+        }
+        questsModalEl.classList.remove('is-hidden');
+      }
+
+      if (openStageSelectBtnEl) {
+        openStageSelectBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        openStageSelectBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          openStageSelectModal(lastUiStateRef || state);
+        });
+      }
+      if (stageSelectGridEl) {
+        stageSelectGridEl.addEventListener('pointerdown', stopPointerPropagation);
+        stageSelectGridEl.addEventListener('click', function (e) {
+          var t = e.target;
+          while (t && t !== stageSelectGridEl) {
+            if (t.getAttribute && t.getAttribute('data-stage')) {
+              e.stopPropagation();
+              var num = parseInt(t.getAttribute('data-stage'), 10);
+              if (!isNaN(num) && onReadySelectStageCb) {
+                onReadySelectStageCb(num);
+              }
+              if (stageSelectModalEl) stageSelectModalEl.classList.add('is-hidden');
+              return;
+            }
+            t = t.parentNode;
+          }
+        });
+      }
+      if (stageSelectCloseBtnEl) {
+        stageSelectCloseBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        stageSelectCloseBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (stageSelectModalEl) stageSelectModalEl.classList.add('is-hidden');
+        });
+      }
+      if (stageSelectModalEl) {
+        stageSelectModalEl.addEventListener('click', function (e) {
+          if (e.target === stageSelectModalEl) stageSelectModalEl.classList.add('is-hidden');
+        });
+      }
+
+      if (openQuestsBtnEl) {
+        openQuestsBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        openQuestsBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          openQuestsModal(lastUiStateRef || state);
+        });
+      }
+      if (questsCloseBtnEl) {
+        questsCloseBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        questsCloseBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (questsModalEl) questsModalEl.classList.add('is-hidden');
+        });
+      }
+      if (questsModalEl) {
+        questsModalEl.addEventListener('click', function (e) {
+          if (e.target === questsModalEl) questsModalEl.classList.add('is-hidden');
+        });
+      }
+
+      if (openSettingsBtnEl) {
+        openSettingsBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        openSettingsBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          openSettingsModal(lastUiStateRef || state);
+        });
+      }
+      if (setAudioBtnEl) {
+        setAudioBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        setAudioBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var nextMuted = Game.Audio ? !Game.Audio.isMuted() : true;
+          if (onUpdateSettingsCb) onUpdateSettingsCb({ muted: nextMuted });
+          syncMuteButton();
+          syncSettingsModal(lastUiStateRef || state);
+        });
+      }
+      if (setFpsBtnEl) {
+        setFpsBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        setFpsBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          showFps = !showFps;
+          lastFpsText = '';
+          if (onUpdateSettingsCb) onUpdateSettingsCb({ showFps: showFps });
+          renderTopHud(lastUiStateRef || state);
+          syncSettingsModal(lastUiStateRef || state);
+        });
+      }
+      if (setShakeBtnEl) {
+        setShakeBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        setShakeBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var curS = (lastUiStateRef && lastUiStateRef.settings) || (state && state.settings) || {};
+          if (onUpdateSettingsCb) onUpdateSettingsCb({ screenShake: curS.screenShake === false });
+          syncSettingsModal(lastUiStateRef || state);
+        });
+      }
+      if (setPerfBtnEl) {
+        setPerfBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        setPerfBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var curS2 = (lastUiStateRef && lastUiStateRef.settings) || (state && state.settings) || {};
+          var nextMode = curS2.perfMode === 'eco' ? 'auto' : 'eco';
+          if (onUpdateSettingsCb) onUpdateSettingsCb({ perfMode: nextMode });
+          syncSettingsModal(lastUiStateRef || state);
+        });
+      }
+      if (setFullscreenBtnEl) {
+        setFullscreenBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        setFullscreenBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          requestFullscreenToggle(setFullscreenBtnEl);
+        });
+      }
+      if (settingsCloseBtnEl) {
+        settingsCloseBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        settingsCloseBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (settingsModalEl) settingsModalEl.classList.add('is-hidden');
+        });
+      }
+      if (settingsModalEl) {
+        settingsModalEl.addEventListener('click', function (e) {
+          if (e.target === settingsModalEl) settingsModalEl.classList.add('is-hidden');
+        });
+      }
+
+      if (pauseLobbyBtnEl) {
+        pauseLobbyBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        pauseLobbyBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          pauseLobbyBtnEl.blur();
+          if (onReturnToLobbyCb) onReturnToLobbyCb();
+        });
+      }
+      if (resultLobbyBtnEl) {
+        resultLobbyBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        resultLobbyBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          resultLobbyBtnEl.blur();
+          if (isResultInputGuarded()) return;
+          if (onReturnToLobbyCb) onReturnToLobbyCb();
+        });
+      }
+
       if (readyFullscreenBtnEl) {
         readyFullscreenBtnEl.addEventListener('pointerdown', stopPointerPropagation);
         readyFullscreenBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           readyFullscreenBtnEl.blur();
-          var docEl = document.documentElement;
-          try {
-            if (!document.fullscreenElement && docEl.requestFullscreen) {
-              var p = docEl.requestFullscreen();
-              if (p && p.catch) {
-                p.catch(function () {
-                  readyFullscreenBtnEl.textContent = '可添加到主屏全屏';
-                });
-              }
-            } else if (document.fullscreenElement && document.exitFullscreen) {
-              document.exitFullscreen();
-            } else {
-              readyFullscreenBtnEl.textContent = '可添加到主屏全屏';
-            }
-          } catch (err) {
-            readyFullscreenBtnEl.textContent = '可添加到主屏全屏';
-          }
+          requestFullscreenToggle(readyFullscreenBtnEl);
         });
       }
 
@@ -1441,20 +1747,12 @@
       if (gameStageEl) {
         gameStageEl.addEventListener('click', function (e) {
           if (e.target !== gameStageEl) return;
-          if (posterModalEl && !posterModalEl.classList.contains('is-hidden')) {
-            posterModalEl.classList.add('is-hidden');
-          } else if (recordsModalEl && !recordsModalEl.classList.contains('is-hidden')) {
-            recordsModalEl.classList.add('is-hidden');
-          }
+          closeTopOverlayModal();
         });
       }
       document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
-          if (posterModalEl && !posterModalEl.classList.contains('is-hidden')) {
-            posterModalEl.classList.add('is-hidden');
-          } else if (recordsModalEl && !recordsModalEl.classList.contains('is-hidden')) {
-            recordsModalEl.classList.add('is-hidden');
-          }
+          closeTopOverlayModal();
         }
       });
 
@@ -1814,6 +2112,25 @@
       if (readyStageNameEl) {
         readyStageNameEl.textContent = '第 ' + curStage + ' 关 · ' + stageInfo.arenaName;
       }
+      if (lobbyStageBossEl) {
+        lobbyStageBossEl.textContent = '关底 Boss：' + (stageInfo.bossName || '暗影猫王');
+      }
+      if (lobbyStageThumbEl && stageInfo.mapTile) {
+        lobbyStageThumbEl.style.backgroundImage = 'url("' + stageInfo.mapTile + '")';
+      }
+      if (lobbyStageProgressEl) {
+        lobbyStageProgressEl.textContent = maxUnlocked + '/' + totalStages;
+      }
+      if (lobbyHeroFormTagEl) {
+        var unlockedForms = (meta.codex && meta.codex.forms && meta.codex.forms.length) ? meta.codex.forms : [0];
+        var highestFormIdx = 0;
+        for (var hf = 0; hf < unlockedForms.length; hf++) {
+          if (unlockedForms[hf] > highestFormIdx) highestFormIdx = unlockedForms[hf];
+        }
+        var evoListL = Game.CONFIG.EVOLUTION_STAGES || [];
+        var formNameL = (evoListL[highestFormIdx] && evoListL[highestFormIdx].name) || '橘小侠';
+        lobbyHeroFormTagEl.textContent = '🐾 最高形态 · ' + formNameL;
+      }
       if (readyStageStarsEl) {
         readyStageStarsEl.textContent = bestStars > 0
           ? '历史最高：' + '★'.repeat(bestStars) + '☆'.repeat(Math.max(0, 3 - bestStars))
@@ -1827,24 +2144,29 @@
       }
       if (readyAtkBonusEl) {
         var capPctReady = (Game.CONFIG && Game.CONFIG.META_ATTACK_CAP_PCT) || 24;
-        var capHint = isAtkAtCap(state) ? '（已达封顶，溢出转碎片/刷新券）' : ('（封顶 +' + capPctReady + '%）');
+        var capHint = isAtkAtCap(state) ? '（已封顶）' : ('（封顶+' + capPctReady + '%）');
         var shardsNow = meta.catShards || 0;
         var ticketsNow = meta.bonusRerolls || 0;
         var extraMeta = (shardsNow > 0 || ticketsNow > 0)
-          ? (' · 🐾碎片 ' + shardsNow + (ticketsNow > 0 ? (' · 🎟刷新券 ' + ticketsNow) : ''))
+          ? (' · 🐾' + shardsNow + (ticketsNow > 0 ? (' · 🎟' + ticketsNow) : ''))
           : '';
-        readyAtkBonusEl.textContent =
-          '攻击加成：+' + atkPct + '%' + capHint + extraMeta;
+        readyAtkBonusEl.textContent = '⚔ +' + atkPct + '%' + capHint + extraMeta;
       }
       if (readyCheckInBtnEl) {
         readyCheckInBtnEl.disabled = checkedToday;
         readyCheckInBtnEl.classList.toggle('is-accent', !checkedToday);
-        readyCheckInBtnEl.textContent = checkedToday
-          ? '今日已签到 · 连签 ' + (meta.checkInStreak || 1) + ' 天'
-          : '每日签到 · 领今日赐福';
       }
-      if (readyRecordsBtnEl) {
-        readyRecordsBtnEl.textContent = '★ ' + totalStars + '/' + (totalStages * 3) + ' · 战绩图鉴';
+      if (lobbyCheckInDotEl) {
+        lobbyCheckInDotEl.classList.toggle('is-hidden', checkedToday);
+      }
+      if (lobbyCheckInLabelEl) {
+        lobbyCheckInLabelEl.textContent = checkedToday ? '已签到' : '签到';
+      }
+      if (lobbyCheckInSubEl) {
+        lobbyCheckInSubEl.textContent = checkedToday ? ('连签' + (meta.checkInStreak || 1) + '天') : '领赐福';
+      }
+      if (lobbyRecordsSubEl) {
+        lobbyRecordsSubEl.textContent = '★ ' + totalStars + '/' + (totalStages * 3);
       }
       if (Game.Main && Game.Main.getRetentionSummary) {
         var retSum = Game.Main.getRetentionSummary();
@@ -1853,11 +2175,22 @@
           if (stInfo.nextMilestone) {
             var diffSt = Math.max(1, stInfo.nextMilestone.stars - stInfo.totalStars);
             readyStarPerkEl.textContent =
-              '星级天赋 ' + stInfo.unlockedCount + '/' + stInfo.totalCount +
-              ' · 再得 ' + diffSt + '★ 解锁【' + stInfo.nextMilestone.title + '(' + stInfo.nextMilestone.desc + ')】';
+              '★ 下一天赋【' + stInfo.nextMilestone.title + '】还差 ' + diffSt + '★（' + stInfo.totalStars + '/' + stInfo.nextMilestone.stars + '）';
           } else {
-            readyStarPerkEl.textContent = '猫神殿星级天赋已全部解锁（' + stInfo.unlockedCount + '/' + stInfo.totalCount + '）！';
+            readyStarPerkEl.textContent = '★ 猫神殿 30 星级天赋已全部解锁！';
           }
+        }
+        if (lobbyQuestsDotEl) {
+          lobbyQuestsDotEl.classList.toggle('is-hidden', !(retSum.claimableQuestCount > 0));
+        }
+        if (lobbyQuestsSubEl) {
+          var doneQ = 0;
+          for (var qi = 0; qi < retSum.quests.length; qi++) {
+            if (retSum.quests[qi].done) doneQ += 1;
+          }
+          lobbyQuestsSubEl.textContent = retSum.claimableQuestCount > 0
+            ? ('可领 ' + retSum.claimableQuestCount)
+            : (doneQ + '/' + retSum.quests.length);
         }
         if (readyQuestsWrapEl) {
           readyQuestsWrapEl.innerHTML = buildDailyQuestsHtml(retSum, '今日挑战');
@@ -1866,21 +2199,21 @@
       if (readyBlessingBadgeEl) {
         readyBlessingBadgeEl.classList.toggle('is-hidden', !hasBlessing);
         if (hasBlessing) {
-          readyBlessingBadgeEl.textContent = blessingCnt > 1
-            ? '开局双倍赐福已激活：进场免费 ' + blessingCnt + ' 次三选一'
-            : '下局开局赐福已激活：进场免费三选一';
+          readyBlessingBadgeEl.textContent = '✨ 开局赐福已激活：进场免费三选一';
         }
       }
       if (readyStartBtnEl) {
-        readyStartBtnEl.textContent = '开始第 ' + curStage + ' 关';
+        readyStartBtnEl.textContent = '⚔ 开始第 ' + curStage + ' 关';
       }
       readyModalEl.classList.remove('is-hidden');
     },
 
     hideReadyModal: function () {
-      if (readyModalEl) {
-        readyModalEl.classList.add('is-hidden');
-      }
+      if (readyModalEl) readyModalEl.classList.add('is-hidden');
+      if (stageSelectModalEl) stageSelectModalEl.classList.add('is-hidden');
+      if (questsModalEl) questsModalEl.classList.add('is-hidden');
+      if (settingsModalEl) settingsModalEl.classList.add('is-hidden');
+      if (recordsModalEl) recordsModalEl.classList.add('is-hidden');
     },
 
     showUpgradeModal: function (state, choices, source, options) {

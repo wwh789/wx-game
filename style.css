@@ -1752,9 +1752,436 @@ body {
   display: none;
 }
 
-/* ---- v1.9 轻量关卡准备确认层（零毛玻璃纯静态遮罩） ---- */
+/* ---- v2.7 正式游戏前台大厅 & 选关/任务/设置子弹窗（统一暖橘猫咪画风，零毛玻璃，适配 360x640~450x800 安全区） ---- */
+.lobby-backdrop {
+  background: radial-gradient(circle at 50% 24%, rgba(62, 34, 24, 0.94) 0%, rgba(16, 12, 26, 0.97) 58%, rgba(8, 8, 16, 0.99) 100%);
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 32;
+}
+
+.lobby-shell {
+  position: relative;
+  width: 100%;
+  max-width: 396px;
+  height: 100%;
+  max-height: 760px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 13px 10px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(38, 25, 48, 0.96) 0%, rgba(18, 13, 28, 0.98) 65%, rgba(11, 10, 20, 0.99) 100%);
+  border: 1.5px solid rgba(255, 198, 102, 0.54);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 224, 152, 0.20);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  text-align: center;
+}
+
+.lobby-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lobby-power-pill {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 10.5px;
+  border-radius: 999px;
+  background: rgba(48, 28, 14, 0.90);
+  border: 1px solid rgba(255, 198, 96, 0.52);
+  color: #ffe7a8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.lobby-gear-btn {
+  width: 28px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 204, 118, 0.52);
+  background: rgba(34, 24, 46, 0.94);
+  color: #ffe6a8;
+  font: 700 14px/1 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lobby-gear-btn:active {
+  transform: scale(0.94);
+}
+
+.lobby-hero-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 0 0;
+}
+
+.lobby-game-title {
+  margin: 4px 0 2px;
+  font: 900 32px/1.1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 3px;
+  color: #fff2c2;
+  text-shadow: 0 3px 0 #8a3a0e, 0 6px 18px rgba(255, 152, 42, 0.45);
+}
+
+.lobby-subtitle {
+  font: 600 11px/1.25 system-ui, -apple-system, sans-serif;
+  color: rgba(255, 224, 174, 0.80);
+  margin-bottom: 4px;
+}
+
+.lobby-cat-pedestal {
+  position: relative;
+  width: 156px;
+  height: 126px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lobby-cat-aura {
+  position: absolute;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 186, 72, 0.36) 0%, rgba(255, 134, 44, 0.12) 56%, rgba(255, 134, 44, 0) 74%);
+  pointer-events: none;
+}
+
+.lobby-cat-ring {
+  position: absolute;
+  bottom: 18px;
+  width: 112px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 212, 108, 0.78);
+  background: radial-gradient(ellipse at center, rgba(255, 194, 78, 0.24) 0%, rgba(255, 146, 48, 0.04) 75%);
+  box-shadow: 0 0 16px rgba(255, 180, 62, 0.38);
+}
+
+@keyframes lobbyCatIdle {
+  0%, 24.9% { background-position: 0% 0; }
+  25%, 49.9% { background-position: 33.333% 0; }
+  50%, 74.9% { background-position: 66.666% 0; }
+  75%, 100% { background-position: 100% 0; }
+}
+
+.lobby-cat-sprite {
+  position: relative;
+  z-index: 2;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 12px;
+  background-image: url("assets/sprites/cat_lv1.png");
+  background-size: 400% 100%;
+  background-repeat: no-repeat;
+  animation: lobbyCatIdle 0.76s linear infinite;
+}
+
+.lobby-hero-form-tag {
+  position: absolute;
+  bottom: 0;
+  z-index: 3;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(64, 34, 16, 0.94) 0%, rgba(42, 22, 14, 0.94) 100%);
+  border: 1px solid rgba(255, 206, 102, 0.65);
+  color: #ffe8a6;
+  font: 700 10.5px/1.25 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+}
+
+.lobby-stage-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 12px;
+  background: rgba(20, 15, 32, 0.92);
+  border: 1.5px solid rgba(255, 198, 102, 0.36);
+}
+
+.lobby-stage-thumb {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  border: 1.5px solid rgba(255, 208, 118, 0.56);
+  background-color: #161824;
+  background-size: cover;
+  background-position: center;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.55);
+}
+
+.lobby-stage-main {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.lobby-stage-boss {
+  font: 600 10.5px/1.25 system-ui, -apple-system, sans-serif;
+  color: #ffc58f;
+  margin-top: 1px;
+}
+
+.lobby-start-btn {
+  width: 100%;
+  min-height: 48px;
+  font-size: 16.5px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  background: linear-gradient(180deg, #ffb845 0%, #ef7c1e 100%);
+  border: 1.5px solid #ffe49c;
+  color: #2c1204;
+  box-shadow: 0 6px 20px rgba(240, 128, 32, 0.45), inset 0 1px 0 rgba(255, 248, 214, 0.72);
+}
+
+.lobby-dock {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lobby-dock-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5px;
+  padding: 7px 4px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 198, 110, 0.34);
+  background: linear-gradient(180deg, rgba(36, 26, 52, 0.94) 0%, rgba(20, 15, 32, 0.96) 100%);
+  color: #fff3db;
+  cursor: pointer;
+}
+
+.lobby-dock-btn.is-accent {
+  border-color: rgba(255, 206, 92, 0.76);
+  background: linear-gradient(180deg, rgba(72, 44, 18, 0.94) 0%, rgba(38, 22, 12, 0.96) 100%);
+}
+
+.lobby-dock-btn:disabled {
+  opacity: 0.74;
+  cursor: default;
+}
+
+.lobby-dock-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.lobby-dock-icon {
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.lobby-dock-label {
+  font: 700 11.5px/1.15 system-ui, -apple-system, sans-serif;
+  color: #fff5df;
+}
+
+.lobby-dock-sub {
+  font: 600 9.5px/1.1 ui-monospace, Menlo, monospace;
+  color: #ffd68c;
+  white-space: nowrap;
+}
+
+.lobby-dot {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4757;
+  border: 1.5px solid #fff2f2;
+  box-shadow: 0 0 8px rgba(255, 71, 87, 0.85);
+}
+
+.lobby-dot.is-hidden {
+  display: none;
+}
+
+#stage-select-modal,
+#quests-modal,
+#settings-modal {
+  z-index: 40;
+}
+
+.stage-select-panel,
+.quests-panel,
+.settings-panel {
+  padding: 15px 14px 14px;
+  max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.stage-select-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.stage-card-btn {
+  text-align: left;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 198, 108, 0.34);
+  background: rgba(20, 15, 32, 0.92);
+  color: #fff4df;
+  cursor: pointer;
+}
+
+.stage-card-btn.is-selected {
+  border-color: #ffd45e;
+  background: linear-gradient(180deg, rgba(72, 46, 18, 0.94) 0%, rgba(36, 22, 14, 0.96) 100%);
+  box-shadow: 0 0 12px rgba(255, 198, 72, 0.36);
+}
+
+.stage-card-btn.is-locked {
+  opacity: 0.56;
+  cursor: not-allowed;
+  border-color: rgba(150, 160, 184, 0.24);
+}
+
+.stage-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font: 800 9.5px/1.1 ui-monospace, Menlo, monospace;
+}
+
+.stage-card-num {
+  color: #ffbe66;
+}
+
+.stage-card-stars {
+  color: #ffd85c;
+  font-size: 9.5px;
+}
+
+.stage-card-name {
+  margin-top: 3px;
+  font: 700 12px/1.2 system-ui, -apple-system, sans-serif;
+  color: #fff8eb;
+}
+
+.stage-card-boss {
+  margin-top: 2px;
+  font: 600 10px/1.2 system-ui, -apple-system, sans-serif;
+  color: rgba(255, 208, 158, 0.78);
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(18, 14, 30, 0.90);
+  border: 1px solid rgba(255, 198, 108, 0.28);
+  text-align: left;
+}
+
+.setting-name {
+  font: 700 12px/1.2 system-ui, -apple-system, sans-serif;
+  color: #fff4de;
+}
+
+.setting-desc {
+  margin-top: 2px;
+  font: 500 10px/1.2 system-ui, -apple-system, sans-serif;
+  color: rgba(226, 212, 192, 0.74);
+}
+
+.setting-toggle-btn {
+  min-width: 72px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(180, 192, 218, 0.34);
+  background: rgba(34, 36, 52, 0.92);
+  color: #cfd8ec;
+  font: 700 11px/1.2 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.setting-toggle-btn.is-on {
+  border-color: rgba(255, 208, 92, 0.76);
+  background: linear-gradient(180deg, rgba(255, 178, 62, 0.36) 0%, rgba(196, 98, 22, 0.44) 100%);
+  color: #fff6d2;
+}
+
+.result-actions-row {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 7px;
+  width: 100%;
+}
+
+.result-lobby-btn {
+  min-height: 35px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+@media (max-height: 680px) {
+  .lobby-shell {
+    gap: 5px;
+    padding: 9px 11px 8px;
+  }
+
+  .lobby-game-title {
+    font-size: 26px;
+  }
+
+  .lobby-cat-pedestal {
+    height: 98px;
+  }
+
+  .lobby-cat-sprite {
+    width: 78px;
+    height: 78px;
+  }
+
+  .lobby-start-btn {
+    min-height: 42px;
+    font-size: 15px;
+  }
+}
+
 .ready-backdrop {
-  background: rgba(8, 10, 18, 0.78);
   z-index: 32;
 }
 

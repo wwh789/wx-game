@@ -16,6 +16,17 @@
       DEFAULT_STAGE: 1
     },
 
+    // v2.7 前台设置持久化配置（音效 / FPS / 震屏 / 性能模式）
+    SETTINGS: {
+      STORAGE_KEY: 'orange_cat_survivor_settings_v27',
+      DEFAULTS: {
+        muted: false,
+        showFps: true,
+        screenShake: true,
+        perfMode: 'auto' // 'auto' | 'eco'
+      }
+    },
+
     // 9:16 逻辑画布与高 DPI 缩放配置（v2.4：桌面 DPR 上限 1.5；移动触屏稳锁 1.0 省 32% 像素填充并禁止战中重建画布缓冲）
     CANVAS: {
       DESIGN_WIDTH: 540,

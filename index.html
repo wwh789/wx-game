@@ -148,34 +148,147 @@
         <span id="ult-cd-text" class="ult-cd-text"></span>
       </button>
 
-      <!-- 轻量关卡准备确认层（零毛玻璃纯静态半透明遮罩；加载完暂停等待玩家点击开战） -->
-      <div id="ready-modal" class="modal-backdrop ready-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="ready-title">
-        <div class="modal-panel ready-panel">
-          <div class="ready-top-bar">
-            <span class="ready-kicker">ORANGE CAT SURVIVOR</span>
-            <button id="btn-ready-fullscreen" class="ready-fs-btn is-prominent" type="button">⛶ 全屏畅玩</button>
-          </div>
-          <h1 id="ready-title" class="ready-game-title">橘猫割草</h1>
-          <div class="ready-stage-switcher">
-            <button id="btn-ready-prev" class="ready-stage-nav" type="button" aria-label="上一关">◀</button>
-            <div class="ready-stage-info">
-              <div id="ready-stage-name" class="ready-stage-name">第 1 关 · 暗影竞技场</div>
-              <div id="ready-stage-stars" class="ready-stage-stars">历史最高：尚未通关</div>
+      <!-- v2.7 正式游戏前台大厅（主菜单：标题 / 动态橘猫形象 / 关卡卡片 / 选关·签到·图鉴·任务·设置入口；零毛玻璃纯静态高对比） -->
+      <div id="ready-modal" class="modal-backdrop ready-backdrop lobby-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="ready-title">
+        <div class="lobby-shell ready-panel">
+          <div class="lobby-top-bar ready-top-bar">
+            <div id="ready-atk-bonus" class="ready-meta-pill lobby-power-pill">⚔ +0%（封顶 +24%）</div>
+            <div class="lobby-top-actions">
+              <button id="btn-ready-fullscreen" class="ready-fs-btn is-prominent" type="button" title="全屏显示">⛶ 全屏畅玩</button>
+              <button id="btn-open-settings" class="lobby-gear-btn" type="button" aria-label="游戏设置" title="设置">⚙</button>
             </div>
-            <button id="btn-ready-next" class="ready-stage-nav" type="button" aria-label="下一关">▶</button>
           </div>
-          <div id="ready-atk-bonus" class="ready-meta-pill">永久攻击加成：+0%（已首通 0 关）</div>
+
+          <div class="lobby-hero-stage">
+            <span class="ready-kicker">🐾 ORANGE CAT SURVIVOR</span>
+            <h1 id="ready-title" class="ready-game-title lobby-game-title">橘猫割草</h1>
+            <div class="lobby-subtitle">3 分钟竖屏爽快割草 · 养成进化斩猫王</div>
+            <div class="lobby-cat-pedestal" aria-hidden="true">
+              <div class="lobby-cat-aura"></div>
+              <div class="lobby-cat-ring"></div>
+              <div id="lobby-cat-sprite" class="lobby-cat-sprite"></div>
+              <span id="lobby-hero-form-tag" class="lobby-hero-form-tag">🐾 橘小侠</span>
+            </div>
+          </div>
+
+          <div class="lobby-stage-card">
+            <div id="lobby-stage-thumb" class="lobby-stage-thumb" aria-hidden="true"></div>
+            <div class="ready-stage-switcher lobby-stage-main">
+              <button id="btn-ready-prev" class="ready-stage-nav" type="button" aria-label="上一关">◀</button>
+              <div class="ready-stage-info">
+                <div id="ready-stage-name" class="ready-stage-name">第 1 关 · 暗影竞技场</div>
+                <div id="lobby-stage-boss" class="lobby-stage-boss">关底 Boss：暗影猫王</div>
+                <div id="ready-stage-stars" class="ready-stage-stars">历史最高：尚未通关</div>
+              </div>
+              <button id="btn-ready-next" class="ready-stage-nav" type="button" aria-label="下一关">▶</button>
+            </div>
+          </div>
+
           <div id="ready-star-perk" class="ready-star-perk">星级天赋：距【橘猫健体(血+10)】还差 3★</div>
-          <div class="ready-retention-row">
-            <button id="btn-ready-checkin" class="ready-mini-btn is-accent" type="button">每日签到 · 领赐福</button>
-            <button id="btn-ready-records" class="ready-mini-btn" type="button">★ 0/30 · 战绩图鉴</button>
+          <div id="ready-blessing-badge" class="ready-blessing-badge is-hidden">下局开局赐福已激活：进场免费三选一</div>
+
+          <button id="btn-ready-start" class="primary-btn ready-start-btn lobby-start-btn" type="button">⚔ 开始第 1 关</button>
+
+          <nav class="lobby-dock" aria-label="大厅快捷入口">
+            <button id="btn-open-stage-select" class="lobby-dock-btn" type="button">
+              <span class="lobby-dock-icon" aria-hidden="true">🗺</span>
+              <span class="lobby-dock-label">选关</span>
+              <span id="lobby-stage-progress" class="lobby-dock-sub">1/10</span>
+            </button>
+            <button id="btn-ready-checkin" class="lobby-dock-btn is-accent" type="button">
+              <span id="lobby-checkin-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
+              <span class="lobby-dock-icon" aria-hidden="true">🎁</span>
+              <span id="lobby-checkin-label" class="lobby-dock-label">签到</span>
+              <span id="lobby-checkin-sub" class="lobby-dock-sub">领赐福</span>
+            </button>
+            <button id="btn-ready-records" class="lobby-dock-btn" type="button">
+              <span class="lobby-dock-icon" aria-hidden="true">📖</span>
+              <span class="lobby-dock-label">图鉴</span>
+              <span id="lobby-records-sub" class="lobby-dock-sub">★ 0/30</span>
+            </button>
+            <button id="btn-open-quests" class="lobby-dock-btn" type="button">
+              <span id="lobby-quests-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
+              <span class="lobby-dock-icon" aria-hidden="true">📋</span>
+              <span class="lobby-dock-label">任务</span>
+              <span id="lobby-quests-sub" class="lobby-dock-sub">0/3</span>
+            </button>
+          </nav>
+
+          <div class="ready-footer-row">
+            <div class="ready-hint">拖动屏幕移动 · 满级觉醒激活羁绊 · 斩杀关底 Boss</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 全 10 关关卡选择弹窗（大厅入口，纯静态零毛玻璃） -->
+      <div id="stage-select-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="stage-select-title">
+        <div class="modal-panel stage-select-panel">
+          <div class="records-header">
+            <h2 id="stage-select-title">🗺 关卡选择</h2>
+            <span id="stage-select-progress" class="records-total-stars">已解锁 1 / 10 关</span>
+          </div>
+          <div id="stage-select-grid" class="stage-select-grid"></div>
+          <button id="btn-stage-select-close" class="secondary-btn records-close-btn" type="button">返回大厅</button>
+        </div>
+      </div>
+
+      <!-- 每日挑战任务弹窗（大厅入口，纯静态零毛玻璃） -->
+      <div id="quests-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="quests-modal-title">
+        <div class="modal-panel quests-panel">
+          <div class="records-header">
+            <h2 id="quests-modal-title">📋 每日挑战任务</h2>
+            <span class="records-total-stars">跨局自动累计</span>
           </div>
           <div id="ready-quests-wrap" class="daily-quests-box" aria-label="今日挑战任务"></div>
-          <div id="ready-blessing-badge" class="ready-blessing-badge is-hidden">下局开局赐福已激活：进场免费三选一</div>
-          <button id="btn-ready-start" class="primary-btn ready-start-btn" type="button">开始第 1 关</button>
-          <div class="ready-footer-row">
-            <div class="ready-hint">拖动屏幕移动 · 击败关底 Boss 即可通关</div>
+          <button id="btn-quests-close" class="secondary-btn records-close-btn" type="button">返回大厅</button>
+        </div>
+      </div>
+
+      <!-- 游戏设置弹窗（音效 / FPS / 震屏 / 性能档位 / 全屏，localStorage 持久化） -->
+      <div id="settings-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="modal-panel settings-panel">
+          <div class="records-header">
+            <h2 id="settings-title">⚙ 游戏设置</h2>
+            <span class="records-total-stars">本地自动保存</span>
           </div>
+          <div class="settings-list">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">🔊 游戏音效</div>
+                <div class="setting-desc">击杀、升级与 Boss 战程序化音效</div>
+              </div>
+              <button id="btn-set-audio" class="setting-toggle-btn is-on" type="button">开启</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">📊 显示实时 FPS</div>
+                <div class="setting-desc">在局内右上角显示滑动帧率</div>
+              </div>
+              <button id="btn-set-fps" class="setting-toggle-btn is-on" type="button">开启</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">📳 打击震屏反馈</div>
+                <div class="setting-desc">大招与 Boss 击破时的屏幕微震</div>
+              </div>
+              <button id="btn-set-shake" class="setting-toggle-btn is-on" type="button">开启</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">⚡ 画质与帧率策略</div>
+                <div class="setting-desc">低端真机可切极致省电稳帧</div>
+              </div>
+              <button id="btn-set-perf" class="setting-toggle-btn is-on" type="button">自动降载</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">⛶ 全屏显示</div>
+                <div class="setting-desc">沉浸式全屏畅玩（兼容桌面与安卓）</div>
+              </div>
+              <button id="btn-set-fullscreen" class="setting-toggle-btn" type="button">切换全屏</button>
+            </div>
+          </div>
+          <button id="btn-settings-close" class="secondary-btn records-close-btn" type="button">完成返回</button>
         </div>
       </div>
 
@@ -217,7 +330,10 @@
           <p id="pause-summary" class="pause-summary">第 1 关 · 剩余 03:00 · 已击杀 0</p>
           <p id="pause-atk-bonus" class="pause-atk">永久攻击加成：+0%</p>
           <div id="pause-synergy-wrap" class="pause-synergy-wrap is-hidden" aria-label="武器羁绊进度"></div>
-          <button id="btn-resume" class="primary-btn" type="button">继续战斗</button>
+          <div class="modal-actions">
+            <button id="btn-resume" class="primary-btn" type="button">继续战斗</button>
+            <button id="btn-pause-lobby" class="secondary-btn" type="button">返回大厅</button>
+          </div>
         </div>
       </div>
 
@@ -277,7 +393,10 @@
           </div>
           <div class="modal-actions result-actions">
             <button id="btn-next-stage" class="primary-btn is-hidden" type="button">进入下一关（第 2 关）</button>
-            <button id="btn-restart" class="primary-btn" type="button">重新开始</button>
+            <div class="result-actions-row">
+              <button id="btn-restart" class="primary-btn" type="button">重新开始</button>
+              <button id="btn-result-lobby" class="secondary-btn result-lobby-btn" type="button">返回大厅</button>
+            </div>
           </div>
         </div>
       </div>

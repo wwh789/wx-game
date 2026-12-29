@@ -262,6 +262,52 @@
     }
   }
 
+  function loadSettings() {
+    var sCfg = Game.CONFIG.SETTINGS || {};
+    var def = sCfg.DEFAULTS || { muted: false, showFps: true, screenShake: true, perfMode: 'auto' };
+    var out = {
+      muted: !!def.muted,
+      showFps: def.showFps !== false,
+      screenShake: def.screenShake !== false,
+      perfMode: def.perfMode === 'eco' ? 'eco' : 'auto'
+    };
+    try {
+      var key = sCfg.STORAGE_KEY;
+      if (key && window.localStorage) {
+        var raw = window.localStorage.getItem(key);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (typeof parsed.muted === 'boolean') out.muted = parsed.muted;
+            if (typeof parsed.showFps === 'boolean') out.showFps = parsed.showFps;
+            if (typeof parsed.screenShake === 'boolean') out.screenShake = parsed.screenShake;
+            if (parsed.perfMode === 'eco' || parsed.perfMode === 'auto') out.perfMode = parsed.perfMode;
+          }
+        }
+      }
+    } catch (err) {
+      // ignore
+    }
+    return out;
+  }
+
+  function saveSettings(settings) {
+    if (!settings) return;
+    try {
+      var key = Game.CONFIG.SETTINGS && Game.CONFIG.SETTINGS.STORAGE_KEY;
+      if (key && window.localStorage) {
+        window.localStorage.setItem(key, JSON.stringify({
+          muted: !!settings.muted,
+          showFps: settings.showFps !== false,
+          screenShake: settings.screenShake !== false,
+          perfMode: settings.perfMode === 'eco' ? 'eco' : 'auto'
+        }));
+      }
+    } catch (err) {
+      // ignore
+    }
+  }
+
   function loadOnboardingProgress() {
     var result = {
       moveDone: false,
@@ -325,6 +371,7 @@
 
     var loaded = existingMeta || loadMetaProgress();
     var onbSaved = existingOnboarding || loadOnboardingProgress();
+    var savedSettings = loadSettings();
     var maxUnlocked = Math.min(totalStages, Math.max(1, loaded.maxUnlockedStage || 1));
     var clearedCount = Math.min(totalStages, Math.max(0, loaded.clearedStageCount || 0));
     var stageStars = sanitizeStageStars(loaded.stageStars);
@@ -378,7 +425,7 @@
         laserHintActive: false
       },
       perf: {
-        lowPerfMode: false,
+        lowPerfMode: savedSettings.perfMode === 'eco',
         severeLowFpsMode: false,
         highDensityMode: false,
         ultraDensityMode: false,
@@ -396,6 +443,7 @@
         lastRenderError: '',
         watchdogRecoveries: 0
       },
+      settings: savedSettings,
       buildWarn: {
         firstChecked: false,
         secondChecked: false,
@@ -1242,13 +1290,10 @@
     canvasNeedsRedraw = true;
   }
 
-  function handleReadySwitchStage(delta) {
-    if (state.pauseReason !== 'ready' || !state.meta) {
-      return;
-    }
+  function applyReadyStageSelection(nextStage) {
+    if (!state.meta) return;
     var totalStages = Game.CONFIG.STAGES.length;
     var maxUnlocked = Math.min(totalStages, Math.max(1, state.meta.maxUnlockedStage || 1));
-    var nextStage = state.meta.currentStage + (delta || 0);
     if (nextStage < 1) nextStage = 1;
     if (nextStage > maxUnlocked) nextStage = maxUnlocked;
     if (nextStage === state.meta.currentStage) {
@@ -1270,6 +1315,79 @@
       Game.UI.forceRefresh(state);
       Game.UI.showReadyModal(state);
     }
+  }
+
+  function handleReadySwitchStage(delta) {
+    if (state.pauseReason !== 'ready' || !state.meta) {
+      return;
+    }
+    applyReadyStageSelection(state.meta.currentStage + (delta || 0));
+  }
+
+  function handleReadySelectStage(stageNum) {
+    if (state.pauseReason !== 'ready' || !state.meta) {
+      return;
+    }
+    applyReadyStageSelection(stageNum);
+  }
+
+  function handleReturnToLobby() {
+    var keepStage = state.meta ? state.meta.currentStage : 1;
+    resetStateInPlace(state, keepStage);
+    prepareStageAssets(state.meta ? state.meta.currentStage : keepStage);
+    if (Game.Combat) {
+      Game.Combat.reset(state);
+      state.progression.expToNext = Game.Combat.getExpForLevel(state.progression.level);
+      Game.Combat.recalcPlayerStats(state, 0);
+    }
+    setPauseState(true, 'ready');
+    if (Game.Input) {
+      Game.Input.reset();
+    }
+    if (Game.UI) {
+      Game.UI.reset(state);
+      Game.UI.showReadyModal(state);
+    }
+    if (Game.Renderer) {
+      Game.Renderer.render(state);
+      canvasNeedsRedraw = false;
+    }
+  }
+
+  function handleUpdateSettings(patch) {
+    if (!patch || !state.settings) return state.settings;
+    if (typeof patch.muted === 'boolean') {
+      state.settings.muted = patch.muted;
+      if (Game.Audio && Game.Audio.setMuted) {
+        Game.Audio.setMuted(patch.muted);
+      } else if (Game.Audio && Game.Audio.isMuted && Game.Audio.isMuted() !== patch.muted) {
+        Game.Audio.toggleMuted();
+      }
+    }
+    if (typeof patch.showFps === 'boolean') {
+      state.settings.showFps = patch.showFps;
+    }
+    if (typeof patch.screenShake === 'boolean') {
+      state.settings.screenShake = patch.screenShake;
+    }
+    if (patch.perfMode === 'eco' || patch.perfMode === 'auto') {
+      state.settings.perfMode = patch.perfMode;
+      if (state.perf) {
+        if (patch.perfMode === 'eco') {
+          state.perf.lowPerfMode = true;
+          if (state.debug) state.debug.lowPerfMode = true;
+        } else {
+          state.perf.lowPerfMode = false;
+          state.perf.severeLowFpsMode = false;
+          if (state.debug) state.debug.lowPerfMode = false;
+        }
+      }
+    }
+    saveSettings(state.settings);
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+    }
+    return state.settings;
   }
 
   function handleReadyStart() {
@@ -2073,6 +2191,9 @@
         onClaimDailyQuest: handleClaimDailyQuest,
         onReadyStart: handleReadyStart,
         onReadySwitchStage: handleReadySwitchStage,
+        onReadySelectStage: handleReadySelectStage,
+        onReturnToLobby: handleReturnToLobby,
+        onUpdateSettings: handleUpdateSettings,
         onConfirmRevive: handleConfirmRevive,
         onDeclineRevive: handleDeclineRevive,
         onNextStage: handleNextStage,
@@ -2132,6 +2253,9 @@
     startStage: startStage,
     confirmReady: handleReadyStart,
     switchReadyStage: handleReadySwitchStage,
+    selectReadyStage: handleReadySelectStage,
+    returnToLobby: handleReturnToLobby,
+    updateSettings: handleUpdateSettings,
     claimDailyCheckIn: handleClaimDailyCheckIn,
     claimDailyQuest: handleClaimDailyQuest,
     getRetentionSummary: getRetentionSummary,
