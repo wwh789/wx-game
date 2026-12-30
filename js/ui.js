@@ -70,8 +70,18 @@
   var lobbyQuestsDotEl = null;
   var lobbyQuestsSubEl = null;
   var openStageSelectBtnEl = null;
+  var openShopBtnEl = null;
+  var lobbyShopDotEl = null;
+  var lobbyShopSubEl = null;
   var openQuestsBtnEl = null;
   var openSettingsBtnEl = null;
+
+  var shopModalEl = null;
+  var shopGoldBalanceEl = null;
+  var shopSkillsListEl = null;
+  var shopItemsListEl = null;
+  var shopFeedbackEl = null;
+  var shopCloseBtnEl = null;
 
   var stageSelectModalEl = null;
   var stageSelectProgressEl = null;
@@ -165,6 +175,8 @@
   var onClaimBlessingCb = null;
   var onClaimDailyCheckInCb = null;
   var onClaimDailyQuestCb = null;
+  var onBuyShopSkillCb = null;
+  var onBuyShopItemCb = null;
   var onReadyStartCb = null;
   var onReadySwitchStageCb = null;
   var onReadySelectStageCb = null;
@@ -262,6 +274,12 @@
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3V21M4.2 7.5L19.8 16.5M19.8 7.5L4.2 16.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>',
     fireball:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.8 3C13.8 6.4 17.5 8.5 17.5 13.2C17.5 16.8 15 19.5 12 19.5C9 19.5 6.5 16.8 6.5 13.5C6.5 10.5 8.2 8.2 10 6.8C9.8 8.8 10.7 10 11.6 10.4C11.1 7.8 11.7 5.2 12.8 3Z" fill="currentColor"/></svg>',
+    goldChakram:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2.5C15.8 3.2 17.2 6.2 15.6 8.2M21.5 12C20.8 15.8 17.8 17.2 15.8 15.6M12 21.5C8.2 20.8 6.8 17.8 8.4 15.8M2.5 12C3.2 8.2 6.2 6.8 8.2 8.4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>',
+    starTalisman:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5L16.2 9.2L21.5 12L16.2 14.8L12 21.5L7.8 14.8L2.5 12L7.8 9.2L12 2.5Z" fill="currentColor"/><circle cx="12" cy="12" r="2.6" fill="#1a1228"/></svg>',
+    jadeLotus:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5C14.5 7 15 11.5 12 15C9 11.5 9.5 7 12 3.5Z" fill="currentColor"/><path d="M4.5 11C8.2 10.6 11 12.8 12 16C8.2 16.5 5.4 14.5 4.5 11ZM19.5 11C15.8 10.6 13 12.8 12 16C15.8 16.5 18.6 14.5 19.5 11Z" fill="currentColor" opacity="0.88"/><path d="M7 18.2H17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
     moveSpeed:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15H13L11 18.5H15L20 12L15 5.5H11L13 9H4V15Z" fill="currentColor"/></svg>',
     pickupRange:
@@ -358,11 +376,23 @@
     }
     var weapons = (state && state.weapons) || {};
     var activeSyns = (state && state.synergies) || {};
+    var unlockedShop = (state && state.meta && state.meta.unlockedSkills) || [];
     var html = '';
     for (var i = 0; i < synCfg.ORDER.length; i++) {
       var key = synCfg.ORDER[i];
       var spec = synCfg[key];
       if (!spec || !spec.weapons || spec.weapons.length < 2) continue;
+      if (spec.isShopSynergy) {
+        var hasShopPart = false;
+        for (var swi = 0; swi < spec.weapons.length; swi++) {
+          var swk = spec.weapons[swi];
+          if (wCfg[swk] && wCfg[swk].isShopSkill && unlockedShop.indexOf(swk) !== -1) {
+            hasShopPart = true;
+            break;
+          }
+        }
+        if (!hasShopPart && !activeSyns[key]) continue;
+      }
       var wA = spec.weapons[0];
       var wB = spec.weapons[1];
       var lvA = weapons[wA] || 0;
@@ -962,6 +992,8 @@
       onClaimBlessingCb = cbs.onClaimBlessing || null;
       onClaimDailyCheckInCb = cbs.onClaimDailyCheckIn || null;
       onClaimDailyQuestCb = cbs.onClaimDailyQuest || null;
+      onBuyShopSkillCb = cbs.onBuyShopSkill || null;
+      onBuyShopItemCb = cbs.onBuyShopItem || null;
       onReadyStartCb = cbs.onReadyStart || null;
       onReadySwitchStageCb = cbs.onReadySwitchStage || null;
       onReadySelectStageCb = cbs.onReadySelectStage || null;
@@ -1052,8 +1084,18 @@
       lobbyQuestsDotEl = document.getElementById('lobby-quests-dot');
       lobbyQuestsSubEl = document.getElementById('lobby-quests-sub');
       openStageSelectBtnEl = document.getElementById('btn-open-stage-select');
+      openShopBtnEl = document.getElementById('btn-open-shop');
+      lobbyShopDotEl = document.getElementById('lobby-shop-dot');
+      lobbyShopSubEl = document.getElementById('lobby-shop-sub');
       openQuestsBtnEl = document.getElementById('btn-open-quests');
       openSettingsBtnEl = document.getElementById('btn-open-settings');
+
+      shopModalEl = document.getElementById('shop-modal');
+      shopGoldBalanceEl = document.getElementById('shop-gold-balance');
+      shopSkillsListEl = document.getElementById('shop-skills-list');
+      shopItemsListEl = document.getElementById('shop-items-list');
+      shopFeedbackEl = document.getElementById('shop-feedback');
+      shopCloseBtnEl = document.getElementById('btn-shop-close');
 
       stageSelectModalEl = document.getElementById('stage-select-modal');
       stageSelectProgressEl = document.getElementById('stage-select-progress');
@@ -1348,9 +1390,11 @@
         var evoName = (st && st.evolution && st.evolution.stageName) || '橘小侠';
         var posterSyns = [];
         var pSynCfg = Game.CONFIG.SYNERGIES;
-        if (st && st.synergies && pSynCfg) {
-          if (st.synergies.stormFlame && pSynCfg.stormFlame) posterSyns.push(pSynCfg.stormFlame.name);
-          if (st.synergies.frostBlade && pSynCfg.frostBlade) posterSyns.push(pSynCfg.frostBlade.name);
+        if (st && st.synergies && pSynCfg && pSynCfg.ORDER) {
+          for (var psi = 0; psi < pSynCfg.ORDER.length; psi++) {
+            var psk = pSynCfg.ORDER[psi];
+            if (st.synergies[psk] && pSynCfg[psk]) posterSyns.push(pSynCfg[psk].name);
+          }
         }
         c.fillStyle = '#9be8ba';
         c.font = '700 16px system-ui, -apple-system, sans-serif';
@@ -1459,7 +1503,7 @@
       }
 
       function closeTopOverlayModal() {
-        var overlays = [posterModalEl, settingsModalEl, questsModalEl, stageSelectModalEl, recordsModalEl];
+        var overlays = [posterModalEl, shopModalEl, settingsModalEl, questsModalEl, stageSelectModalEl, recordsModalEl];
         for (var oi = 0; oi < overlays.length; oi++) {
           if (overlays[oi] && !overlays[oi].classList.contains('is-hidden')) {
             overlays[oi].classList.add('is-hidden');
@@ -1467,6 +1511,79 @@
           }
         }
         return false;
+      }
+
+      function renderShopModal(st, feedbackMsg) {
+        var s = st || lastUiStateRef || state;
+        var meta = (s && s.meta) || {};
+        var goldNow = meta.gold || 0;
+        var ownedList = Array.isArray(meta.unlockedSkills) ? meta.unlockedSkills : [];
+        var shopCfg = Game.CONFIG.SHOP || {};
+        var skills = shopCfg.SKILLS || [];
+        var items = shopCfg.ITEMS || [];
+        var maxBless = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
+        var hasBless = !!(meta.pendingNextRunBlessing || (meta.pendingBlessingCount || 0) >= maxBless);
+
+        if (shopGoldBalanceEl) {
+          shopGoldBalanceEl.textContent = '🪙 ' + goldNow + ' 喵币';
+        }
+        if (shopFeedbackEl) {
+          if (feedbackMsg) {
+            shopFeedbackEl.textContent = feedbackMsg;
+            shopFeedbackEl.classList.remove('is-hidden');
+          } else {
+            shopFeedbackEl.classList.add('is-hidden');
+          }
+        }
+        if (shopSkillsListEl) {
+          var sHtml = '';
+          for (var i = 0; i < skills.length; i++) {
+            var sk = skills[i];
+            var owned = ownedList.indexOf(sk.key) !== -1;
+            var canBuy = !owned && goldNow >= sk.price;
+            var iconSvg = ICONS[sk.key] || ICONS.orbitSword;
+            var tierCls = sk.tier === 'SSR' ? 'is-ssr' : 'is-splus';
+            var btnHtml = owned
+              ? '<button class="shop-buy-btn is-owned" type="button" disabled>已解锁 · 已入卡池</button>'
+              : ('<button class="shop-buy-btn' + (canBuy ? ' is-ready' : '') + '" type="button" data-buy-skill="' + sk.key + '"' + (canBuy ? '' : ' disabled') + '>🪙 ' + sk.price + ' 解锁</button>');
+            sHtml +=
+              '<div class="shop-skill-card' + (owned ? ' is-owned' : '') + '" style="border-color:' + (owned ? 'rgba(116,245,180,0.62)' : sk.accentColor) + '">' +
+                '<div class="shop-skill-head">' +
+                  '<span class="shop-skill-icon" style="color:' + sk.accentColor + '">' + iconSvg + '</span>' +
+                  '<div class="shop-skill-meta">' +
+                    '<div class="shop-skill-title-row"><strong>' + sk.name + '</strong><span class="shop-tier-badge ' + tierCls + '">' + sk.tier + '</span></div>' +
+                    '<div class="shop-skill-role">' + sk.roleTag + '</div>' +
+                  '</div>' +
+                  btnHtml +
+                '</div>' +
+                '<div class="shop-skill-compare">' + sk.compareNote + '</div>' +
+                '<div class="shop-skill-awake">' + sk.awakeningNote + '</div>' +
+              '</div>';
+          }
+          shopSkillsListEl.innerHTML = sHtml;
+        }
+        if (shopItemsListEl) {
+          var iHtml = '';
+          for (var j = 0; j < items.length; j++) {
+            var it = items[j];
+            var blockedBless = !!(it.blessing > 0 && hasBless);
+            var canBuyIt = !blockedBless && goldNow >= it.price;
+            var btnLabel = blockedBless ? '已激活' : ('🪙 ' + it.price);
+            iHtml +=
+              '<div class="shop-item-card">' +
+                '<div class="shop-item-name" style="color:' + it.accentColor + '">' + it.name + '</div>' +
+                '<div class="shop-item-desc">' + it.desc + '</div>' +
+                '<button class="shop-buy-btn shop-item-btn' + (canBuyIt ? ' is-ready' : '') + (blockedBless ? ' is-owned' : '') + '" type="button" data-buy-item="' + it.id + '"' + (canBuyIt ? '' : ' disabled') + '>' + btnLabel + '</button>' +
+              '</div>';
+          }
+          shopItemsListEl.innerHTML = iHtml;
+        }
+      }
+
+      function openShopModal(st, feedbackMsg) {
+        if (!shopModalEl) return;
+        renderShopModal(st, feedbackMsg);
+        shopModalEl.classList.remove('is-hidden');
       }
 
       function openStageSelectModal(st) {
@@ -1489,13 +1606,17 @@
             var isCur = stNum === curStage;
             var stStars = starsMap[String(stNum)] || 0;
             var starLine = unlocked
-              ? (stStars > 0 ? ('★'.repeat(stStars) + '☆'.repeat(3 - stStars)) : '尚未通关')
+              ? (stStars > 0 ? ('★'.repeat(stStars) + '☆'.repeat(3 - stStars)) : '未通关')
               : ('🔒 过第' + (stNum - 1) + '关');
+            var pUrl = stItem.bossPortrait || stItem.mapTile || '';
+            var pCol = stItem.portraitAccent || '#ffd16b';
             gHtml +=
               '<button class="stage-card-btn' + (isCur ? ' is-selected' : '') + (unlocked ? '' : ' is-locked') + '" type="button" data-stage="' + stNum + '"' + (unlocked ? '' : ' disabled') + '>' +
               '<div class="stage-card-top"><span class="stage-card-num">第' + stNum + '关</span><span class="stage-card-stars">' + starLine + '</span></div>' +
-              '<div class="stage-card-name">' + stItem.arenaName + '</div>' +
-              '<div class="stage-card-boss">Boss · ' + stItem.bossName + '</div>' +
+              '<div class="stage-card-body">' +
+                '<span class="stage-card-avatar" style="background-image:url(\'' + pUrl + '\');border-color:' + pCol + '"></span>' +
+                '<div class="stage-card-text"><div class="stage-card-name">' + stItem.arenaName + '</div><div class="stage-card-boss">' + stItem.bossName + '</div></div>' +
+              '</div>' +
               '</button>';
           }
           stageSelectGridEl.innerHTML = gHtml;
@@ -1547,6 +1668,66 @@
           e.stopPropagation();
           openStageSelectModal(lastUiStateRef || state);
         });
+      }
+      if (openShopBtnEl) {
+        openShopBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        openShopBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          openShopModal(lastUiStateRef || state);
+        });
+      }
+      if (shopCloseBtnEl) {
+        shopCloseBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        shopCloseBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (shopModalEl) shopModalEl.classList.add('is-hidden');
+        });
+      }
+      if (shopModalEl) {
+        shopModalEl.addEventListener('click', function (e) {
+          if (e.target === shopModalEl) {
+            shopModalEl.classList.add('is-hidden');
+            return;
+          }
+          var t = e.target;
+          while (t && t !== shopModalEl) {
+            if (t.getAttribute) {
+              var bSkill = t.getAttribute('data-buy-skill');
+              if (bSkill) {
+                e.stopPropagation();
+                if (onBuyShopSkillCb) {
+                  var resS = onBuyShopSkillCb(bSkill);
+                  renderShopModal(lastUiStateRef || state, resS && resS.ok ? ('✨ 已解锁绝学【' + resS.skill.name + '】，下局升级与宝箱即可刷出！') : '');
+                }
+                return;
+              }
+              var bItem = t.getAttribute('data-buy-item');
+              if (bItem) {
+                e.stopPropagation();
+                if (onBuyShopItemCb) {
+                  var resI = onBuyShopItemCb(bItem);
+                  renderShopModal(lastUiStateRef || state, resI && resI.ok ? ('✨ 已购买【' + resI.item.name + '】！') : '');
+                }
+                return;
+              }
+            }
+            t = t.parentNode;
+          }
+        });
+      }
+      if (typeof document.querySelectorAll === 'function') {
+        var xCloseBtns = document.querySelectorAll('.modal-x-close');
+        for (var xc = 0; xc < xCloseBtns.length; xc++) {
+          (function (btnEl) {
+            btnEl.addEventListener('pointerdown', stopPointerPropagation);
+            btnEl.addEventListener('click', function (e) {
+              e.stopPropagation();
+              var tid = btnEl.getAttribute && btnEl.getAttribute('data-close-modal');
+              var modalTarget = tid ? document.getElementById(tid) : null;
+              if (modalTarget) modalTarget.classList.add('is-hidden');
+            });
+          })(xCloseBtns[xc]);
+        }
       }
       if (stageSelectGridEl) {
         stageSelectGridEl.addEventListener('pointerdown', stopPointerPropagation);
@@ -2129,11 +2310,38 @@
       if (lobbyStageBossEl) {
         lobbyStageBossEl.textContent = 'Boss · ' + (stageInfo.bossName || '暗影猫王');
       }
-      if (lobbyStageThumbEl && stageInfo.mapTile) {
-        lobbyStageThumbEl.style.backgroundImage = 'url("' + stageInfo.mapTile + '")';
+      if (lobbyStageThumbEl) {
+        var portraitSrc = stageInfo.bossPortrait || stageInfo.mapTile;
+        if (portraitSrc) {
+          lobbyStageThumbEl.style.backgroundImage = 'url("' + portraitSrc + '")';
+        }
+        if (stageInfo.portraitAccent && lobbyStageThumbEl.style) {
+          lobbyStageThumbEl.style.borderColor = stageInfo.portraitAccent;
+        }
       }
       if (lobbyStageProgressEl) {
         lobbyStageProgressEl.textContent = maxUnlocked + '/' + totalStages;
+      }
+      var shopSkillsCfg = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKILLS) || [];
+      var ownedSkillsArr = Array.isArray(meta.unlockedSkills) ? meta.unlockedSkills : [];
+      var goldBal = meta.gold || 0;
+      var canAffordNewSkill = false;
+      for (var asIdx = 0; asIdx < shopSkillsCfg.length; asIdx++) {
+        if (ownedSkillsArr.indexOf(shopSkillsCfg[asIdx].key) === -1 && goldBal >= shopSkillsCfg[asIdx].price) {
+          canAffordNewSkill = true;
+          break;
+        }
+      }
+      if (lobbyShopDotEl) {
+        lobbyShopDotEl.classList.toggle('is-hidden', !canAffordNewSkill);
+      }
+      if (openShopBtnEl) {
+        openShopBtnEl.classList.toggle('is-claimable', canAffordNewSkill);
+      }
+      if (lobbyShopSubEl) {
+        lobbyShopSubEl.textContent = canAffordNewSkill
+          ? '可购绝学'
+          : (ownedSkillsArr.length + '/' + shopSkillsCfg.length + '绝学');
       }
       if (lobbyHeroFormTagEl) {
         var unlockedForms = (meta.codex && meta.codex.forms && meta.codex.forms.length) ? meta.codex.forms : [0];
@@ -2160,26 +2368,23 @@
       }
       if (readyAtkBonusEl) {
         var capPctReady = (Game.CONFIG && Game.CONFIG.META_ATTACK_CAP_PCT) || 24;
-        var atkLabel = isAtkAtCap(state) ? ('+' + atkPct + '%满') : ('+' + atkPct + '%/' + capPctReady + '%');
+        var atkLabel = isAtkAtCap(state) ? ('+' + atkPct + '%满') : ('+' + atkPct + '%');
         var shardsNow = meta.catShards || 0;
-        var ticketsNow = meta.bonusRerolls || 0;
+        var goldNowTop = meta.gold || 0;
         var chipsHtml =
+          '<span class="lobby-res-chip is-gold">' +
+            '<svg class="lobby-res-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="#ffd447" stroke="#8a4406" stroke-width="1.3"/><circle cx="8" cy="8" r="3.8" fill="none" stroke="#fff4b8" stroke-width="1.1"/></svg>' +
+            '<span>' + goldNowTop + '</span>' +
+          '</span>' +
           '<span class="lobby-res-chip is-atk">' +
             '<svg class="lobby-res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 2 7.5 7.5 5 6l-1.5 1.5 2 2-3.5 3.5 1 1 3.5-3.5 2 2L10 11l-1.5-2.5L14 3V2h-1Z" fill="#ffcf4d"/></svg>' +
-            '<span>' + atkLabel + '</span>' +
+            '<span>' + atkLabel + '/' + capPctReady + '%</span>' +
           '</span>';
         if (shardsNow > 0) {
           chipsHtml +=
             '<span class="lobby-res-chip is-shard">' +
               '<svg class="lobby-res-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="5.5" r="1.6" fill="#ffad42"/><circle cx="8" cy="4.2" r="1.7" fill="#ffad42"/><circle cx="11" cy="5.5" r="1.6" fill="#ffad42"/><path d="M4.2 10.6c0-1.9 1.7-3.3 3.8-3.3s3.8 1.4 3.8 3.3c0 1.3-1 2.2-2.2 2.2-.7 0-1.1-.3-1.6-.3s-.9.3-1.6.3c-1.2 0-2.2-.9-2.2-2.2Z" fill="#ffad42"/></svg>' +
               '<span>' + shardsNow + '</span>' +
-            '</span>';
-        }
-        if (ticketsNow > 0) {
-          chipsHtml +=
-            '<span class="lobby-res-chip is-ticket">' +
-              '<svg class="lobby-res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.2A1.2 1.2 0 0 1 3.2 4h9.6A1.2 1.2 0 0 1 14 5.2v1.5a1.3 1.3 0 0 0 0 2.6v1.5a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 10.8V9.3a1.3 1.3 0 0 0 0-2.6V5.2Z" fill="#7be0ff"/></svg>' +
-              '<span>' + ticketsNow + '</span>' +
             '</span>';
         }
         readyAtkBonusEl.innerHTML = chipsHtml;
@@ -2256,6 +2461,7 @@
     hideReadyModal: function () {
       if (readyModalEl) readyModalEl.classList.add('is-hidden');
       if (stageSelectModalEl) stageSelectModalEl.classList.add('is-hidden');
+      if (shopModalEl) shopModalEl.classList.add('is-hidden');
       if (questsModalEl) questsModalEl.classList.add('is-hidden');
       if (settingsModalEl) settingsModalEl.classList.add('is-hidden');
       if (recordsModalEl) recordsModalEl.classList.add('is-hidden');
@@ -2556,12 +2762,12 @@
             (wSpec.shortName || wSpec.name || wKey) + ' <strong>' + lvStr + '</strong></span>';
         }
         var resSynCfg = Game.CONFIG.SYNERGIES;
-        if (state.synergies && resSynCfg) {
-          if (state.synergies.stormFlame && resSynCfg.stormFlame) {
-            chipsHtml += '<span class="result-weapon-chip is-synergy">' + resSynCfg.stormFlame.badgeText + '</span>';
-          }
-          if (state.synergies.frostBlade && resSynCfg.frostBlade) {
-            chipsHtml += '<span class="result-weapon-chip is-synergy">' + resSynCfg.frostBlade.badgeText + '</span>';
+        if (state.synergies && resSynCfg && resSynCfg.ORDER) {
+          for (var rsi = 0; rsi < resSynCfg.ORDER.length; rsi++) {
+            var rsk = resSynCfg.ORDER[rsi];
+            if (state.synergies[rsk] && resSynCfg[rsk]) {
+              chipsHtml += '<span class="result-weapon-chip is-synergy">' + resSynCfg[rsk].badgeText + '</span>';
+            }
           }
         }
         resultWeaponsWrapEl.innerHTML = unlockedCount > 0 ? chipsHtml : '';
@@ -2672,10 +2878,29 @@
         }
       }
 
-      // v2.8 结算明示本局保底天赋币 + 距下一天赋进度条 + 星级/下一关/碎片/图鉴
+      // v2.11 结算明示本局喵金币 + 商城绝学提示 + 保底天赋币 + 进度条
       if (resultNextUnlockEl && Game.Main && Game.Main.getRetentionSummary) {
         var nuSum = Game.Main.getRetentionSummary();
         var nuLines = [];
+        var earnedGold = (res && res.goldEarned) || 0;
+        var totalGoldRes = (state.meta && state.meta.gold) || 0;
+        if (earnedGold > 0) {
+          var shopSkillsRes = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKILLS) || [];
+          var ownedRes = (state.meta && Array.isArray(state.meta.unlockedSkills)) ? state.meta.unlockedSkills : [];
+          var nextBuyable = null;
+          for (var sbi = 0; sbi < shopSkillsRes.length; sbi++) {
+            if (ownedRes.indexOf(shopSkillsRes[sbi].key) === -1 && totalGoldRes >= shopSkillsRes[sbi].price) {
+              nextBuyable = shopSkillsRes[sbi];
+              break;
+            }
+          }
+          var shopTipHtml = nextBuyable
+            ? (' · <strong class="nowrap-token">回大厅商城可解锁【' + nextBuyable.name + '】!</strong>')
+            : ('（余额 ' + totalGoldRes + '）');
+          nuLines.push(
+            '<div class="result-gold-gain">💰 本局获得 <span class="nowrap-token">+' + earnedGold + ' 喵金币</span>' + shopTipHtml + '</div>'
+          );
+        }
         var earnedCoins = (res && res.talentCoinsEarned) || 0;
         if (earnedCoins > 0) {
           var coinNote = isVictory ? '通关结算' : '失败局保底照发';

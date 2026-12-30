@@ -3193,7 +3193,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: auto;
+  margin: auto 0 42px;
 }
 
 #ready-modal .lobby-cat-aura {
@@ -3574,6 +3574,7 @@ body {
   #ready-modal .lobby-cat-pedestal {
     width: 156px;
     height: 118px;
+    margin: auto 0 28px;
   }
 
   #ready-modal .lobby-cat-sprite {
@@ -3628,6 +3629,345 @@ body {
 
   #ready-modal .lobby-shell .ready-footer-row {
     display: none;
+  }
+
+  .upgrade-panel {
+    padding: 15px 11px 10px;
+  }
+
+  .upgrade-header {
+    margin-bottom: 8px;
+  }
+}
+
+/* =========================================================================
+   v2.11 全 10 关 Boss 头像 + 喵金币资源 + 猫尊绝学商城 + 子弹窗快捷关闭
+   ========================================================================= */
+.lobby-res-chip.is-gold {
+  background: linear-gradient(180deg, rgba(112, 68, 12, 0.94) 0%, rgba(64, 34, 8, 0.96) 100%);
+  color: #ffe97d;
+  border: 1px solid rgba(255, 214, 92, 0.56);
+}
+
+#ready-modal .lobby-stage-thumb {
+  position: relative;
+  overflow: hidden;
+  width: 52px;
+  height: 52px;
+}
+
+.lobby-boss-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(18, 9, 28, 0.88);
+  border: 1px solid rgba(255, 206, 98, 0.72);
+  color: #ffe488;
+  font: 900 8px/1.25 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.4px;
+  pointer-events: none;
+}
+
+#ready-modal .lobby-dock.lobby-dock-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+}
+
+#ready-modal .lobby-dock.lobby-dock-5 .lobby-dock-btn {
+  padding: 5px 2px 4px;
+}
+
+#ready-modal .lobby-dock.lobby-dock-5 .lobby-dock-label {
+  font-size: 11px;
+}
+
+#ready-modal .lobby-dock.lobby-dock-5 .lobby-dock-sub {
+  font-size: 8.8px;
+}
+
+.modal-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.modal-x-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 204, 118, 0.52);
+  background: rgba(44, 28, 58, 0.94);
+  color: #ffe9b8;
+  font: 900 16px/1 system-ui, -apple-system, sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.modal-x-close:active {
+  transform: scale(0.92);
+}
+
+.stage-card-body {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.stage-card-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1.5px solid #ffd16b;
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+}
+
+.stage-card-text {
+  min-width: 0;
+  flex: 1;
+}
+
+#shop-modal {
+  z-index: 40;
+}
+
+.shop-panel {
+  max-width: 348px;
+  width: 94%;
+  padding: 13px 12px 12px;
+  max-height: min(calc(100% - 12px), calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  text-align: left;
+}
+
+.shop-gold-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(110, 66, 12, 0.94) 0%, rgba(56, 30, 8, 0.96) 100%);
+  border: 1.5px solid rgba(255, 214, 92, 0.72);
+  color: #ffea88;
+  font: 800 11.5px/1.2 ui-monospace, Menlo, monospace;
+  white-space: nowrap;
+}
+
+.shop-intro-tip {
+  margin-bottom: 9px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(34, 24, 54, 0.88);
+  border: 1px solid rgba(255, 206, 110, 0.28);
+  color: rgba(255, 232, 186, 0.88);
+  font: 600 10.5px/1.35 system-ui, -apple-system, sans-serif;
+}
+
+.shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.shop-skill-card {
+  padding: 8px 9px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(36, 25, 56, 0.95) 0%, rgba(18, 13, 30, 0.98) 100%);
+  border: 1.5px solid rgba(255, 208, 102, 0.56);
+  box-shadow: 0 3px 0 rgba(10, 6, 18, 0.88);
+}
+
+.shop-skill-card.is-owned {
+  background: linear-gradient(180deg, rgba(22, 52, 42, 0.94) 0%, rgba(14, 28, 24, 0.98) 100%);
+}
+
+.shop-skill-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.shop-skill-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(14, 10, 26, 0.92);
+  border: 1px solid rgba(255, 214, 118, 0.36);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.shop-skill-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.shop-skill-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.shop-skill-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 800 13px/1.2 system-ui, -apple-system, sans-serif;
+  color: #fff8e6;
+}
+
+.shop-tier-badge {
+  padding: 1px 5px;
+  border-radius: 5px;
+  font: 900 9px/1.2 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.3px;
+}
+
+.shop-tier-badge.is-splus {
+  background: linear-gradient(180deg, #ffb838 0%, #d9620e 100%);
+  color: #fffdf2;
+}
+
+.shop-tier-badge.is-ssr {
+  background: linear-gradient(180deg, #4be8a8 0%, #16865c 100%);
+  color: #f4fff9;
+}
+
+.shop-skill-role {
+  margin-top: 2px;
+  font: 600 10px/1.2 system-ui, -apple-system, sans-serif;
+  color: rgba(255, 216, 152, 0.80);
+}
+
+.shop-skill-compare {
+  margin-top: 6px;
+  font: 700 10.5px/1.35 system-ui, -apple-system, sans-serif;
+  color: #ffe8a6;
+}
+
+.shop-skill-awake {
+  margin-top: 2px;
+  font: 600 10px/1.3 system-ui, -apple-system, sans-serif;
+  color: rgba(196, 224, 255, 0.82);
+}
+
+.shop-buy-btn {
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(164, 174, 204, 0.34);
+  background: rgba(34, 30, 50, 0.92);
+  color: rgba(212, 220, 240, 0.68);
+  font: 800 11px/1.15 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.shop-buy-btn.is-ready {
+  border-color: #fff0b2;
+  background: linear-gradient(180deg, #ffd256 0%, #e87212 100%);
+  box-shadow: 0 3px 0 #742804;
+  color: #2c1002;
+}
+
+.shop-buy-btn.is-ready:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #742804;
+}
+
+.shop-buy-btn.is-owned {
+  border-color: rgba(114, 242, 174, 0.64);
+  background: rgba(24, 78, 56, 0.90);
+  color: #9effcc;
+  cursor: default;
+}
+
+.shop-section-title {
+  margin: 4px 0 6px;
+  font: 800 11.5px/1.2 system-ui, -apple-system, sans-serif;
+  color: #ffd886;
+}
+
+.shop-items-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.shop-item-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: rgba(20, 15, 34, 0.94);
+  border: 1px solid rgba(255, 198, 108, 0.34);
+}
+
+.shop-item-name {
+  font: 800 11.5px/1.2 system-ui, -apple-system, sans-serif;
+}
+
+.shop-item-desc {
+  font: 600 9.5px/1.3 system-ui, -apple-system, sans-serif;
+  color: rgba(226, 218, 240, 0.78);
+}
+
+.shop-item-btn {
+  width: 100%;
+  text-align: center;
+}
+
+.shop-feedback {
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(26, 86, 62, 0.92);
+  border: 1px solid #76f2ba;
+  color: #e6fff4;
+  font: 700 11px/1.3 system-ui, -apple-system, sans-serif;
+  text-align: center;
+}
+
+.shop-feedback.is-hidden {
+  display: none;
+}
+
+.result-gold-gain {
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(104, 62, 12, 0.92) 0%, rgba(64, 34, 10, 0.94) 100%);
+  border: 1px solid rgba(255, 216, 92, 0.68);
+  color: #ffec9e;
+  font: 800 11px/1.3 system-ui, -apple-system, sans-serif;
+  margin-bottom: 4px;
+}
+
+@media (max-height: 680px), (max-width: 400px) {
+  #ready-modal .lobby-stage-thumb {
+    width: 46px;
+    height: 46px;
+  }
+
+  #ready-modal .lobby-dock.lobby-dock-5 .lobby-dock-icon,
+  #ready-modal .lobby-dock.lobby-dock-5 .lobby-dock-icon svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  #ready-modal .lobby-dock.lobby-dock-5 .lobby-dock-label {
+    font-size: 10.5px;
   }
 }
 

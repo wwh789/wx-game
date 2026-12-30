@@ -1347,6 +1347,49 @@
             frameGroundZoneTextures += 1;
           }
         }
+      } else if (z.kind === 'lotus') {
+        // v2.11 幽冥青莲阵：旋转翡翠金边仙莲玄阵（轻量矢量花瓣 + 符文内环，移动端/极限密度自动走单环降载）
+        var lCfg = cfg.WEAPONS.jadeLotus || {};
+        c.save();
+        if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
+        c.globalAlpha = alpha * (z.isMax ? 0.56 : 0.48) * dotDenseMult;
+        c.translate(sx, sy);
+        c.rotate(z.rot || 0);
+        if (useLightweightZone) {
+          c.strokeStyle = lCfg.petalStroke || '#7CFFD0';
+          c.lineWidth = 2.6;
+          c.beginPath();
+          c.arc(0, 0, r * 0.92, 0, TWO_PI);
+          c.stroke();
+        } else {
+          c.fillStyle = lCfg.petalColor || 'rgba(54, 232, 162, 0.42)';
+          c.strokeStyle = lCfg.petalStroke || 'rgba(186, 255, 224, 0.86)';
+          c.lineWidth = z.isMax ? 2.1 : 1.6;
+          var petals = z.isMax ? 8 : 6;
+          for (var lp = 0; lp < petals; lp++) {
+            var pa = (TWO_PI * lp) / petals;
+            c.save();
+            c.rotate(pa);
+            c.beginPath();
+            c.moveTo(0, -r * 0.14);
+            c.quadraticCurveTo(r * 0.36, -r * 0.56, 0, -r * 0.96);
+            c.quadraticCurveTo(-r * 0.36, -r * 0.56, 0, -r * 0.14);
+            c.closePath();
+            c.fill();
+            c.stroke();
+            c.restore();
+          }
+          c.strokeStyle = lCfg.goldTrimColor || 'rgba(255, 224, 118, 0.85)';
+          c.lineWidth = 2.0;
+          c.beginPath();
+          c.arc(0, 0, r * 0.95, 0, TWO_PI);
+          c.stroke();
+          c.beginPath();
+          c.arc(0, 0, r * 0.34, 0, TWO_PI);
+          c.stroke();
+        }
+        c.restore();
+        frameGroundZoneTextures += 1;
       }
     }
     c.restore();
@@ -1612,6 +1655,23 @@
             c.lineWidth = 1.8;
             c.stroke();
           }
+        } else if (g.kind === 'lotusBlast') {
+          var lProg = Math.min(1, g.timer / Math.max(0.01, g.duration));
+          var lRad = g.maxRadius * (0.28 + 0.72 * lProg);
+          c.save();
+          setLighterWithBudget(c);
+          c.globalAlpha = (1 - lProg) * (g.isMax ? 0.82 : 0.68);
+          c.strokeStyle = '#6EFFC4';
+          c.lineWidth = g.isMax ? 4.2 : 3.0;
+          c.beginPath();
+          c.arc(sx, sy, lRad, 0, TWO_PI);
+          c.stroke();
+          c.strokeStyle = '#FFE278';
+          c.lineWidth = 1.6;
+          c.beginPath();
+          c.arc(sx, sy, lRad * 0.74, 0, TWO_PI);
+          c.stroke();
+          c.restore();
         } else if (g.kind === 'fireBlast') {
           var isMaxFire = !!g.isMax;
           // 1. 地面短暂暗红焦痕（先在 source-over 绘制，严禁浑浊实心红圆）
@@ -3719,6 +3779,72 @@
         var fy = proj.y - viewTop;
         var pr = proj.radius;
         if (fx < -pr * 7 || fx > w + pr * 7 || fy < -pr * 7 || fy > h + pr * 7) {
+          continue;
+        }
+
+        if (proj.kind === 'chakram') {
+          var chCfg = cfg.WEAPONS.goldChakram || {};
+          var isMaxCh = !!proj.isMax;
+          c.save();
+          c.translate(fx, fy);
+          c.rotate(proj.spinAngle || 0);
+          c.strokeStyle = isMaxCh ? (chCfg.maxOuterColor || 'rgba(214, 96, 255, 0.50)') : (chCfg.outerColor || 'rgba(255, 146, 32, 0.44)');
+          c.lineWidth = isMaxCh ? 7.5 : 5.5;
+          c.beginPath();
+          c.arc(0, 0, pr * 0.92, 0, TWO_PI);
+          c.stroke();
+          c.fillStyle = isMaxCh ? (chCfg.maxMidColor || '#FFE266') : (chCfg.midColor || '#FFCE45');
+          for (var cb = 0; cb < 4; cb++) {
+            c.save();
+            c.rotate((TWO_PI * cb) / 4);
+            c.beginPath();
+            c.moveTo(pr * 0.45, -pr * 0.24);
+            c.quadraticCurveTo(pr * 1.18, -pr * 0.42, pr * 1.24, pr * 0.16);
+            c.quadraticCurveTo(pr * 0.88, pr * 0.12, pr * 0.45, pr * 0.24);
+            c.closePath();
+            c.fill();
+            c.restore();
+          }
+          c.strokeStyle = chCfg.coreColor || '#FFFCE6';
+          c.lineWidth = 2.4;
+          c.beginPath();
+          c.arc(0, 0, pr * 0.62, 0, TWO_PI);
+          c.stroke();
+          c.restore();
+          continue;
+        }
+
+        if (proj.kind === 'talisman') {
+          var talCfg = cfg.WEAPONS.starTalisman || {};
+          var isMaxTal = !!proj.isMax;
+          var tAng = Math.atan2(proj.vy, proj.vx);
+          c.save();
+          c.translate(fx, fy);
+          c.rotate(tAng);
+          c.fillStyle = isMaxTal ? (talCfg.maxOuterColor || 'rgba(196, 108, 255, 0.52)') : (talCfg.outerColor || 'rgba(156, 84, 255, 0.45)');
+          c.beginPath();
+          c.moveTo(pr * 1.6, 0);
+          c.lineTo(-pr * 2.8, -pr * 0.72);
+          c.lineTo(-pr * 1.8, 0);
+          c.lineTo(-pr * 2.8, pr * 0.72);
+          c.closePath();
+          c.fill();
+          c.fillStyle = isMaxTal ? (talCfg.maxMidColor || '#FFE07A') : (talCfg.midColor || '#D49CFF');
+          c.beginPath();
+          c.moveTo(pr * 1.45, 0);
+          c.lineTo(0, -pr * 0.56);
+          c.lineTo(-pr * 1.25, 0);
+          c.lineTo(0, pr * 0.56);
+          c.closePath();
+          c.fill();
+          c.fillStyle = talCfg.coreColor || '#FFFFFF';
+          c.beginPath();
+          c.moveTo(pr * 0.95, 0);
+          c.lineTo(-pr * 0.45, -pr * 0.24);
+          c.lineTo(-pr * 0.45, pr * 0.24);
+          c.closePath();
+          c.fill();
+          c.restore();
           continue;
         }
 

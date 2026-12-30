@@ -434,6 +434,12 @@
       shockTickTimer: 0,
       shockDamage: 0,
       shockArcPhase: 0,
+      vulnTimer: 0,
+      vulnMult: 1.0,
+      lotusPoisonTimer: 0,
+      lotusPoisonTickTimer: 0,
+      lotusPoisonDamage: 0,
+      chakramHitTimer: 0,
       aiState: AI_STATE.CHASE,
       aiTimer: 0,
       chargeCooldown: 0,
@@ -477,6 +483,12 @@
     e.shockTickTimer = 0;
     e.shockDamage = 0;
     e.shockArcPhase = Math.random() * TWO_PI;
+    e.vulnTimer = 0;
+    e.vulnMult = 1.0;
+    e.lotusPoisonTimer = 0;
+    e.lotusPoisonTickTimer = 0;
+    e.lotusPoisonDamage = 0;
+    e.chakramHitTimer = 0;
     e.aiState = AI_STATE.CHASE;
     e.aiTimer = 0;
     e.chargeCooldown = 0;
@@ -505,7 +517,17 @@
       maxLife: 1.4,
       trailTimer: 0,
       level: 1,
-      isMax: false
+      isMax: false,
+      phase: 0,
+      outTime: 0.48,
+      hoverTime: 0.24,
+      spinAngle: 0,
+      speed: 460,
+      hitInterval: 0.2,
+      turnRate: 10,
+      targetId: 0,
+      vulnDuration: 0,
+      vulnMult: 1.0
     };
   }
 
@@ -519,6 +541,16 @@
     p.trailTimer = 0;
     p.level = 1;
     p.isMax = false;
+    p.phase = 0;
+    p.outTime = 0.48;
+    p.hoverTime = 0.24;
+    p.spinAngle = 0;
+    p.speed = 460;
+    p.hitInterval = 0.2;
+    p.turnRate = 10;
+    p.targetId = 0;
+    p.vulnDuration = 0;
+    p.vulnMult = 1.0;
   }
 
   function createGroundEffect() {
@@ -1937,6 +1969,12 @@
     var isDot = hitStyle === 'dot';
     var effectiveDamage = damage;
 
+    // v2.11 破甲/蚀魂易伤乘区（九霄追魂符 & 幽冥青莲阵附加；Boss 享 75% 易伤收益保节奏同时彰显绝学价值）
+    if (enemy.vulnTimer > 0 && enemy.vulnMult > 1) {
+      var vBonus = enemy.vulnMult - 1;
+      effectiveDamage *= (1 + (enemy.type === 'boss' ? vBonus * 0.75 : vBonus));
+    }
+
     // 极端低帧弱机兜底（持续 FPS < 26 时微补 +14% 输出，避免低帧卡死在 Boss 门前）
     if (state && state.perf && state.perf.severeLowFpsMode) {
       var dpsBonus = (cfg.PERF_GUARD && cfg.PERF_GUARD.SEVERE_LOW_FPS_DPS_BONUS) || 0.14;
@@ -2084,10 +2122,12 @@
           );
         }
         var bossShards = bossCfg.KILL_SHARDS_REWARD || 20;
+        var bossGold = (cfg.SHOP && cfg.SHOP.GOLD_REWARDS && cfg.SHOP.GOLD_REWARDS.BOSS_KILL_GOLD) || 30;
         if (state.combat) {
           state.combat.shardsEarned = (state.combat.shardsEarned || 0) + bossShards;
+          state.combat.goldEarned = (state.combat.goldEarned || 0) + bossGold;
         }
-        spawnFloatingText(deathX, deathY - 34, '👑 +' + bossShards + ' 猫神碎片', 'boss', 0, 0);
+        spawnFloatingText(deathX, deathY - 34, '👑 +' + bossGold + '喵币 +' + bossShards + '碎片', 'boss', 0, 0);
         // 击杀演出期间主角无敌，避免演出中意外暴毙
         if (state.player) {
           state.player.invulnTimer = Math.max(state.player.invulnTimer, bossCfg.VICTORY_DELAY + 0.5);
@@ -2103,15 +2143,17 @@
           Game.Audio.playLevelUp();
         }
         var eliteShards = elRw.SHARDS_PER_ELITE || 5;
+        var eliteGold = (cfg.SHOP && cfg.SHOP.GOLD_REWARDS && cfg.SHOP.GOLD_REWARDS.ELITE_KILL_GOLD) || 8;
         if (state.combat) {
           state.combat.shardsEarned = (state.combat.shardsEarned || 0) + eliteShards;
+          state.combat.goldEarned = (state.combat.goldEarned || 0) + eliteGold;
           state.combat.eliteKills = (state.combat.eliteKills || 0) + 1;
           state.combat.eliteFrenzyTimer = Math.max(
             state.combat.eliteFrenzyTimer || 0,
             elRw.FRENZY_BUFF_DURATION || 4.0
           );
         }
-        spawnFloatingText(deathX, deathY - 26, '👑 精英击破 +' + eliteShards + '碎片', 'boss', 0, 0);
+        spawnFloatingText(deathX, deathY - 26, '👑 精英 +' + eliteGold + '币 +' + eliteShards + '碎', 'boss', 0, 0);
         if (state.boss && state.boss.bannerTimer <= 0 && !state.boss.active) {
           setBossBanner(
             state,
@@ -3767,10 +3809,194 @@
     }
   }
 
+  function applyVulnerability(enemy, duration, mult) {
+    if (!enemy || !enemy.active || duration <= 0 || mult <= 1) return;
+    if (duration > enemy.vulnTimer) enemy.vulnTimer = duration;
+    if (mult > enemy.vulnMult) enemy.vulnMult = mult;
+  }
+
+  function applyLotusPoison(enemy, duration, dotDamage, slowFactor, vulnMult) {
+    if (!enemy || !enemy.active) return;
+    if (duration > enemy.lotusPoisonTimer) enemy.lotusPoisonTimer = duration;
+    if (dotDamage > enemy.lotusPoisonDamage) enemy.lotusPoisonDamage = dotDamage;
+    if (enemy.lotusPoisonTickTimer <= 0) {
+      enemy.lotusPoisonTickTimer = (Game.CONFIG.WEAPONS.jadeLotus && Game.CONFIG.WEAPONS.jadeLotus.dotInterval) || 0.40;
+    }
+    if (slowFactor > 0 && slowFactor < 1) {
+      if (duration > enemy.slowTimer) enemy.slowTimer = duration;
+      if (slowFactor < enemy.slowFactor) enemy.slowFactor = slowFactor;
+    }
+    applyVulnerability(enemy, duration, vulnMult);
+  }
+
+  function updateGoldChakram(dt, state) {
+    var lv = (state.weapons && state.weapons.goldChakram) || 0;
+    if (lv <= 0) return;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var chCfg = wCfg.goldChakram;
+    if (!chCfg) return;
+    var spec = chCfg.levels[Math.min(lv, wCfg.MAX_LEVEL) - 1];
+    state.weaponState.chakramTimer = (state.weaponState.chakramTimer || 0) - dt * state.player.attackSpeedMult;
+    if (state.weaponState.chakramTimer > 0) return;
+    state.weaponState.chakramTimer = spec.cooldown;
+
+    var player = state.player;
+    var hits = enemyGrid.queryRadius(player.x, player.y, spec.searchRange, weaponQueryBuf);
+    var best = null;
+    var bestScore = -1e9;
+    for (var i = 0; i < hits.length; i++) {
+      var e = hits[i];
+      if (!e.active) continue;
+      var d = Math.hypot(e.x - player.x, e.y - player.y);
+      var sc = (e.type === 'boss' ? 400 : (e.isElite ? 220 : 0)) - d;
+      if (sc > bestScore) { bestScore = sc; best = e; }
+    }
+    var baseAng = best ? Math.atan2(best.y - player.y, best.x - player.x) : (player.aimAngle || 0);
+    var synMult = (state.synergies && state.synergies.bladeChakram && Game.CONFIG.SYNERGIES.bladeChakram.bonusDamageMult) || 1;
+    var atkMult = getPlayerAtkMult(state);
+    var dmg = Math.round(spec.damage * atkMult * synMult);
+    var count = spec.count || 1;
+    var isMax = lv >= wCfg.MAX_LEVEL;
+
+    for (var k = 0; k < count; k++) {
+      var offset = (k - (count - 1) * 0.5) * (spec.spreadRad || 0.30);
+      var ang = baseAng + offset;
+      var p = projectilePool.acquire();
+      p.kind = 'chakram';
+      p.x = player.x + Math.cos(ang) * 20;
+      p.y = player.y + Math.sin(ang) * 20;
+      p.vx = Math.cos(ang) * spec.speed;
+      p.vy = Math.sin(ang) * spec.speed;
+      p.radius = spec.radius;
+      p.damage = dmg;
+      p.life = 0;
+      p.maxLife = spec.outTime + spec.hoverTime + 1.35;
+      p.phase = 0;
+      p.outTime = spec.outTime;
+      p.hoverTime = spec.hoverTime;
+      p.speed = spec.speed;
+      p.hitInterval = spec.hitInterval;
+      p.spinAngle = ang;
+      p.level = lv;
+      p.isMax = isMax;
+    }
+  }
+
+  function updateStarTalisman(dt, state) {
+    var lv = (state.weapons && state.weapons.starTalisman) || 0;
+    if (lv <= 0) return;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var tCfg = wCfg.starTalisman;
+    if (!tCfg) return;
+    var spec = tCfg.levels[Math.min(lv, wCfg.MAX_LEVEL) - 1];
+    state.weaponState.talismanTimer = (state.weaponState.talismanTimer || 0) - dt * state.player.attackSpeedMult;
+    if (state.weaponState.talismanTimer > 0) return;
+
+    var player = state.player;
+    var near = enemyGrid.queryRadius(player.x, player.y, spec.searchRange, weaponQueryBuf);
+    if (!near || near.length === 0) {
+      state.weaponState.talismanTimer = 0.2;
+      return;
+    }
+    state.weaponState.talismanTimer = spec.cooldown;
+
+    var synCfg = Game.CONFIG.SYNERGIES && Game.CONFIG.SYNERGIES.starLotus;
+    var hasSyn = !!(state.synergies && state.synergies.starLotus && synCfg);
+    var synMult = hasSyn ? (synCfg.bonusDamageMult || 1.22) : 1;
+    var atkMult = getPlayerAtkMult(state);
+    var dmg = Math.round(spec.damage * atkMult * synMult);
+    var vulnM = spec.vulnMult > 1 ? (spec.vulnMult + (hasSyn ? (synCfg.extraVulnBonus || 0.08) : 0)) : 1;
+    var count = spec.count || 3;
+    var isMax = lv >= wCfg.MAX_LEVEL;
+
+    // 挑选高优目标（优先 Boss / 精英 / 近期冲锋怪）轮询分配
+    var prioTarget = null;
+    for (var pi = 0; pi < near.length; pi++) {
+      var pe = near[pi];
+      if (!pe.active) continue;
+      if (pe.type === 'boss') { prioTarget = pe; break; }
+      if (pe.isElite && !prioTarget) prioTarget = pe;
+    }
+
+    for (var k = 0; k < count; k++) {
+      var tgt = (prioTarget && (k % 2 === 0)) ? prioTarget : near[k % near.length];
+      if (!tgt || !tgt.active) tgt = near[0];
+      var launchAng = (TWO_PI * k) / count + (state.elapsedTime || 0) * 1.3;
+      var p = projectilePool.acquire();
+      p.kind = 'talisman';
+      p.x = player.x + Math.cos(launchAng) * 24;
+      p.y = player.y + Math.sin(launchAng) * 24;
+      p.vx = Math.cos(launchAng) * spec.speed;
+      p.vy = Math.sin(launchAng) * spec.speed;
+      p.radius = spec.radius;
+      p.damage = dmg;
+      p.explosionRadius = spec.burstRadius;
+      p.speed = spec.speed;
+      p.turnRate = spec.turnRate;
+      p.targetId = tgt ? tgt.id : 0;
+      p.vulnDuration = spec.vulnDuration || 0;
+      p.vulnMult = vulnM;
+      p.life = 0;
+      p.maxLife = 2.0;
+      p.level = lv;
+      p.isMax = isMax;
+    }
+  }
+
+  function updateJadeLotus(dt, state) {
+    var lv = (state.weapons && state.weapons.jadeLotus) || 0;
+    if (lv <= 0 || !groundZonePool) return;
+    var wCfg = Game.CONFIG.WEAPONS;
+    var lCfg = wCfg.jadeLotus;
+    if (!lCfg) return;
+    var spec = lCfg.levels[Math.min(lv, wCfg.MAX_LEVEL) - 1];
+    state.weaponState.lotusTimer = (state.weaponState.lotusTimer || 0) - dt * state.player.attackSpeedMult;
+    if (state.weaponState.lotusTimer > 0) return;
+
+    var player = state.player;
+    var near = enemyGrid.queryRadius(player.x, player.y, spec.searchRange, weaponQueryBuf);
+    if (!near || near.length === 0) {
+      state.weaponState.lotusTimer = 0.25;
+      return;
+    }
+    state.weaponState.lotusTimer = spec.cooldown;
+
+    var synCfg = Game.CONFIG.SYNERGIES && Game.CONFIG.SYNERGIES.starLotus;
+    var hasSyn = !!(state.synergies && state.synergies.starLotus && synCfg);
+    var synMult = hasSyn ? (synCfg.bonusDamageMult || 1.22) : 1;
+    var atkMult = getPlayerAtkMult(state);
+    var dotDmg = Math.round(spec.dotDamage * atkMult * synMult);
+    var bloomDmg = Math.round(spec.bloomDamage * atkMult * synMult);
+    var vulnM = spec.vulnMult + (hasSyn ? (synCfg.extraVulnBonus || 0.08) : 0);
+    var zCount = spec.zoneCount || 1;
+    var isMax = lv >= wCfg.MAX_LEVEL;
+
+    for (var zi = 0; zi < zCount; zi++) {
+      var pick = near[(zi * 5) % near.length];
+      var tx = pick ? pick.x : (player.x + (Math.random() - 0.5) * 160);
+      var ty = pick ? pick.y : (player.y + (Math.random() - 0.5) * 160);
+      var z = groundZonePool.acquire('lotus', tx, ty, spec.radius, spec.zoneDuration);
+      z.level = lv;
+      z.isMax = isMax;
+      z.dotDamage = dotDmg;
+      z.bloomDamage = bloomDmg;
+      z.statusDuration = spec.statusDuration;
+      z.slowFactor = spec.slowFactor;
+      z.vulnMult = vulnM;
+      z.fadeOutDuration = lCfg.zoneFadeOutDuration || 0.42;
+      z.rot = Math.random() * TWO_PI;
+      z.seed = Math.random() * 100;
+      spawnGroundEffect('lotusBlast', tx, ty, spec.radius * 0.72, 0.34, isMax);
+    }
+  }
+
   function updateProjectiles(dt, state) {
     var wCfg = Game.CONFIG.WEAPONS;
     var fireCfg = wCfg.fireball;
+    var chCfg = wCfg.goldChakram;
+    var talCfg = wCfg.starTalisman;
     var hitboxScale = wCfg.HITBOX_SCALE;
+    var player = state.player;
     var items = projectilePool.items;
 
     for (var i = projectilePool.activeCount - 1; i >= 0; i--) {
@@ -3778,6 +4004,102 @@
       p.life += dt;
       if (p.life >= p.maxLife) {
         projectilePool.release(p);
+        continue;
+      }
+
+      if (p.kind === 'chakram') {
+        p.spinAngle += dt * (p.isMax ? 22 : 16);
+        if (p.phase === 0) {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          if (p.life >= p.outTime) {
+            p.phase = 1;
+            p.vx *= 0.14;
+            p.vy *= 0.14;
+          }
+        } else if (p.phase === 1) {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          if (p.life >= p.outTime + p.hoverTime) {
+            p.phase = 2;
+          }
+        } else {
+          var rx = player.x - p.x;
+          var ry = player.y - p.y;
+          var rDist = Math.hypot(rx, ry);
+          if (rDist <= 28) {
+            projectilePool.release(p);
+            continue;
+          }
+          var retSpd = p.speed * 1.18;
+          p.vx = (rx / rDist) * retSpd;
+          p.vy = (ry / rDist) * retSpd;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+        }
+
+        var cHits = enemyGrid.queryRadius(p.x, p.y, p.radius * hitboxScale, weaponQueryBuf);
+        var chCrit = (state.synergies && state.synergies.bladeChakram && Game.CONFIG.SYNERGIES.bladeChakram.critBonusChance) || 0;
+        for (var ch = 0; ch < cHits.length; ch++) {
+          var ce = cHits[ch];
+          if (!ce.active || ce.chakramHitTimer > 0) continue;
+          ce.chakramHitTimer = p.hitInterval || 0.2;
+          var cLen = Math.hypot(p.vx, p.vy) || 1;
+          damageEnemy(ce, p.damage, p.vx / cLen, p.vy / cLen, chCfg ? chCfg.knockbackSpeed : 95, chCfg ? chCfg.sparkColor : '#FFE678', state, 'normal', chCrit);
+        }
+        continue;
+      }
+
+      if (p.kind === 'talisman') {
+        var lockTarget = null;
+        var tScan = enemyGrid.queryRadius(p.x, p.y, 480, weaponQueryBuf);
+        var bestDistSq = 1e12;
+        for (var ts = 0; ts < tScan.length; ts++) {
+          var te = tScan[ts];
+          if (!te.active) continue;
+          if (p.targetId && te.id === p.targetId) { lockTarget = te; break; }
+          var tdx = te.x - p.x;
+          var tdy = te.y - p.y;
+          var tdSq = tdx * tdx + tdy * tdy;
+          if (te.type === 'boss') tdSq *= 0.4;
+          else if (te.isElite) tdSq *= 0.65;
+          if (tdSq < bestDistSq) { bestDistSq = tdSq; lockTarget = te; }
+        }
+        if (lockTarget) {
+          p.targetId = lockTarget.id;
+          var curAng = Math.atan2(p.vy, p.vx);
+          var desAng = Math.atan2(lockTarget.y - p.y, lockTarget.x - p.x);
+          var diffA = normalizeAngleDelta(desAng - curAng);
+          var maxTurn = (p.turnRate || 10) * dt;
+          if (diffA > maxTurn) diffA = maxTurn;
+          if (diffA < -maxTurn) diffA = -maxTurn;
+          var newAng = curAng + diffA;
+          p.vx = Math.cos(newAng) * p.speed;
+          p.vy = Math.sin(newAng) * p.speed;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+
+        var tHits = enemyGrid.queryRadius(p.x, p.y, p.radius * hitboxScale + 4, weaponQueryBuf);
+        var tHitOne = null;
+        for (var th = 0; th < tHits.length; th++) {
+          if (tHits[th].active) { tHitOne = tHits[th]; break; }
+        }
+        if (tHitOne) {
+          var burstR = (p.explosionRadius || 40) * hitboxScale;
+          var bHits = enemyGrid.queryRadius(p.x, p.y, burstR, aoeQueryBuf);
+          for (var bi = 0; bi < bHits.length; bi++) {
+            var be = bHits[bi];
+            if (!be.active) continue;
+            if (p.vulnDuration > 0 && p.vulnMult > 1) {
+              applyVulnerability(be, p.vulnDuration, p.vulnMult);
+            }
+            var bDmg = be === tHitOne ? p.damage : Math.round(p.damage * 0.62);
+            damageEnemy(be, bDmg, 0, 0, talCfg ? talCfg.knockbackSpeed : 72, talCfg ? talCfg.sparkColor : '#E2B8FF', state);
+          }
+          spawnSparkBurst(p.x, p.y, p.isMax ? 5 : 3, talCfg ? talCfg.sparkColor : '#E2B8FF', 65, 165);
+          projectilePool.release(p);
+        }
         continue;
       }
 
@@ -3822,6 +4144,17 @@
       var z = items[i];
       z.timer += dt;
       if (z.timer >= z.duration) {
+        if (z.kind === 'lotus' && z.bloomDamage > 0) {
+          var lotusCfg = wCfg.jadeLotus || {};
+          spawnGroundEffect('lotusBlast', z.x, z.y, z.radius * 1.12, 0.42, !!z.isMax);
+          spawnSparkBurst(z.x, z.y, z.isMax ? 10 : 6, lotusCfg.sparkColor || '#6EFFC4', 90, 220);
+          var bloomHits = enemyGrid.queryRadius(z.x, z.y, z.radius * (wCfg.HITBOX_SCALE || 1.18), aoeQueryBuf);
+          for (var bl = 0; bl < bloomHits.length; bl++) {
+            var ble = bloomHits[bl];
+            if (!ble.active) continue;
+            damageEnemy(ble, z.bloomDamage, 0, 0, lotusCfg.knockbackSpeed || 130, lotusCfg.sparkColor || '#6EFFC4', state);
+          }
+        }
         groundZonePool.release(z);
         continue;
       }
@@ -3830,6 +4163,8 @@
         z.rot += dt * frostCfg.zoneRotSpeed;
       } else if (z.kind === 'electric') {
         z.rot += dt * lightCfg.zoneRotSpeed;
+      } else if (z.kind === 'lotus') {
+        z.rot += dt * ((wCfg.jadeLotus && wCfg.jadeLotus.zoneRotSpeed) || 0.95);
       }
 
       // 空间哈希网格查询踏入区域的敌人并刷新对应异常状态（零 GC）
@@ -3852,6 +4187,10 @@
           var ee = hits[ei];
           var eDmg = ee.type !== 'boss' ? z.dotDamage * eZoneTrim : z.dotDamage;
           applyShock(ee, z.statusDuration, eDmg);
+        }
+      } else if (z.kind === 'lotus') {
+        for (var li = 0; li < len; li++) {
+          applyLotusPoison(hits[li], z.statusDuration || 2.6, z.dotDamage || 14, z.slowFactor || 0.7, z.vulnMult || 1.12);
         }
       }
     }
@@ -3977,6 +4316,35 @@
           e.shockDamage = 0;
         }
       }
+
+      // 4. 斩月轮受击间隔 & 易伤计时 & 青莲蚀骨毒伤
+      if (e.chakramHitTimer > 0) {
+        e.chakramHitTimer -= dt;
+        if (e.chakramHitTimer < 0) e.chakramHitTimer = 0;
+      }
+      if (e.vulnTimer > 0) {
+        e.vulnTimer -= dt;
+        if (e.vulnTimer <= 0) {
+          e.vulnTimer = 0;
+          e.vulnMult = 1.0;
+        }
+      }
+      if (e.lotusPoisonTimer > 0) {
+        e.lotusPoisonTimer -= dt;
+        e.lotusPoisonTickTimer -= dt;
+        if (e.lotusPoisonTickTimer <= 0) {
+          var lDotInt = (cfg.WEAPONS.jadeLotus && cfg.WEAPONS.jadeLotus.dotInterval) || 0.40;
+          e.lotusPoisonTickTimer += lDotInt;
+          var diedLotus = damageEnemy(e, e.lotusPoisonDamage, 0, 0, 0, (cfg.WEAPONS.jadeLotus && cfg.WEAPONS.jadeLotus.sparkColor) || '#6EFFC4', state, 'dot');
+          if (diedLotus || !e.active) {
+            continue;
+          }
+        }
+        if (e.lotusPoisonTimer <= 0) {
+          e.lotusPoisonTimer = 0;
+          e.lotusPoisonDamage = 0;
+        }
+      }
     }
   }
 
@@ -3986,6 +4354,9 @@
     updateThunderStrikes(dt, state);
     updateFrostNova(dt, state);
     updateFireballLauncher(dt, state);
+    updateGoldChakram(dt, state);
+    updateStarTalisman(dt, state);
+    updateJadeLotus(dt, state);
     updateProjectiles(dt, state);
     updateMeteors(dt, state);
   }
@@ -4905,6 +5276,9 @@
     );
     var ownedBonus = bcEarly.OWNED_UPGRADE_PRIORITY_BONUS || 24;
     var dilutionPenalty = bcEarly.NEW_WEAPON_DILUTION_PENALTY || 22;
+    var maxActiveSlots = wCfg.MAX_ACTIVE_SLOTS || 4;
+    var shopDiscoverBonus = wCfg.SHOP_DISCOVERY_PRIORITY_BONUS || 18;
+    var unlockedShopList = (state && state.meta && state.meta.unlockedSkills) || [];
 
     for (var i = 0; i < wOrder.length; i++) {
       var wKey = wOrder[i];
@@ -4913,14 +5287,25 @@
         continue;
       }
       var wSpec = wCfg[wKey];
-      var nextLv = curLv + 1;
+      if (!wSpec) {
+        continue;
+      }
       var isUnlock = curLv === 0;
+      if (isUnlock) {
+        if (wSpec.isShopSkill && unlockedShopList.indexOf(wKey) === -1) {
+          continue;
+        }
+        if (ownedWeaponCount >= maxActiveSlots) {
+          continue;
+        }
+      }
+      var nextLv = curLv + 1;
       var isMaxNext = nextLv >= wCfg.MAX_LEVEL;
       var lvInfo = wSpec.levels[nextLv - 1];
       var basePriority = isMaxNext
         ? 64
-        : (nextLv >= 3 ? (44 + nextLv * 4) : (isUnlock ? 28 : (34 + nextLv * 3)));
-      if (needFocusMainWeapon) {
+        : (nextLv >= 3 ? (44 + nextLv * 4) : (isUnlock ? (28 + (wSpec.isShopSkill ? shopDiscoverBonus : 0)) : (34 + nextLv * 3)));
+      if (needFocusMainWeapon && !(isUnlock && wSpec.isShopSkill)) {
         basePriority += isUnlock ? -dilutionPenalty : ownedBonus;
       }
 
@@ -4961,11 +5346,11 @@
         category: isUnlock ? 'weapon_unlock' : 'weapon_upgrade',
         key: wKey,
         name: wSpec.name,
-        badgeText: isUnlock ? '新武器' : (isMaxNext ? '满级觉醒' : '武器升级'),
+        badgeText: isUnlock ? (wSpec.tierBadge || '新武器') : (isMaxNext ? '满级觉醒' : (wSpec.isShopSkill ? '绝学升阶' : '武器升级')),
         levelText: isUnlock ? 'Lv.1' : (isMaxNext ? 'Lv.' + curLv + ' → MAX' : 'Lv.' + curLv + ' → Lv.' + nextLv),
         desc: isUnlock ? wSpec.unlockDesc : lvInfo.upgradeDesc,
         roleType: 'dps',
-        roleTag: isMaxNext ? '满级质变 · 核心输出' : (isUnlock ? '新武器 · 核心输出' : '主力升阶 · 核心输出'),
+        roleTag: isMaxNext ? '满级质变 · 核心输出' : (wSpec.isShopSkill ? '商城绝学 · 高阶输出' : (isUnlock ? '新武器 · 核心输出' : '主力升阶 · 核心输出')),
         synergyTag: synTag,
         synergyReady: synReady,
         accentColor: isMaxNext ? '#FFD859' : wSpec.accentColor,
@@ -5459,7 +5844,7 @@
           state.evolution.bannerSubtitle = '';
           state.evolution.bannerTimer = 0;
         }
-        state.synergies = { stormFlame: false, frostBlade: false };
+        state.synergies = { stormFlame: false, frostBlade: false, bladeChakram: false, starLotus: false };
         state.eliteWaves = { triggeredMask: 0 };
         var sbReset = getStarMilestoneBonuses(state);
         if (state.weapons && sbReset.startSwordLv > (state.weapons.orbitSword || 0)) {
@@ -5547,6 +5932,9 @@
           if (weaponKey === 'chainLightning') state.weaponState.lightningTimer = 0.2;
           if (weaponKey === 'frostNova') state.weaponState.frostTimer = 0.25;
           if (weaponKey === 'fireball') state.weaponState.fireballTimer = 0.2;
+          if (weaponKey === 'goldChakram') state.weaponState.chakramTimer = 0.15;
+          if (weaponKey === 'starTalisman') state.weaponState.talismanTimer = 0.15;
+          if (weaponKey === 'jadeLotus') state.weaponState.lotusTimer = 0.20;
         }
       }
       return state.weapons[weaponKey];

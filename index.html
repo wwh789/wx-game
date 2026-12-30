@@ -9,6 +9,7 @@
   <link rel="icon" href="data:,">
   <link rel="preload" as="image" href="assets/sprites/cat_lv1.png">
   <link rel="preload" as="image" href="assets/maps/lobby_bg.jpg">
+  <link rel="preload" as="image" href="assets/portraits/boss_shadow.jpg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -187,7 +188,9 @@
               <button id="btn-ready-prev" class="lobby-stage-nav" type="button" aria-label="上一关">
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3 5 8l5.5 5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
-              <div id="lobby-stage-thumb" class="lobby-stage-thumb" aria-hidden="true"></div>
+              <div id="lobby-stage-thumb" class="lobby-stage-thumb" aria-hidden="true">
+                <span class="lobby-boss-pill">BOSS</span>
+              </div>
               <div class="lobby-stage-info">
                 <div id="ready-stage-name" class="lobby-stage-name">第 1 关 · 暗影竞技场</div>
                 <div id="lobby-stage-boss" class="lobby-stage-boss">Boss · 暗影猫王</div>
@@ -206,13 +209,21 @@
 
             <button id="btn-ready-start" class="primary-btn lobby-start-btn" type="button">开始第 1 关</button>
 
-            <nav class="lobby-dock" aria-label="大厅快捷入口">
+            <nav class="lobby-dock lobby-dock-5" aria-label="大厅快捷入口">
               <button id="btn-open-stage-select" class="lobby-dock-btn" type="button">
                 <span class="lobby-dock-icon is-map" aria-hidden="true">
                   <svg viewBox="0 0 28 28"><path d="M4 7.5 10.5 5l7 2.8L24 5v15.5L17.5 23l-7-2.8L4 23V7.5Z" fill="#ffd97d" stroke="#5a2a08" stroke-width="1.8" stroke-linejoin="round"/><path d="M10.5 5v15.2M17.5 7.8V23" stroke="#b96d24" stroke-width="1.6"/><circle cx="17.5" cy="12" r="3.2" fill="#ff5a36" stroke="#fff3d1" stroke-width="1.5"/></svg>
                 </span>
                 <span class="lobby-dock-label">选关</span>
                 <span id="lobby-stage-progress" class="lobby-dock-sub">1/10</span>
+              </button>
+              <button id="btn-open-shop" class="lobby-dock-btn is-shop" type="button">
+                <span id="lobby-shop-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
+                <span class="lobby-dock-icon is-shop" aria-hidden="true">
+                  <svg viewBox="0 0 28 28"><path d="M4.5 10.5 6.5 5h15l2 5.5" fill="#ff9436" stroke="#5a2206" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 10.5h20v2.6a2.6 2.6 0 0 1-5.2 0 2.6 2.6 0 0 1-5.2 0 2.6 2.6 0 0 1-5.2 0 2.6 2.6 0 0 1-4.4 0v-2.6Z" fill="#ffd966" stroke="#5a2206" stroke-width="1.6" stroke-linejoin="round"/><rect x="6" y="14" width="16" height="9.5" rx="1.6" fill="#ffefc7" stroke="#5a2206" stroke-width="1.7"/><circle cx="14" cy="18.8" r="2.7" fill="#ffbe2e" stroke="#6e3206" stroke-width="1.3"/></svg>
+                </span>
+                <span class="lobby-dock-label">商城</span>
+                <span id="lobby-shop-sub" class="lobby-dock-sub">0/3绝学</span>
               </button>
               <button id="btn-ready-checkin" class="lobby-dock-btn is-accent" type="button">
                 <span id="lobby-checkin-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
@@ -251,10 +262,32 @@
         <div class="modal-panel stage-select-panel">
           <div class="records-header">
             <h2 id="stage-select-title">🗺 关卡选择</h2>
-            <span id="stage-select-progress" class="records-total-stars">已解锁 1 / 10 关</span>
+            <div class="modal-header-right">
+              <span id="stage-select-progress" class="records-total-stars">已解锁 1 / 10 关</span>
+              <button class="modal-x-close" type="button" data-close-modal="stage-select-modal" aria-label="关闭">×</button>
+            </div>
           </div>
           <div id="stage-select-grid" class="stage-select-grid"></div>
           <button id="btn-stage-select-close" class="secondary-btn records-close-btn" type="button">返回大厅</button>
+        </div>
+      </div>
+
+      <!-- v2.11 喵金币绝学商城弹窗（购买统一仙侠风格 S+/SSR 绝学技能与实用道具，纯静态零毛玻璃） -->
+      <div id="shop-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="shop-modal-title">
+        <div class="modal-panel shop-panel">
+          <div class="records-header">
+            <h2 id="shop-modal-title">🏮 猫尊绝学商城</h2>
+            <div class="modal-header-right">
+              <span id="shop-gold-balance" class="shop-gold-pill">🪙 0 喵币</span>
+              <button class="modal-x-close" type="button" data-close-modal="shop-modal" aria-label="关闭">×</button>
+            </div>
+          </div>
+          <div class="shop-intro-tip">购买绝学后永久加入局内升级与宝箱卡池（局内 4 槽防稀释，稳冲满级觉醒！）</div>
+          <div id="shop-skills-list" class="shop-list"></div>
+          <div class="shop-section-title">常驻实用补给</div>
+          <div id="shop-items-list" class="shop-items-grid"></div>
+          <div id="shop-feedback" class="shop-feedback is-hidden" aria-live="polite"></div>
+          <button id="btn-shop-close" class="secondary-btn records-close-btn" type="button">返回大厅</button>
         </div>
       </div>
 
@@ -263,7 +296,10 @@
         <div class="modal-panel quests-panel">
           <div class="records-header">
             <h2 id="quests-modal-title">📋 每日挑战任务</h2>
-            <span class="records-total-stars">跨局自动累计</span>
+            <div class="modal-header-right">
+              <span class="records-total-stars">跨局自动累计</span>
+              <button class="modal-x-close" type="button" data-close-modal="quests-modal" aria-label="关闭">×</button>
+            </div>
           </div>
           <div id="ready-quests-wrap" class="daily-quests-box" aria-label="今日挑战任务"></div>
           <button id="btn-quests-close" class="secondary-btn records-close-btn" type="button">返回大厅</button>
@@ -275,7 +311,10 @@
         <div class="modal-panel settings-panel">
           <div class="records-header">
             <h2 id="settings-title">⚙ 游戏设置</h2>
-            <span class="records-total-stars">本地自动保存</span>
+            <div class="modal-header-right">
+              <span class="records-total-stars">本地自动保存</span>
+              <button class="modal-x-close" type="button" data-close-modal="settings-modal" aria-label="关闭">×</button>
+            </div>
           </div>
           <div class="settings-list">
             <div class="setting-row">
@@ -323,7 +362,10 @@
         <div class="modal-panel records-panel">
           <div class="records-header">
             <h2 id="records-title">三星总览 &amp; 图鉴战绩</h2>
-            <span id="records-total-stars" class="records-total-stars">总星级 ★ 0 / 30</span>
+            <div class="modal-header-right">
+              <span id="records-total-stars" class="records-total-stars">★ 0 / 30</span>
+              <button class="modal-x-close" type="button" data-close-modal="records-modal" aria-label="关闭">×</button>
+            </div>
           </div>
           <div id="records-milestones" class="records-milestones"></div>
           <div id="records-codex-bar" class="records-codex-bar">图鉴进度：形态 1/4 · 觉醒 0/4 · Boss 0/7</div>

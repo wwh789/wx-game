@@ -112,7 +112,7 @@
     // 全部高频战斗实体对象池硬预算配置（v1.5：性能收口防过曝与降帧）
     POOL: {
       ENEMY_INITIAL_CAPACITY: 256,
-      PROJECTILE_INITIAL_CAPACITY: 64,
+      PROJECTILE_INITIAL_CAPACITY: 96,
       GROUND_EFFECT_INITIAL_CAPACITY: 64,
       GROUND_ZONE_MAX_CAPACITY: 10, // 硬上限 10 个（冰/火/雷每种最多 4 个），同位 65px 内自动合并刷新
       GROUND_ZONE_MAX_PER_KIND: 4,
@@ -338,7 +338,7 @@
     // v2.4 轻量化武器羁绊共鸣（两把对应武器均达 Lv.3+ 自动激活，零新增贴图、显著抬升构筑深度）
     SYNERGIES: {
       ENABLED: true,
-      ORDER: ['stormFlame', 'frostBlade'],
+      ORDER: ['stormFlame', 'frostBlade', 'bladeChakram', 'starLotus'],
       BANNER_DURATION: 2.8,
       stormFlame: {
         id: 'stormFlame',
@@ -361,7 +361,99 @@
         damageBonusMult: 0.22,
         accentColor: '#8CF4FF',
         desc: '环绕飞剑对减速/冻伤目标伤害+22%！'
+      },
+      bladeChakram: {
+        id: 'bladeChakram',
+        name: '金轮剑阵',
+        badgeText: '🌀⚔ 金轮剑阵',
+        weapons: ['orbitSword', 'goldChakram'],
+        minLevel: 3,
+        isShopSynergy: true,
+        bonusDamageMult: 1.20,
+        critBonusChance: 0.10,
+        accentColor: '#FFD859',
+        desc: '飞剑与斩月金轮伤害+20%且暴击率+10%！'
+      },
+      starLotus: {
+        id: 'starLotus',
+        name: '星莲破界',
+        badgeText: '✨🪷 星莲破界',
+        weapons: ['starTalisman', 'jadeLotus'],
+        minLevel: 3,
+        isShopSynergy: true,
+        bonusDamageMult: 1.22,
+        extraVulnBonus: 0.08,
+        accentColor: '#6EFFC4',
+        desc: '追魂符与青莲阵伤害+22%且蚀魂易伤再+8%！'
       }
+    },
+
+    // v2.11 通用货币「喵金币」与商城绝学神通配置（统一仙侠元素猫尊风格，数值自评显著强于免费基础 4 武器）
+    SHOP: {
+      GOLD_REWARDS: {
+        FIRST_CLEAR_BASE: 160,
+        FIRST_CLEAR_PER_STAGE: 20,
+        CLEAR_BASE: 95,
+        CLEAR_PER_STAGE: 15,
+        DEFEAT_MIN: 25,
+        DEFEAT_SEC_DIVISOR: 5,
+        DEFEAT_KILLS_DIVISOR: 20,
+        CHECKIN_BONUS: 50,
+        QUEST_BONUS: 45,
+        ELITE_KILL_GOLD: 8,
+        BOSS_KILL_GOLD: 30,
+        RETROACTIVE_GOLD_PER_CLEAR: 120
+      },
+      SKILLS: [
+        {
+          key: 'goldChakram',
+          name: '斩月金轮',
+          tier: 'S+',
+          price: 150,
+          roleTag: '穿透回旋 · 御器绝学',
+          compareNote: 'Lv.1 即双段贯通收割，清线效率超基础武器 +22%',
+          awakeningNote: '满级【天轮斩月】：3 轮齐发 + 顶点旋风绞杀',
+          accentColor: '#FFD452'
+        },
+        {
+          key: 'starTalisman',
+          name: '九霄追魂符',
+          tier: 'S+',
+          price: 320,
+          roleTag: '必中追踪 · 破甲绝学',
+          compareNote: '全自动锁头绝不打空，满级 8 符齐射附带 +15% 全队易伤',
+          awakeningNote: '满级【九霄万符阵】：优先锁杀精英/Boss + 破甲印记',
+          accentColor: '#C58BFF'
+        },
+        {
+          key: 'jadeLotus',
+          name: '幽冥青莲阵',
+          tier: 'SSR',
+          price: 550,
+          roleTag: '瞬发玄阵 · 易伤绽爆',
+          compareNote: 'Lv.1 即出持续法阵（免熬 Lv.3），集减速+18%易伤+终结绽爆三合一',
+          awakeningNote: '满级【万劫青莲阵】：3 朵仙莲连绽 + 18% 蚀魂易伤绽爆',
+          accentColor: '#56F2B4'
+        }
+      ],
+      ITEMS: [
+        {
+          id: 'shop_reroll_pack',
+          name: '奇遇刷新券 ×2',
+          price: 80,
+          desc: '局内宝箱/三选一免费刷新次数 +2（永久累计）',
+          rerolls: 2,
+          accentColor: '#7BE0FF'
+        },
+        {
+          id: 'shop_blessing_scroll',
+          name: '开局赐福卷轴',
+          price: 120,
+          desc: '下局进场免费触发三选一赐福（上限 1 份）',
+          blessing: 1,
+          accentColor: '#7CF5BD'
+        }
+      ]
     },
 
     // v2.5.1 局内连杀爽感里程碑（纯正反馈横幅 + 星芒粒子，不影响数值平衡）
@@ -1109,16 +1201,23 @@
       }
     },
 
-    // 4 种自动武器配置（v1.3：径向朝外仙侠光剑 + 四大武器满级 Lv.5 lighter 叠光觉醒特效 + 1.18x 宽容碰撞）
+    // 4 种基础免费武器 + 3 种商城解锁仙侠绝学（局内 4 武器槽防卡池稀释，确保买了就强且稳冲满级觉醒）
     WEAPONS: {
       MAX_LEVEL: 5,
+      MAX_ACTIVE_SLOTS: 4, // 局内主动武器上限 4 槽（防购买多把新技能后稀释卡池、升不满 Lv.5）
+      SHOP_DISCOVERY_PRIORITY_BONUS: 18, // 商城已购绝学在未满 4 槽时享有更高刷新权重，买完下局立刻体验
       HITBOX_SCALE: 1.18, // 宽容碰撞铁律：实际碰撞半径 = 视觉半径 × 1.18
-      ORDER: ['orbitSword', 'chainLightning', 'frostNova', 'fireball'],
+      FREE_ORDER: ['orbitSword', 'chainLightning', 'frostNova', 'fireball'],
+      SHOP_ORDER: ['goldChakram', 'starTalisman', 'jadeLotus'],
+      ORDER: ['orbitSword', 'chainLightning', 'frostNova', 'fireball', 'goldChakram', 'starTalisman', 'jadeLotus'],
       INITIAL_LEVELS: {
         orbitSword: 1,
         chainLightning: 0,
         frostNova: 0,
-        fireball: 0
+        fireball: 0,
+        goldChakram: 0,
+        starTalisman: 0,
+        jadeLotus: 0
       },
 
       orbitSword: {
@@ -1363,6 +1462,86 @@
           { cooldown: 2.20, damage: 78, explosionRadius: 112, speed: 0, projectileCount: 0, searchRange: 400, meteorCount: 3, meteorSize: 96, zoneDuration: 4.0, burnDuration: 4.0, burnDamage: 15, upgradeDesc: '3 颗熔岩陨石连砸，交叠焦坑与火海灼伤延长至 4s' },
           { cooldown: 2.05, damage: 96, explosionRadius: 128, speed: 0, projectileCount: 0, searchRange: 430, meteorCount: 5, meteorSize: 108, zoneDuration: 5.0, burnDuration: 5.0, burnDamage: 21, upgradeDesc: '【天火陨星】5 颗流星雨连续砸击，引爆大片 5s 烈焰焦坑火海' }
         ]
+      },
+
+      // v2.11 商城绝学 1：斩月金轮（S+ 穿透回旋御器，去程+滞留绞杀+折返贯通）
+      goldChakram: {
+        key: 'goldChakram',
+        name: '斩月金轮',
+        shortName: '金轮',
+        isShopSkill: true,
+        tierBadge: '绝学 S+',
+        unlockDesc: '掷出炽金斩月轮穿透敌群，顶点旋风绞杀后自动折返二次贯通收割',
+        accentColor: '#FFD452',
+        badgeBg: 'rgba(255, 212, 82, 0.24)',
+        knockbackSpeed: 95,
+        sparkColor: '#FFE678',
+        maxSparkColor: '#FFF3B0',
+        coreColor: '#FFFCE6',
+        midColor: '#FFCE45',
+        outerColor: 'rgba(255, 146, 32, 0.44)',
+        maxOuterColor: 'rgba(214, 96, 255, 0.46)',
+        maxMidColor: '#FFE266',
+        levels: [
+          { cooldown: 1.85, damage: 42, count: 1, radius: 22, speed: 460, outTime: 0.46, hoverTime: 0.22, hitInterval: 0.22, spreadRad: 0.26, searchRange: 380, upgradeDesc: '掷出 1 枚穿透斩月金轮，去程+回程双段贯通收割' },
+          { cooldown: 1.72, damage: 52, count: 1, radius: 25, speed: 495, outTime: 0.48, hoverTime: 0.26, hitInterval: 0.20, spreadRad: 0.26, searchRange: 400, upgradeDesc: '金轮扩大、飞斩提速，顶点滞留绞杀伤害显著提升' },
+          { cooldown: 1.68, damage: 64, count: 2, radius: 27, speed: 520, outTime: 0.50, hoverTime: 0.28, hitInterval: 0.18, spreadRad: 0.34, searchRange: 420, upgradeDesc: '【质变】双月金轮扇形齐斩，双线往返清屏收割' },
+          { cooldown: 1.55, damage: 78, count: 2, radius: 30, speed: 550, outTime: 0.52, hoverTime: 0.32, hitInterval: 0.16, spreadRad: 0.34, searchRange: 440, upgradeDesc: '巨型月轮高速旋切，滞留旋风多段高频斩伤' },
+          { cooldown: 1.42, damage: 94, count: 3, radius: 33, speed: 580, outTime: 0.54, hoverTime: 0.36, hitInterval: 0.14, spreadRad: 0.40, searchRange: 460, upgradeDesc: '【天轮斩月】3 枚紫金巨轮连环贯通 + 顶点旋风高频绞杀，清线切 Boss 双绝！' }
+        ]
+      },
+
+      // v2.11 商城绝学 2：九霄追魂符（S+ 必中追踪仙符，优先锁头精英/Boss，满级破甲易伤）
+      starTalisman: {
+        key: 'starTalisman',
+        name: '九霄追魂符',
+        shortName: '星符',
+        isShopSkill: true,
+        tierBadge: '绝学 S+',
+        unlockDesc: '召唤紫金仙侠星灵剑符自动锁敌必中追踪，绝不打空，专克冲锋怪与 Boss',
+        accentColor: '#C58BFF',
+        badgeBg: 'rgba(197, 139, 255, 0.24)',
+        knockbackSpeed: 72,
+        sparkColor: '#E2B8FF',
+        coreColor: '#FFFFFF',
+        midColor: '#D49CFF',
+        outerColor: 'rgba(156, 84, 255, 0.45)',
+        maxMidColor: '#FFE07A',
+        maxOuterColor: 'rgba(196, 108, 255, 0.52)',
+        levels: [
+          { cooldown: 1.55, damage: 24, count: 3, speed: 460, radius: 10, burstRadius: 34, turnRate: 9.5, searchRange: 440, vulnDuration: 0, vulnMult: 1.0, upgradeDesc: '齐射 3 枚必中追踪星灵符，精准点杀近敌' },
+          { cooldown: 1.45, damage: 30, count: 4, speed: 490, radius: 11, burstRadius: 40, turnRate: 10.5, searchRange: 460, vulnDuration: 0, vulnMult: 1.0, upgradeDesc: '星符增至 4 枚，锁敌速度与命中灵爆增强' },
+          { cooldown: 1.38, damage: 38, count: 5, speed: 520, radius: 12, burstRadius: 48, turnRate: 11.5, searchRange: 480, vulnDuration: 2.5, vulnMult: 1.10, upgradeDesc: '【质变】5 枚星符优先锁头精英/Boss，命中附带 10% 破甲易伤（2.5s）' },
+          { cooldown: 1.28, damage: 46, count: 6, speed: 550, radius: 13, burstRadius: 54, turnRate: 12.5, searchRange: 500, vulnDuration: 2.8, vulnMult: 1.12, upgradeDesc: '6 枚炽光追魂符高频连发，易伤增至 +12%' },
+          { cooldown: 1.18, damage: 56, count: 8, speed: 580, radius: 14, burstRadius: 62, turnRate: 14.0, searchRange: 540, vulnDuration: 3.2, vulnMult: 1.15, upgradeDesc: '【九霄万符阵】8 枚紫金星符齐射必中 + 15% 全队破甲易伤，Boss 速杀神器！' }
+        ]
+      },
+
+      // v2.11 商城绝学 3：幽冥青莲阵（SSR Lv.1 瞬发旋转仙莲阵 + 减速 + 蚀魂易伤 + 终结绽爆）
+      jadeLotus: {
+        key: 'jadeLotus',
+        name: '幽冥青莲阵',
+        shortName: '青莲',
+        isShopSkill: true,
+        tierBadge: '绝学 SSR',
+        unlockDesc: 'Lv.1 即绽放旋转翡翠青莲玄阵，持续蚀骨毒伤 + 减速 + 易伤 + 结束绽爆收割',
+        accentColor: '#56F2B4',
+        badgeBg: 'rgba(86, 242, 180, 0.24)',
+        zoneRotSpeed: 0.95,
+        zoneFadeOutDuration: 0.42,
+        dotInterval: 0.40,
+        knockbackSpeed: 130,
+        sparkColor: '#6EFFC4',
+        petalColor: 'rgba(54, 232, 162, 0.46)',
+        petalStroke: 'rgba(186, 255, 224, 0.88)',
+        goldTrimColor: 'rgba(255, 224, 118, 0.86)',
+        levels: [
+          { cooldown: 2.55, zoneCount: 1, radius: 105, zoneDuration: 3.2, dotDamage: 14, bloomDamage: 48, slowFactor: 0.72, vulnMult: 1.12, statusDuration: 2.6, searchRange: 380, upgradeDesc: '【Lv.1即出阵】在怪群绽放翡翠青莲阵，3.2s 毒伤 + 12% 易伤 + 结束绽爆' },
+          { cooldown: 2.40, zoneCount: 1, radius: 122, zoneDuration: 3.6, dotDamage: 20, bloomDamage: 68, slowFactor: 0.70, vulnMult: 1.14, statusDuration: 3.0, searchRange: 400, upgradeDesc: '青莲阵扩大、毒伤与绽爆提升，蚀魂易伤升至 +14%' },
+          { cooldown: 2.35, zoneCount: 2, radius: 132, zoneDuration: 3.8, dotDamage: 26, bloomDamage: 92, slowFactor: 0.68, vulnMult: 1.15, statusDuration: 3.2, searchRange: 420, upgradeDesc: '【质变】双朵翡翠青莲齐绽，双阵连环易伤 +15% 与终结爆裂' },
+          { cooldown: 2.20, zoneCount: 2, radius: 146, zoneDuration: 4.2, dotDamage: 33, bloomDamage: 124, slowFactor: 0.66, vulnMult: 1.16, statusDuration: 3.6, searchRange: 440, upgradeDesc: '巨型双莲玄阵覆盖全场，减速 34% + 持续高额蚀魂毒伤' },
+          { cooldown: 2.05, zoneCount: 3, radius: 162, zoneDuration: 4.6, dotDamage: 42, bloomDamage: 165, slowFactor: 0.65, vulnMult: 1.18, statusDuration: 4.0, searchRange: 460, upgradeDesc: '【万劫青莲阵】3 朵金边仙莲连绽 + 18% 全队易伤 + 结束 165 巨伤青莲绽爆！' }
+        ]
       }
     },
 
@@ -1445,8 +1624,8 @@
       WEAPON_LV_HP_START: 10, // 总武器等级超过 10 级起每级 +11% Boss 血量（全 4 把 MAX = 20 级时自动抬升至 2.1x）
       WEAPON_LV_HP_PER_LV: 0.11,
       WEAPON_LV_HP_MAX_MULT: 2.25,
-      MAX_DPS_RATIO_PER_SEC: 0.026, // v2.9：Boss 6000 血封顶下每秒满额承伤阈值 2.6% maxHp（超额按 11% 折算，4xMAX 稳打 31~38s）
-      OVERFLOW_DAMAGE_MULT: 0.11,
+      MAX_DPS_RATIO_PER_SEC: 0.0255, // v2.11：Boss 6000 血封顶配商城绝学易伤下每秒满额承伤 2.55% maxHp（超额 10%，全绝学 MAX 仍稳打 32~38s）
+      OVERFLOW_DAMAGE_MULT: 0.10,
       GROUND_DOT_DAMAGE_RESIST: 0.30, // 对冰霜/火海/雷电网地面 DoT 具备 30% 减伤抗性
       VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
       VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见
@@ -2006,6 +2185,8 @@
         stage: 1,
         arenaName: '暗影竞技场',
         bossName: '暗影猫王',
+        bossPortrait: 'assets/portraits/boss_shadow.jpg',
+        portraitAccent: '#ffc95c',
         enemyTheme: 'shadow',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv1.png',
@@ -2026,6 +2207,8 @@
         stage: 2,
         arenaName: '幽影回廊',
         bossName: '幽影猫王',
+        bossPortrait: 'assets/portraits/boss_shadow_elite.jpg',
+        portraitAccent: '#c985ff',
         enemyTheme: 'shadow',
         enemyVariant: 'shadow_elite',
         mapTile: 'assets/maps/tile_lv2.png',
@@ -2046,6 +2229,8 @@
         stage: 3,
         arenaName: '猩红斗兽场',
         bossName: '猩红影尊',
+        bossPortrait: 'assets/portraits/boss_crimson.jpg',
+        portraitAccent: '#ff5c72',
         enemyTheme: 'shadow',
         enemyVariant: 'crimson_tint',
         mapTile: 'assets/maps/tile_lv3.png',
@@ -2066,6 +2251,8 @@
         stage: 4,
         arenaName: '翠毒古墓',
         bossName: '翠毒魔喵',
+        bossPortrait: 'assets/portraits/boss_poison.jpg',
+        portraitAccent: '#56f2a6',
         enemyTheme: 'poison',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv4.png',
@@ -2086,6 +2273,8 @@
         stage: 5,
         arenaName: '霜裂冻原',
         bossName: '霜翼猫皇',
+        bossPortrait: 'assets/portraits/boss_frost.jpg',
+        portraitAccent: '#74d8ff',
         enemyTheme: 'frost',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv5.png',
@@ -2106,6 +2295,8 @@
         stage: 6,
         arenaName: '寒冰圣殿',
         bossName: '霜翼猫皇',
+        bossPortrait: 'assets/portraits/boss_frost.jpg',
+        portraitAccent: '#74d8ff',
         enemyTheme: 'frost',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv6.png',
@@ -2126,6 +2317,8 @@
         stage: 7,
         arenaName: '黑曜火山',
         bossName: '炼狱炎魔猫',
+        bossPortrait: 'assets/portraits/boss_lava.jpg',
+        portraitAccent: '#ff8a42',
         enemyTheme: 'lava',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv7.png',
@@ -2146,6 +2339,8 @@
         stage: 8,
         arenaName: '炼狱熔炉',
         bossName: '炼狱炎魔猫',
+        bossPortrait: 'assets/portraits/boss_lava.jpg',
+        portraitAccent: '#ff8a42',
         enemyTheme: 'lava',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv8.png',
@@ -2166,6 +2361,8 @@
         stage: 9,
         arenaName: '星界废墟',
         bossName: '终焉虚空猫神',
+        bossPortrait: 'assets/portraits/boss_void.jpg',
+        portraitAccent: '#d69cff',
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv9.png',
@@ -2186,6 +2383,8 @@
         stage: 10,
         arenaName: '终焉猫神殿',
         bossName: '终焉虚空猫神',
+        bossPortrait: 'assets/portraits/boss_void.jpg',
+        portraitAccent: '#ffd86b',
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv10.png',

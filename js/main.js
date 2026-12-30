@@ -175,7 +175,9 @@
       codex: sanitizeCodex(null, 0),
       bonusRerolls: 0,
       catShards: 0,
-      talentCoins: 0
+      talentCoins: 0,
+      gold: 0,
+      unlockedSkills: []
     };
 
     try {
@@ -221,6 +223,23 @@
             result.bonusRerolls = Math.max(0, parseInt(parsed.bonusRerolls, 10) || 0);
             result.catShards = Math.max(0, parseInt(parsed.catShards, 10) || 0);
             result.talentCoins = Math.max(0, parseInt(parsed.talentCoins, 10) || 0);
+            if (parsed.gold !== undefined && parsed.gold !== null && !isNaN(parseInt(parsed.gold, 10))) {
+              result.gold = Math.max(0, parseInt(parsed.gold, 10) || 0);
+            } else if (result.clearedStageCount > 0) {
+              var retroPer = (cfg.SHOP && cfg.SHOP.GOLD_REWARDS && cfg.SHOP.GOLD_REWARDS.RETROACTIVE_GOLD_PER_CLEAR) || 120;
+              result.gold = result.clearedStageCount * retroPer;
+            }
+            if (Array.isArray(parsed.unlockedSkills)) {
+              var validShop = (cfg.WEAPONS && cfg.WEAPONS.SHOP_ORDER) || [];
+              var cleanSkills = [];
+              for (var us = 0; us < parsed.unlockedSkills.length; us++) {
+                var skName = String(parsed.unlockedSkills[us]);
+                if (validShop.indexOf(skName) !== -1 && cleanSkills.indexOf(skName) === -1) {
+                  cleanSkills.push(skName);
+                }
+              }
+              result.unlockedSkills = cleanSkills;
+            }
           }
         }
       }
@@ -259,7 +278,9 @@
             codex: sanitizeCodex(meta.codex, meta.clearedStageCount),
             bonusRerolls: Math.max(0, parseInt(meta.bonusRerolls, 10) || 0),
             catShards: Math.max(0, parseInt(meta.catShards, 10) || 0),
-            talentCoins: Math.max(0, parseInt(meta.talentCoins, 10) || 0)
+            talentCoins: Math.max(0, parseInt(meta.talentCoins, 10) || 0),
+            gold: Math.max(0, parseInt(meta.gold, 10) || 0),
+            unlockedSkills: Array.isArray(meta.unlockedSkills) ? meta.unlockedSkills.slice() : []
           })
         );
       }
@@ -420,7 +441,9 @@
         codex: sanitizeCodex(loaded.codex, clearedCount),
         bonusRerolls: Math.max(0, parseInt(loaded.bonusRerolls, 10) || 0),
         catShards: Math.max(0, parseInt(loaded.catShards, 10) || 0),
-        talentCoins: Math.max(0, parseInt(loaded.talentCoins, 10) || 0)
+        talentCoins: Math.max(0, parseInt(loaded.talentCoins, 10) || 0),
+        gold: Math.max(0, parseInt(loaded.gold, 10) || 0),
+        unlockedSkills: Array.isArray(loaded.unlockedSkills) ? loaded.unlockedSkills.slice() : []
       },
       onboarding: {
         moveDone: !!onbSaved.moveDone,
@@ -536,11 +559,16 @@
         orbitSword: wInit.orbitSword || 0,
         chainLightning: wInit.chainLightning || 0,
         frostNova: wInit.frostNova || 0,
-        fireball: wInit.fireball || 0
+        fireball: wInit.fireball || 0,
+        goldChakram: wInit.goldChakram || 0,
+        starTalisman: wInit.starTalisman || 0,
+        jadeLotus: wInit.jadeLotus || 0
       },
       synergies: {
         stormFlame: false,
-        frostBlade: false
+        frostBlade: false,
+        bladeChakram: false,
+        starLotus: false
       },
       eliteWaves: {
         triggeredMask: 0
@@ -555,7 +583,10 @@
         orbitAngle: 0,
         lightningTimer: 0.45,
         frostTimer: 0.65,
-        fireballTimer: 0.55
+        fireballTimer: 0.55,
+        chakramTimer: 0.35,
+        talismanTimer: 0.30,
+        lotusTimer: 0.40
       },
       ultimate: {
         cooldownTimer: 0,
@@ -616,6 +647,7 @@
         nextKillMilestoneIdx: 0,
         eliteKills: 0,
         shardsEarned: 0,
+        goldEarned: 0,
         eliteFrenzyTimer: 0,
         rewardedAdsUsed: 0
       },
@@ -649,7 +681,9 @@
       codex: target.meta.codex,
       bonusRerolls: target.meta.bonusRerolls || 0,
       catShards: target.meta.catShards || 0,
-      talentCoins: target.meta.talentCoins || 0
+      talentCoins: target.meta.talentCoins || 0,
+      gold: target.meta.gold || 0,
+      unlockedSkills: Array.isArray(target.meta.unlockedSkills) ? target.meta.unlockedSkills.slice() : []
     };
     var keepOnb = target.onboarding
       ? { moveDone: target.onboarding.moveDone, ultDone: target.onboarding.ultDone }
@@ -733,6 +767,8 @@
     if (reward.bonusRerolls > 0) {
       state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + reward.bonusRerolls;
     }
+    var checkInGold = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.GOLD_REWARDS && Game.CONFIG.SHOP.GOLD_REWARDS.CHECKIN_BONUS) || 50;
+    state.meta.gold = (state.meta.gold || 0) + checkInGold;
     if (reward.bonusAtkPct > 0) {
       if (permaPctNow + (state.meta.dailyBonusAtkPct || 0) >= atkCapPct) {
         // 攻击加成已触顶 24%：溢出转为非输出向奖励（刷新券 + 猫神碎片）
@@ -791,6 +827,8 @@
     var atkCapQ = (Game.CONFIG && Game.CONFIG.META_ATTACK_CAP_PCT) || 24;
     var permaPctQ = Math.round((state.meta.clearedStageCount || 0) * (Game.CONFIG.PERMA_ATK_BONUS_PER_CLEAR || 0) * 100);
     state.meta.dailyQuestClaimed[questId] = true;
+    var questGold = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.GOLD_REWARDS && Game.CONFIG.SHOP.GOLD_REWARDS.QUEST_BONUS) || 45;
+    state.meta.gold = (state.meta.gold || 0) + questGold;
     if (spec.rewardType === 'blessing') {
       var hadBlessQ = !!(state.meta.pendingNextRunBlessing || (state.meta.pendingBlessingCount || 0) >= maxBlessQ);
       state.meta.pendingNextRunBlessing = true;
@@ -1064,6 +1102,25 @@
         (victory ? (tcCfg.VICTORY_BONUS || 30) : Math.floor(bossDealtPctCalc * (tcCfg.BOSS_DEALT_PCT_MULT || 0.25)))
       );
       state.meta.talentCoins = (state.meta.talentCoins || 0) + runTalentCoins;
+      // v2.11 通用货币「喵金币」结算：首通丰厚奖励 + 常规通关递增 + 失败局保底 + 局内精英/Boss 掉落
+      var grCfg = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.GOLD_REWARDS) || {};
+      var inRunGold = (state.combat && state.combat.goldEarned) || 0;
+      var runGoldEarned = 0;
+      if (victory) {
+        if (isFirstClear) {
+          runGoldEarned = (grCfg.FIRST_CLEAR_BASE || 160) + Math.max(0, curStage - 1) * (grCfg.FIRST_CLEAR_PER_STAGE || 20) + inRunGold;
+        } else {
+          runGoldEarned = (grCfg.CLEAR_BASE || 95) + Math.max(0, curStage - 1) * (grCfg.CLEAR_PER_STAGE || 15) + inRunGold;
+        }
+      } else {
+        runGoldEarned = Math.max(
+          grCfg.DEFEAT_MIN || 25,
+          Math.floor((state.elapsedTime || 0) / (grCfg.DEFEAT_SEC_DIVISOR || 5)) +
+          Math.floor(((state.combat && state.combat.killCount) || 0) / (grCfg.DEFEAT_KILLS_DIVISOR || 20)) +
+          inRunGold
+        );
+      }
+      state.meta.gold = (state.meta.gold || 0) + runGoldEarned;
       recordRunToLeaderboard(victory, starsEarned);
       var newCodex = updateDailyQuestsAndCodexOnFinish(victory);
       saveMetaProgress(state.meta);
@@ -1078,6 +1135,7 @@
     state.result.blessingClaimed = false;
     state.result.shardsEarned = (state.combat && state.combat.shardsEarned) || 0;
     state.result.talentCoinsEarned = typeof runTalentCoins === 'number' ? runTalentCoins : 0;
+    state.result.goldEarned = typeof runGoldEarned === 'number' ? runGoldEarned : 0;
     state.result.newCodexEntries = newCodex || [];
 
     setPauseState(true, 'result');
@@ -2220,6 +2278,8 @@
         onClaimBlessing: handleClaimNextRunBlessing,
         onClaimDailyCheckIn: handleClaimDailyCheckIn,
         onClaimDailyQuest: handleClaimDailyQuest,
+        onBuyShopSkill: handleBuyShopSkill,
+        onBuyShopItem: handleBuyShopItem,
         onReadyStart: handleReadyStart,
         onReadySwitchStage: handleReadySwitchStage,
         onReadySelectStage: handleReadySelectStage,
@@ -2275,6 +2335,64 @@
     }
   }
 
+  function handleBuyShopSkill(skillKey) {
+    if (!state.meta || !skillKey) return { ok: false, reason: 'invalid' };
+    var shopSkills = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKILLS) || [];
+    var spec = null;
+    for (var i = 0; i < shopSkills.length; i++) {
+      if (shopSkills[i].key === skillKey) { spec = shopSkills[i]; break; }
+    }
+    if (!spec) return { ok: false, reason: 'not_found' };
+    if (!Array.isArray(state.meta.unlockedSkills)) state.meta.unlockedSkills = [];
+    if (state.meta.unlockedSkills.indexOf(skillKey) !== -1) return { ok: false, reason: 'owned' };
+    var curGold = state.meta.gold || 0;
+    if (curGold < spec.price) return { ok: false, reason: 'insufficient_gold' };
+    state.meta.gold = curGold - spec.price;
+    state.meta.unlockedSkills.push(skillKey);
+    saveMetaProgress(state.meta);
+    if (Game.Audio && Game.Audio.playLevelUp) {
+      Game.Audio.playLevelUp();
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+      if (state.pauseReason === 'ready') Game.UI.showReadyModal(state);
+    }
+    return { ok: true, skill: spec };
+  }
+
+  function handleBuyShopItem(itemId) {
+    if (!state.meta || !itemId) return { ok: false, reason: 'invalid' };
+    var shopItems = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.ITEMS) || [];
+    var spec = null;
+    for (var i = 0; i < shopItems.length; i++) {
+      if (shopItems[i].id === itemId) { spec = shopItems[i]; break; }
+    }
+    if (!spec) return { ok: false, reason: 'not_found' };
+    var maxBless = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
+    if (spec.blessing > 0 && (state.meta.pendingNextRunBlessing || (state.meta.pendingBlessingCount || 0) >= maxBless)) {
+      return { ok: false, reason: 'blessing_full' };
+    }
+    var curGold = state.meta.gold || 0;
+    if (curGold < spec.price) return { ok: false, reason: 'insufficient_gold' };
+    state.meta.gold = curGold - spec.price;
+    if (spec.rerolls > 0) {
+      state.meta.bonusRerolls = (state.meta.bonusRerolls || 0) + spec.rerolls;
+    }
+    if (spec.blessing > 0) {
+      state.meta.pendingNextRunBlessing = true;
+      state.meta.pendingBlessingCount = Math.min(maxBless, Math.max(state.meta.pendingBlessingCount || 0, spec.blessing));
+    }
+    saveMetaProgress(state.meta);
+    if (Game.Audio && Game.Audio.playLevelUp) {
+      Game.Audio.playLevelUp();
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+      if (state.pauseReason === 'ready') Game.UI.showReadyModal(state);
+    }
+    return { ok: true, item: spec };
+  }
+
   Game.state = state;
   Game.Main = {
     start: start,
@@ -2289,6 +2407,8 @@
     updateSettings: handleUpdateSettings,
     claimDailyCheckIn: handleClaimDailyCheckIn,
     claimDailyQuest: handleClaimDailyQuest,
+    buyShopSkill: handleBuyShopSkill,
+    buyShopItem: handleBuyShopItem,
     getRetentionSummary: getRetentionSummary,
     requestRedraw: requestRedraw,
     exportSaveSnapshot: function () {
