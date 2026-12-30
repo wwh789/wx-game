@@ -3513,7 +3513,9 @@ body {
 }
 
 #ready-modal .lobby-dock-btn:disabled {
-  opacity: 0.78;
+  opacity: 0.94;
+  border-color: rgba(166, 178, 214, 0.36);
+  background: linear-gradient(180deg, #2c2342 0%, #19132b 100%);
   cursor: default;
 }
 
@@ -4109,6 +4111,76 @@ body {
 
 .result-tier-details .result-share-btn {
   margin-top: 6px;
+}
+
+/* =========================================================================
+   v2.14 暗色细滚动条（修 v2.13 P2-1）+ 结算折叠抽屉首屏免滚动（P0-2/P1）
+   ========================================================================= */
+.result-scroll-body,
+.shop-panel,
+.stage-select-panel,
+.records-panel,
+#ready-modal .lobby-shell {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 204, 112, 0.44) rgba(14, 10, 26, 0.35);
+}
+
+.result-scroll-body::-webkit-scrollbar,
+.shop-panel::-webkit-scrollbar,
+.stage-select-panel::-webkit-scrollbar,
+.records-panel::-webkit-scrollbar,
+#ready-modal .lobby-shell::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.result-scroll-body::-webkit-scrollbar-track,
+.shop-panel::-webkit-scrollbar-track,
+.stage-select-panel::-webkit-scrollbar-track,
+.records-panel::-webkit-scrollbar-track,
+#ready-modal .lobby-shell::-webkit-scrollbar-track {
+  background: rgba(12, 10, 24, 0.28);
+  border-radius: 999px;
+}
+
+.result-scroll-body::-webkit-scrollbar-thumb,
+.shop-panel::-webkit-scrollbar-thumb,
+.stage-select-panel::-webkit-scrollbar-thumb,
+.records-panel::-webkit-scrollbar-thumb,
+#ready-modal .lobby-shell::-webkit-scrollbar-thumb {
+  background: rgba(255, 204, 112, 0.46);
+  border-radius: 999px;
+}
+
+.result-more-drawer {
+  margin-top: 6px;
+  border-radius: 10px;
+  background: rgba(18, 16, 34, 0.90);
+  border: 1px solid rgba(176, 198, 242, 0.26);
+  overflow: hidden;
+}
+
+.result-more-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 7px 10px;
+  font: 700 11px/1.25 system-ui, -apple-system, sans-serif;
+  color: #cfe4ff;
+  text-align: center;
+  background: rgba(26, 24, 48, 0.92);
+}
+
+.result-more-summary::-webkit-details-marker {
+  display: none;
+}
+
+.result-more-drawer[open] .result-more-summary {
+  border-bottom: 1px solid rgba(176, 198, 242, 0.20);
+  color: #ffe39e;
+}
+
+.result-more-content {
+  padding: 7px 7px 6px;
 }
 
 

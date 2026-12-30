@@ -2265,6 +2265,20 @@
     if (rig && rig.drawBoss) {
       rig.drawBoss(c, bossToDraw, bsx, bsy, state);
     }
+    // v2.14 Boss 破防爆发窗口（金青脉冲环）与最后 12% 终结斩杀态（赤金破盾环）高辨识视觉提示
+    if (state.boss.executeTriggered || bossToDraw.exposeTimer > 0) {
+      var pulseB = 0.72 + 0.28 * Math.sin((state.elapsedTime || 0) * 10);
+      c.save();
+      c.strokeStyle = state.boss.executeTriggered
+        ? 'rgba(255, 118, 72, ' + (0.90 * pulseB).toFixed(2) + ')'
+        : 'rgba(116, 246, 255, ' + (0.88 * pulseB).toFixed(2) + ')';
+      c.lineWidth = 3.2;
+      c.setLineDash([8, 6]);
+      c.beginPath();
+      c.arc(bsx, bsy, br * (1.28 + 0.06 * pulseB), 0, TWO_PI);
+      c.stroke();
+      c.restore();
+    }
     if (bossToDraw.slowTimer > 0 || bossToDraw.frostbiteTimer > 0) {
       drawFrozenCrystalShell(c, bsx, bsy, br * 0.96, bossToDraw.id, bossToDraw.slowIsMax || bossToDraw.frostbiteTimer > 0);
     }
@@ -3070,7 +3084,7 @@
     if (activeBoss) {
       var bsx = activeBoss.x - viewLeft;
       var bsy = activeBoss.y - viewTop;
-      if (bsx < 10 || bsx > w - 10 || bsy < 10 || bsy > h - 10) {
+      if (bsx < 24 || bsx > w - 24 || bsy < 24 || bsy > h - 24) {
         var bAng = Math.atan2(bsy - cyCenter, bsx - cxCenter);
         var bCos = Math.cos(bAng);
         var bSin = Math.sin(bAng);
@@ -3079,9 +3093,10 @@
         var btHit = btX < btY ? btX : btY;
         var bax = Math.max(minX, Math.min(maxX, cxCenter + bCos * btHit));
         var bay = Math.max(minY, Math.min(maxY, cyCenter + bSin * btHit));
-        var br = ea.RADIUS + 2;
+        var br = ea.RADIUS + 3;
+        var bHpPct = activeBoss.maxHp > 0 ? Math.max(1, Math.ceil((activeBoss.hp / activeBoss.maxHp) * 100)) : 0;
         c.save();
-        c.fillStyle = 'rgba(42, 8, 18, 0.92)';
+        c.fillStyle = 'rgba(42, 8, 18, 0.94)';
         c.strokeStyle = '#FF4C72';
         c.lineWidth = 2.6;
         c.beginPath();
@@ -3089,10 +3104,13 @@
         c.fill();
         c.stroke();
         c.fillStyle = '#FFE48C';
-        c.font = '900 10px system-ui, sans-serif';
+        c.font = '900 9px system-ui, sans-serif';
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText('BOSS', bax, bay + 0.5);
+        c.fillText('BOSS', bax, bay - 4);
+        c.fillStyle = '#FFFFFF';
+        c.font = '800 8.5px ui-monospace, monospace';
+        c.fillText(bHpPct + '%', bax, bay + 6);
         var bTip = br + ea.ARROW_SIZE + 2;
         var bBase = br + 2;
         var bSide = ea.ARROW_SIZE * 0.68;

@@ -4,7 +4,9 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
+  Game.VERSION = '2.14';
   Game.CONFIG = {
+    VERSION: '2.14',
     // 局外轻继承：每首通 1 关永久增加基础攻击力比例（0.08 = +8%），叠加封顶 +24%（防满叠加开局碾压裸开局 >20%）
     PERMA_ATK_BONUS_PER_CLEAR: 0.08,
     META_ATTACK_CAP_PCT: 24, // 永久攻击 + 签到/每日攻击加成总上限 24%，超额奖励转为非输出向（额外刷新券/猫神碎片）
@@ -63,14 +65,19 @@
       }
     },
 
-    // 关卡开局缓冲、连环三选一弹窗节流与结算防误触参数（v2.1）
+    // 关卡开局缓冲、连环三选一弹窗节流、Lv.10+ 选卡合并与防宝箱/升级连弹参数（v2.14）
     UI_QUEUE: {
       STAGE_ENTRY_BUFFER_SECONDS: 1.0, // 重开或进入下一关时的 1 秒非阻塞开局缓冲
       CHAIN_INPUT_GUARD_SECONDS: 0.35, // 连续弹窗切入下一张选卡时前 0.35s 禁误触
       RESULT_INPUT_GUARD_SECONDS: 0.65, // 结算页弹出前 0.65s 禁误触，防连点跳过星级与复盘信息
-      LEVELUP_MIN_INTERVAL_SECONDS: 6.5, // v2.9：Lv.5 起相邻两次升级弹窗最小战斗间隔 6.5s，减少中后期与 Boss 战高频打断
+      LEVELUP_MIN_INTERVAL_SECONDS: 8.0, // Lv.5~9 相邻两次升级弹窗最小战斗间隔 8.0s
       LEVELUP_PACING_START_LEVEL: 5, // Lv.1~4 立即弹出保前 30s 爽感，Lv.5 起生效节流
-      BOSS_PENDING_BURST_THRESHOLD: 3, // Boss 战期间积攒 >=3 级才提前打断冷却，避免掉豆秒弹打断走位
+      LATE_MERGE_START_LEVEL: 10, // v2.14：Lv.10+ 启用选卡延迟与多级合并，显著减少后期打断
+      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 18.0, // Lv.10+ 常规升级弹窗最小间隔拉长至 18s，稳定触发合并连升
+      LATE_MAX_MERGE_LEVELS: 3, // Lv.10+ 单次弹窗最多合并 3 级（手选 1 项 + 自动升主力武器）
+      NO_CHAIN_CHEST_AND_LEVELUP: true, // v2.14：宝箱与升级严禁连续连弹，中间必隔一段流畅战斗
+      POST_MODAL_COOLDOWN_SECONDS: 4.5, // 宝箱关闭后延后升级 4.5s、升级关闭后延后宝箱 4.5s
+      BOSS_PENDING_BURST_THRESHOLD: 4, // Boss 战期间积攒 >=4 级才提前打断冷却，避免掉豆秒弹打断走位
       RESUME_INVULN_SECONDS: 0.50 // 关闭升级/宝箱弹窗回归战斗时的 0.5s 短暂无敌保护
     },
 
@@ -481,7 +488,8 @@
         FRENZY_MOVE_BONUS: 0.14,
         FRENZY_ATK_SPEED_BONUS: 0.15,
         SHARDS_PER_ELITE: 5, // 非输出向猫神外观碎片奖励
-        BONUS_CHEST_ON_ELITE: true, // 精英阵亡且场上未达宝箱上限时必掉 1 个黄金奇遇宝箱
+        BONUS_CHEST_ON_ELITE: true, // 精英阵亡且场上未达上限时掉 1 个黄金奇遇宝箱（单局精英掉箱上限 2 个防弹窗泛滥）
+        MAX_ELITE_CHESTS_PER_RUN: 2,
         KILL_BANNER_TITLE: '👑 精英领主击破！',
         KILL_BANNER_SUB: '金晶爆发 + 奇遇宝箱 + 4秒狩猎振奋（+5 猫神碎片）'
       },
@@ -501,27 +509,27 @@
         {
           id: 2,
           triggerTime: 112,
-          title: '决战前哨 · 狂暴双精英！',
-          subtitle: '【狂暴词缀】移速与伤害提升！击败必掉金晶与续航补给！',
+          title: '决战前哨 · 狂暴精英！',
+          subtitle: '【狂暴词缀】移速微增！击败必掉金晶与续航补给！',
           affix: 'frenzy',
-          eliteCount: 2,
-          escortChargers: 3,
-          hpMult: 1.62,
-          speedMult: 1.14,
-          dmgMult: 1.12,
+          eliteCount: 1,
+          escortChargers: 2,
+          hpMult: 1.55,
+          speedMult: 1.08,
+          dmgMult: 1.06,
           expValue: 24
         },
         {
           id: 3,
-          triggerTime: 129,
-          title: '决战前夜 · 裂隙领主潮！',
-          subtitle: 'Boss 降临前最后精英攻坚！击破掉落金晶与奇遇宝箱！',
-          affix: 'frenzy',
-          eliteCount: 2,
-          escortChargers: 3,
-          hpMult: 1.68,
-          speedMult: 1.14,
-          dmgMult: 1.12,
+          triggerTime: 128,
+          title: '决战前夜 · 裂隙领主！',
+          subtitle: 'Boss 降临前最后精英攻坚！击破必掉金晶与奇遇宝箱！',
+          affix: 'iron',
+          eliteCount: 1,
+          escortChargers: 2,
+          hpMult: 1.58,
+          speedMult: 1.06,
+          dmgMult: 1.06,
           expValue: 26
         }
       ],
@@ -534,9 +542,12 @@
         TITLE: '精英先锋驰援 Boss！',
         SUBTITLE: '击破外围精英领主可爆金晶与续航小鱼干！'
       },
-      MID_WAVE_SUPPLY_TIME: 96, // v2.8：96s 时若血量 <78% 空投紧急保底小鱼干 + 1.5s 护盾，压平 90~120s 承伤尖峰
-      MID_WAVE_SUPPLY_HP_THRESHOLD: 0.78,
-      MID_WAVE_SUPPLY_SHIELD_SECONDS: 1.5
+      MID_WAVE_SUPPLY_TIME: 96, // 96s 压平 90~110s 承伤尖峰
+      MID_WAVE_SUPPLY_HP_THRESHOLD: 0.72,
+      MID_WAVE_SUPPLY_SHIELD_SECONDS: 1.5,
+      LATE_MID_SUPPLY_TIME: 122, // v2.14：110~140s 分段兜底补给，杜绝 87%->27% 血量悬崖
+      LATE_MID_SUPPLY_HP_THRESHOLD: 0.62,
+      LATE_MID_SUPPLY_SHIELD_SECONDS: 1.4
     },
 
     // 一次性新手引导配置（localStorage 持久化，顶部偏下 <=48px 小横条；大招提示气泡 8s 自动淡出销毁）
@@ -1087,7 +1098,7 @@
 
     // 周期性掉落奇遇宝箱（每 DROP_INTERVAL 秒就绪，击杀下一只怪原地掉落，靠近拾取免费三选一；支持每局 1 次模拟广告刷新）
     CHEST: {
-      DROP_INTERVAL: 35, // 宝箱就绪间隔（秒）
+      DROP_INTERVAL: 50, // v2.14：宝箱就绪间隔 50s（配精英掉箱上限 2 个，单局总宝箱稳控 4~5 个不刷屏）
       MAX_ACTIVE_CHESTS: 2, // 同屏最多同时存在 2 个未拾取宝箱
       MAX_REROLLS_PER_RUN: 1, // 每局限 1 次模拟激励刷新宝箱三选一
       REROLL_AD_DURATION: 0.5, // 模拟广告加载耗时（秒）
@@ -1647,9 +1658,13 @@
       NAME: '暗影猫王',
       WARNING_REMAINING_SECONDS: 52, // 02:08（Boss 登场前 10 秒）弹出暗红预警横幅
       TRIGGER_REMAINING_SECONDS: 42, // 02:18（倒计时剩 00:42）登场，留足 32~40s Boss 决战窗口，单局总时长稳控 <= 03:00
-      SPAWN_OFFSET_Y: -200, // v2.5：避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
-      REPOSITION_DISTANCE: 820,
-      REPOSITION_OFFSET: 240,
+      SPAWN_OFFSET_Y: -200, // 避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
+      REPOSITION_DISTANCE: 390, // v2.14：Boss 决战视野防脱屏上限（超出立即柔和拉回屏内安全边缘）
+      REPOSITION_OFFSET: 220,
+      MAX_ARENA_RADIUS_X: 235, // v2.14：Boss 水平决战软半径（540px 宽画布内绝不跑丢）
+      MAX_ARENA_RADIUS_Y: 365, // v2.14：Boss 垂直决战软半径（960px 高画布内紧贴视口战斗）
+      ARENA_TETHER_PULL_SPEED: 220, // 超过决战软半径时的平滑回拉速度
+      MAX_DASH_END_DIST_FROM_PLAYER: 325, // 限制冲锋终点不飞出屏幕外
       MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 16, // v2.13：移动端/1档 Boss 战保持 16 只持续小怪压力（由 VFX 预算稳帧）
       MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 10, // v2.13：2 档强降载 Boss 战仍保留 10 只小怪，绝不空场
       REINFORCE_INTERVAL_P1: 9.0, // v2.13：Boss 一阶段每 9s 检查外围补援，杜绝小怪清光空场
@@ -1659,8 +1674,9 @@
       REINFORCE_BATCH_P2: 5,
       REINFORCE_RADIUS_MIN: 210,
       REINFORCE_RADIUS_MAX: 285,
-      SPAWN_PLAYER_HEAL_RATIO: 0.28, // v2.6：Boss 登场瞬间保底回复 28% 最大生命，保障首局至少打掉 Boss >=50%
-      SPAWN_PLAYER_SHIELD_SECONDS: 2.2, // v2.6：Boss 登场清场同步赋予 2.2 秒护盾无敌保护
+      SPAWN_PLAYER_HEAL_RATIO: 0.28, // Boss 登场瞬间对低血玩家保底回复 28% 最大生命（上限 78%，防满血溢出）
+      SPAWN_PLAYER_HEAL_MAX_RATIO: 0.78, // v2.14：仅托底至 78%，避免满血状态再额外回满
+      SPAWN_PLAYER_SHIELD_SECONDS: 2.2, // Boss 登场清场同步赋予 2.2 秒护盾无敌保护
       KILL_SHARDS_REWARD: 20, // 斩杀关底 Boss 固定战利品：+20 猫神外观碎片
       KILL_BANNER_TITLE: '👑 关底 Boss 斩杀！',
       KILL_BANNER_SUB: '「{bossName}」轰然倒下！获得 +20 猫神碎片战利品！',
@@ -1671,8 +1687,8 @@
       WEAPON_LV_HP_START: 10, // 总武器等级超过 10 级起每级 +11% Boss 血量（全 4 把 MAX = 20 级时自动抬升至 2.1x）
       WEAPON_LV_HP_PER_LV: 0.11,
       WEAPON_LV_HP_MAX_MULT: 2.25,
-      MAX_DPS_RATIO_PER_SEC: 0.0242, // v2.13：适配免费武器横向抬升后的漏桶封顶，确保 4xMAX 仍稳打 32~38s 且单局 <= 3 分钟
-      OVERFLOW_DAMAGE_MULT: 0.09,
+      MAX_DPS_RATIO_PER_SEC: 0.0220, // v2.14：常规期稳控承伤节奏（破防窗口 1.45x、最后 12% 1.90x），确保 4xMAX 仍稳打 31~34s 且单局 <= 3 分钟
+      OVERFLOW_DAMAGE_MULT: 0.08,
       GROUND_DOT_DAMAGE_RESIST: 0.30, // 对冰霜/火海/雷电网地面 DoT 具备 30% 减伤抗性
       VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
       VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见
@@ -1722,12 +1738,19 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
       },
 
-      // 血量降至 50% 以下触发二阶段：激活 28% 全体减伤护盾 + 3.2s 狂暴开盾重甲，确保二阶段召唤与冲锋完整放至少一轮
+      // 血量降至 50% 以下触发二阶段：激活 28% 减伤护盾 + 冲锋收招 2.2s 破防爆发窗口 + 最后 12% 终结斩杀提速（绝不磨 60s）
       PHASE2: {
         HP_RATIO_THRESHOLD: 0.5,
         DAMAGE_REDUCTION: 0.28,
-        ROAR_ARMOR_DURATION: 3.2,
-        ROAR_ARMOR_REDUCTION: 0.55,
+        ROAR_ARMOR_DURATION: 2.6,
+        ROAR_ARMOR_REDUCTION: 0.48,
+        BURST_WINDOW: {
+          ENABLED: true,
+          DURATION: 2.2,
+          DAMAGE_MULT: 1.30,
+          BUCKET_CAP_MULT: 1.45,
+          FLOAT_TEXT: '⚡ 破防 +30%！'
+        },
         SHIELD_COLOR: 'rgba(182, 54, 148, 0.34)',
         SHIELD_RIM_COLOR: 'rgba(255, 92, 168, 0.80)',
         SHIELD_CORE_COLOR: 'rgba(255, 184, 224, 0.56)',
@@ -1740,6 +1763,16 @@
         BURST_WAVE_DURATION: 0.58,
         BURST_SPARK_COUNT: 22,
         BURST_SPARK_COLOR: '#FF5C8D'
+      },
+
+      // v2.14 最后 12% 残血终结斩杀段：破盾 + 漏桶放宽 1.9x + 伤害 1.35x，确保最后 10% 3~6s 爽快收尾绝不拖磨
+      EXECUTE_SURGE: {
+        ENABLED: true,
+        HP_RATIO_THRESHOLD: 0.12,
+        DAMAGE_MULT: 1.35,
+        BUCKET_CAP_MULT: 1.90,
+        BANNER_TITLE: '🔥 终结斩杀时刻！',
+        BANNER_SUBTITLE: '{bossName} 护盾破碎！全力集火一举斩杀！'
       },
 
       // 10 秒倒计时预警、出场与二阶段醒目提示横幅（支持 {bossName} 替换当前关卡 Boss 称号）
@@ -1831,9 +1864,11 @@
       SPARK_COLOR: '#8EFFC4'
     },
 
-    // 回血药与低血小鱼干掉落配置（走对象池，靠近磁吸回血并飘绿字）
+    // 回血药与低血小鱼干掉落配置（v2.14：血量 >=68% 时不刷多余血瓶防全程满血，低血 <55% 仍保底小鱼干稳保 40~70% 健康终局血量）
     POTION: {
-      DROP_CHANCE: 0.018, // 普通怪死亡 1.8% 掉落（消除 90s 后长期满血问题，保留关键走位承压）
+      DROP_CHANCE: 0.015,
+      DROP_MAX_HP_RATIO: 0.68, // 玩家血量 >=68% 时普通怪不再额外掉落血瓶，消除 90%+ 满血无压感
+      DROP_BOSS_MULT: 0.35, // Boss 战期间普通杂兵血瓶掉率收敛至 35%，保留 Boss 战受击博弈
       MAX_GROUND_POTIONS: 20,
       HEAL_AMOUNT: 25,
       DROP_SCATTER_RADIUS: 14,
@@ -2043,18 +2078,22 @@
       TIME_DAMAGE_TIMELINE: [
         { time: 0, dmgMult: 1.00 },
         { time: 35, dmgMult: 1.00 },
-        { time: 60, dmgMult: 1.06 },
-        { time: 90, dmgMult: 1.18 },
-        { time: 120, dmgMult: 1.32 },
-        { time: 165, dmgMult: 1.46 }
+        { time: 60, dmgMult: 1.05 },
+        { time: 90, dmgMult: 1.12 },
+        { time: 110, dmgMult: 1.17 },
+        { time: 125, dmgMult: 1.22 },
+        { time: 140, dmgMult: 1.27 },
+        { time: 165, dmgMult: 1.35 }
       ],
       TIME_SPEED_TIMELINE: [
         { time: 0, speedMult: 1.00 },
         { time: 35, speedMult: 1.00 },
-        { time: 60, speedMult: 1.06 },
-        { time: 90, speedMult: 1.12 },
-        { time: 120, speedMult: 1.20 },
-        { time: 165, speedMult: 1.25 }
+        { time: 60, speedMult: 1.04 },
+        { time: 90, speedMult: 1.08 },
+        { time: 110, speedMult: 1.11 },
+        { time: 125, speedMult: 1.14 },
+        { time: 140, speedMult: 1.16 },
+        { time: 165, speedMult: 1.20 }
       ]
     },
 
@@ -2078,7 +2117,7 @@
       },
 
       CHARGER: {
-        MAX_CONCURRENT_WINDUP: 4, // 最多同时 4 只普通冲锋怪蓄力画红框危险带
+        MAX_CONCURRENT_WINDUP: 3, // v2.14：最多同时 3 只普通冲锋怪蓄力画红线，杜绝 110~140s 四面封路悬崖掉血
         MIN_TRIGGER_RANGE: 58,
         TRIGGER_RANGE: 235,
         VIEW_TRIGGER_MARGIN: 16,

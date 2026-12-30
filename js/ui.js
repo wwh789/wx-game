@@ -435,9 +435,14 @@
       } else {
         var missingPieces = (lvA === 0 ? 1 : 0) + (lvB === 0 ? 1 : 0);
         var missingLvs = Math.max(0, req - lvA) + Math.max(0, req - lvB);
+        var nextAction = lvA === 0
+          ? ('先解锁' + nameA)
+          : (lvB === 0
+            ? ('先解锁' + nameB)
+            : (lvA < req ? ('下步升' + nameA + '至Lv.' + req) : ('下步升' + nameB + '至Lv.' + req)));
         statusText = missingPieces > 0
-          ? ('差' + missingPieces + '张成型 · ' + nameA + lvA + '/' + req + ' ' + nameB + lvB + '/' + req)
-          : ('差' + missingLvs + '级成型 · ' + nameA + lvA + '/' + req + ' ' + nameB + lvB + '/' + req);
+          ? ('差' + missingPieces + '张成型 · ' + nextAction)
+          : ('差' + missingLvs + '级成型 · ' + nextAction);
       }
       html +=
         '<span class="upgrade-synergy-pill' + (isAct ? ' is-active' : '') + '">' +
@@ -2569,28 +2574,35 @@
       var isRescue = activeUpgradeSource === 'weapon_rescue';
       var remainingQueue = opts.remainingQueue || 0;
       var inputGuardSec = opts.inputGuardSeconds || 0;
+      var mergedCount = opts.mergedCount || 1;
 
       if (upgradeModalEl) {
         upgradeModalEl.classList.toggle('is-chest', isChest || isBlessing || isRescue);
       }
       if (upgradeQueueBadgeEl) {
-        var showQueue = remainingQueue > 0;
+        var showQueue = remainingQueue > 0 || mergedCount > 1;
         upgradeQueueBadgeEl.classList.toggle('is-hidden', !showQueue);
-        if (showQueue) {
+        if (mergedCount > 1) {
+          upgradeQueueBadgeEl.textContent = '合并连升 ×' + mergedCount + (remainingQueue > 0 ? (' · 待领 +' + remainingQueue) : '');
+        } else if (showQueue) {
           upgradeQueueBadgeEl.textContent = '待领奖励 +' + remainingQueue;
         }
       }
       if (upgradeKickerEl) {
         upgradeKickerEl.textContent = isRescue
           ? 'WEAPON RESCUE!'
-          : (isBlessing ? 'OPENING BLESSING!' : (isChest ? 'TREASURE CHEST!' : 'LEVEL UP!'));
+          : (isBlessing ? 'OPENING BLESSING!' : (isChest ? 'TREASURE CHEST!' : (mergedCount > 1 ? 'MERGED LEVEL UP!' : 'LEVEL UP!')));
       }
       if (upgradeTitleEl) {
         upgradeTitleEl.textContent = isRescue
           ? '武器强化应急宝箱 · 必出核心输出'
           : (isBlessing
             ? '开局赐福 · 免费三选一'
-            : (isChest ? '宝箱奇遇 · 免费三选一' : '升级至 Lv.' + state.progression.level + ' · 选择一项强化'));
+            : (isChest
+              ? '宝箱奇遇 · 免费三选一'
+              : (mergedCount > 1
+                ? ('连升 ' + mergedCount + ' 级合并强化 · 选 1 项并自动升主力')
+                : ('升级至 Lv.' + state.progression.level + ' · 选择一项强化'))));
       }
       if (upgradeSynergyBarEl) {
         var synBarHtml = buildSynergyTrackerHtml(state);
@@ -2687,6 +2699,9 @@
     },
 
     selectUpgradeByIndex: selectUpgradeByIndex,
+    getActiveChoices: function () {
+      return activeChoices ? activeChoices.slice() : [];
+    },
 
     showPauseModal: function (state) {
       var stageInfo = getStageMetaInfo(state);
@@ -2755,6 +2770,10 @@
       if (resultModalEl) {
         resultModalEl.classList.toggle('is-victory', isVictory);
         resultModalEl.classList.toggle('is-defeat', !isVictory);
+        var moreDrawerEl = document.getElementById('result-more-drawer');
+        if (moreDrawerEl) {
+          moreDrawerEl.open = false;
+        }
       }
       if (resultBadgeEl) {
         resultBadgeEl.textContent = isVictory
@@ -2974,7 +2993,8 @@
           var shopSkillsRes = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKILLS) || [];
           var ownedRes = (state.meta && Array.isArray(state.meta.unlockedSkills)) ? state.meta.unlockedSkills : [];
           var nextBuyable = null;
-          if (curStage >= 2) {
+          // v2.14 失败局绝不首推商城，仅通关第 2 关及以上时在次级抽屉温和提示
+          if (isVictory && curStage >= 2) {
             for (var sbi = 0; sbi < shopSkillsRes.length; sbi++) {
               if (ownedRes.indexOf(shopSkillsRes[sbi].key) === -1 && totalGoldRes >= shopSkillsRes[sbi].price) {
                 nextBuyable = shopSkillsRes[sbi];
@@ -2983,7 +3003,7 @@
             }
           }
           var shopTipHtml = nextBuyable
-            ? (' · <span class="nowrap-token">商城可探索新流派（余额 ' + totalGoldRes + '）</span>')
+            ? (' · <span class="nowrap-token">大厅商城可探索新流派</span>')
             : ('（余额 ' + totalGoldRes + '）');
           nuLines.push(
             '<div class="result-gold-gain">💰 本局获得 <span class="nowrap-token">+' + earnedGold + ' 喵金币</span>' + shopTipHtml + '</div>'
@@ -3001,7 +3021,7 @@
           var coinDiff = Math.max(1, tm.coins - nuSum.talents.totalCoins);
           var tPct = Math.min(100, Math.round((nuSum.talents.totalCoins / Math.max(1, tm.coins)) * 100));
           nuLines.push(
-            '<div class="next-unlock-row"><span>🪙 下一天赋【' + tm.title + '】</span><strong class="nowrap-token">还差 ' + coinDiff + ' 币（' + nuSum.talents.totalCoins + '/' + tm.coins + '）</strong></div>' +
+            '<div class="next-unlock-row"><span>🪙 下一天赋<span class="nowrap-token">【' + tm.title + '】</span></span><strong class="nowrap-token">还差 ' + coinDiff + ' 币（' + nuSum.talents.totalCoins + '/' + tm.coins + '）</strong></div>' +
             '<div class="next-unlock-track"><div class="next-unlock-fill is-talent" style="width:' + tPct + '%"></div></div>'
           );
         } else if (nuSum.talents && nuSum.talents.totalCount > 0) {
@@ -3013,7 +3033,7 @@
           var starDiff = Math.max(1, nm.stars - nuSum.stars.totalStars);
           barPct = Math.min(100, Math.round((nuSum.stars.totalStars / Math.max(1, nm.stars)) * 100));
           nuLines.push(
-            '<div class="next-unlock-row"><span>★ 下一天赋【' + nm.title + '】</span><strong class="nowrap-token">还差 ' + starDiff + '★（' + nuSum.stars.totalStars + '/' + nm.stars + '）</strong></div>' +
+            '<div class="next-unlock-row"><span>★ 下一天赋<span class="nowrap-token">【' + nm.title + '】</span></span><strong class="nowrap-token">还差 ' + starDiff + '★（' + nuSum.stars.totalStars + '/' + nm.stars + '）</strong></div>' +
             '<div class="next-unlock-track"><div class="next-unlock-fill" style="width:' + barPct + '%"></div></div>'
           );
         } else if (nuSum.stars) {
@@ -3076,7 +3096,7 @@
         } else {
           nextStageBtnEl.classList.add('is-hidden');
           restartBtnEl.className = 'primary-btn';
-          restartBtnEl.textContent = '重新挑战本关';
+          restartBtnEl.textContent = '免费重试 · 一键再战';
         }
       }
 

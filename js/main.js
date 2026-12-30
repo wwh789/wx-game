@@ -497,7 +497,19 @@
         lastEstKillSec: 0
       },
       uiPacing: {
-        levelUpCooldown: 0
+        levelUpCooldown: 0,
+        chestCooldown: 0,
+        lastModalSource: '',
+        pendingMergedExtraLevels: 0
+      },
+      uiStats: {
+        totalModals: 0,
+        levelUpModals: 0,
+        mergedLevelsApplied: 0,
+        chestModals: 0,
+        rescueModals: 0,
+        blessingModals: 0,
+        chainedPrevented: 0
       },
       endgameBuffs: {
         damagePct: 0,
@@ -716,6 +728,7 @@
     target.perf = fresh.perf;
     target.buildWarn = fresh.buildWarn;
     target.uiPacing = fresh.uiPacing;
+    target.uiStats = fresh.uiStats;
     target.endgameBuffs = fresh.endgameBuffs;
     target.player = fresh.player;
     target.camera = fresh.camera;
@@ -1183,6 +1196,14 @@
     // -1. 最高优：Boss 前输出预警空投的【武器强化应急宝箱】（必出 3 张高优武器升级卡）
     if (state.chest && state.chest.weaponRescuePendingOpens > 0) {
       state.chest.weaponRescuePendingOpens -= 1;
+      if (state.uiPacing) {
+        state.uiPacing.lastModalSource = 'weapon_rescue';
+        state.uiPacing.pendingMergedExtraLevels = 0;
+      }
+      if (state.uiStats) {
+        state.uiStats.totalModals += 1;
+        state.uiStats.rescueModals += 1;
+      }
       setPauseState(true, 'levelup');
       var rescueChoices = Game.Combat.rollUpgradeChoices(state, { source: 'weapon_rescue' });
       if (Game.UI) {
@@ -1198,6 +1219,14 @@
     // 0. 开局赐福免费三选一（来自上局结算页领取的下局赐福激励）
     if (state.chest && state.chest.blessingPendingOpens > 0) {
       state.chest.blessingPendingOpens -= 1;
+      if (state.uiPacing) {
+        state.uiPacing.lastModalSource = 'blessing';
+        state.uiPacing.pendingMergedExtraLevels = 0;
+      }
+      if (state.uiStats) {
+        state.uiStats.totalModals += 1;
+        state.uiStats.blessingModals += 1;
+      }
       setPauseState(true, 'levelup');
       var blessingChoices = Game.Combat.rollUpgradeChoices(state, { source: 'blessing' });
       if (Game.UI) {
@@ -1210,9 +1239,18 @@
       return true;
     }
 
-    // 1. 优先弹出「奇遇宝箱 · 免费三选一」（不消耗也不重置当前经验条；低血 <45% 保底含 1 张高性价比回复/生命卡）
-    if (state.chest && state.chest.pendingOpens > 0) {
+    var chestCooldownOk = !state.uiPacing || (state.uiPacing.chestCooldown || 0) <= 0;
+    // 1. 优先弹出「奇遇宝箱 · 免费三选一」（遵守防连弹冷却，绝不紧贴升级弹窗连弹）
+    if (state.chest && state.chest.pendingOpens > 0 && chestCooldownOk) {
       state.chest.pendingOpens -= 1;
+      if (state.uiPacing) {
+        state.uiPacing.lastModalSource = 'chest';
+        state.uiPacing.pendingMergedExtraLevels = 0;
+      }
+      if (state.uiStats) {
+        state.uiStats.totalModals += 1;
+        state.uiStats.chestModals += 1;
+      }
       setPauseState(true, 'levelup');
       var chestChoices = Game.Combat.rollUpgradeChoices(state, { source: 'chest' });
       if (Game.UI) {
@@ -1225,9 +1263,26 @@
       return true;
     }
 
-    // 2. 常规升级三选一
-    if (state.progression.pendingLevelUps > 0) {
-      state.progression.pendingLevelUps -= 1;
+    var lvCooldownOk = !state.uiPacing || (state.uiPacing.levelUpCooldown || 0) <= 0;
+    var bossBurstTh = uiQueueCfg.BOSS_PENDING_BURST_THRESHOLD || 4;
+    var canOpenLv = lvCooldownOk || (state.boss && state.boss.active && state.progression.pendingLevelUps >= bossBurstTh);
+    // 2. 常规升级三选一（v2.14：Lv.10+ 合并多级排队为单次选卡，减少后期弹窗打断）
+    if (state.progression.pendingLevelUps > 0 && canOpenLv) {
+      var lateMergeLv = uiQueueCfg.LATE_MERGE_START_LEVEL || 10;
+      var maxMerge = uiQueueCfg.LATE_MAX_MERGE_LEVELS || 3;
+      var takeCount = 1;
+      if (state.progression.level >= lateMergeLv && state.progression.pendingLevelUps >= 2) {
+        takeCount = Math.min(maxMerge, state.progression.pendingLevelUps);
+      }
+      state.progression.pendingLevelUps -= takeCount;
+      if (state.uiPacing) {
+        state.uiPacing.lastModalSource = 'levelup';
+        state.uiPacing.pendingMergedExtraLevels = takeCount - 1;
+      }
+      if (state.uiStats) {
+        state.uiStats.totalModals += 1;
+        state.uiStats.levelUpModals += 1;
+      }
       setPauseState(true, 'levelup');
       if (Game.Audio) {
         Game.Audio.playLevelUp();
@@ -1237,7 +1292,8 @@
         Game.UI.forceRefresh(state);
         Game.UI.showUpgradeModal(state, choices, 'levelup', {
           remainingQueue: getTotalPendingRewards(),
-          inputGuardSeconds: guardSec
+          inputGuardSeconds: guardSec,
+          mergedCount: takeCount
         });
       }
       return true;
@@ -1322,6 +1378,16 @@
       return;
     }
     Game.Combat.applyUpgradeChoice(state, choice);
+    var extraMerged = (state.uiPacing && state.uiPacing.pendingMergedExtraLevels) || 0;
+    if (extraMerged > 0) {
+      state.uiPacing.pendingMergedExtraLevels = 0;
+      if (Game.Combat && Game.Combat.applyMergedBonusLevels) {
+        Game.Combat.applyMergedBonusLevels(state, extraMerged);
+      }
+      if (state.uiStats) {
+        state.uiStats.mergedLevelsApplied += extraMerged;
+      }
+    }
     var sa = Game.CONFIG.PLAYER.SPRITE_ANIM;
     if (state.player && sa) {
       state.player.actionPopDuration = sa.ACTION_POP_DURATION;
@@ -1331,16 +1397,43 @@
       Game.UI.hideUpgradeModal();
       Game.UI.forceRefresh(state);
     }
-    // 连环弹窗：下一张选卡自动启用 0.35s 防误触；全部选完回归战斗时给予 0.5s 短暂无敌保护、清空残留触摸并启动 Lv.6+ 节流冷却
-    if (!openNextUpgradeIfPending(true)) {
-      var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
+
+    var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
+    var lastSrc = (state.uiPacing && state.uiPacing.lastModalSource) || '';
+    var noChain = uiQueueCfg.NO_CHAIN_CHEST_AND_LEVELUP !== false;
+    var postCd = uiQueueCfg.POST_MODAL_COOLDOWN_SECONDS || 4.5;
+    var pacingStartLv = uiQueueCfg.LEVELUP_PACING_START_LEVEL || 5;
+    var lateMergeLv = uiQueueCfg.LATE_MERGE_START_LEVEL || 10;
+    var curLvNow = (state.progression && state.progression.level) || 1;
+
+    // v2.14：宝箱与升级严禁连弹；Lv.10+ 拉长节流间隔至 14s 合并选卡
+    if (noChain && state.uiPacing) {
+      if (lastSrc === 'chest') {
+        state.uiPacing.levelUpCooldown = Math.max(state.uiPacing.levelUpCooldown || 0, postCd);
+        if (state.progression && state.progression.pendingLevelUps > 0 && state.uiStats) {
+          state.uiStats.chainedPrevented += 1;
+        }
+      } else if (lastSrc === 'levelup') {
+        state.uiPacing.chestCooldown = Math.max(state.uiPacing.chestCooldown || 0, postCd);
+        if (state.chest && state.chest.pendingOpens > 0 && state.uiStats) {
+          state.uiStats.chainedPrevented += 1;
+        }
+        if (curLvNow >= lateMergeLv) {
+          state.uiPacing.levelUpCooldown = uiQueueCfg.LATE_LEVELUP_MIN_INTERVAL_SECONDS || 14.0;
+        } else if (curLvNow >= pacingStartLv) {
+          state.uiPacing.levelUpCooldown = uiQueueCfg.LEVELUP_MIN_INTERVAL_SECONDS || 6.5;
+        }
+      }
+    }
+
+    var shouldChainNext = !noChain || lastSrc === 'weapon_rescue' || lastSrc === 'blessing';
+    if (!shouldChainNext || !openNextUpgradeIfPending(true)) {
       var resumeInvuln = uiQueueCfg.RESUME_INVULN_SECONDS || 0.50;
       if (state.player) {
         state.player.invulnTimer = Math.max(state.player.invulnTimer, resumeInvuln);
       }
-      var pacingStartLv = uiQueueCfg.LEVELUP_PACING_START_LEVEL || 6;
-      if (state.uiPacing && state.progression && state.progression.level >= pacingStartLv) {
-        state.uiPacing.levelUpCooldown = uiQueueCfg.LEVELUP_MIN_INTERVAL_SECONDS || 4.5;
+      if (!noChain && state.uiPacing && curLvNow >= pacingStartLv) {
+        state.uiPacing.levelUpCooldown = uiQueueCfg.LEVELUP_MIN_INTERVAL_SECONDS || 6.5;
       }
       if (Game.Input) {
         Game.Input.reset();
@@ -1351,6 +1444,16 @@
 
   function handleConfirmRevive() {
     if (state.pauseReason !== 'revive') {
+      return;
+    }
+    var maxRev = (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.MAX_USES) || 1;
+    var maxAdRev = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
+    if (
+      (state.revive && state.revive.usedCount >= maxRev) ||
+      (state.combat && (state.combat.rewardedAdsUsed || 0) >= maxAdRev)
+    ) {
+      if (Game.UI) Game.UI.hideReviveModal();
+      enterResult(false, 'defeat');
       return;
     }
     if (state.combat) {
@@ -2056,27 +2159,34 @@
       return;
     }
 
-    if (state.uiPacing && state.uiPacing.levelUpCooldown > 0) {
-      state.uiPacing.levelUpCooldown -= dt;
-      if (state.uiPacing.levelUpCooldown < 0) {
-        state.uiPacing.levelUpCooldown = 0;
+    if (state.uiPacing) {
+      if (state.uiPacing.levelUpCooldown > 0) {
+        state.uiPacing.levelUpCooldown = Math.max(0, state.uiPacing.levelUpCooldown - dt);
+      }
+      if (state.uiPacing.chestCooldown > 0) {
+        state.uiPacing.chestCooldown = Math.max(0, state.uiPacing.chestCooldown - dt);
       }
     }
 
-    // 3. 检测武器强化应急宝箱、开局赐福、宝箱奇遇抽卡或升级三选一（应急宝箱/宝箱/赐福立即弹出；Lv.5+ 及 Boss 战常规升级遵守最小战斗间隔，积攒>=3级可提前触发）
-    var hasImmediateReward = !!(
+    // 3. 检测应急宝箱/赐福、常规宝箱（遵守防连弹冷却）或升级三选一（Lv.10+ 14s 节流并合并多级）
+    var hasCriticalReward = !!(
       state.chest &&
-      (state.chest.weaponRescuePendingOpens > 0 || state.chest.blessingPendingOpens > 0 || state.chest.pendingOpens > 0)
+      (state.chest.weaponRescuePendingOpens > 0 || state.chest.blessingPendingOpens > 0)
+    );
+    var hasChestReady = !!(
+      state.chest &&
+      state.chest.pendingOpens > 0 &&
+      (!state.uiPacing || (state.uiPacing.chestCooldown || 0) <= 0)
     );
     var hasLevelUp = state.progression.pendingLevelUps > 0;
     var uiQueueCfg = Game.CONFIG.UI_QUEUE || {};
-    var bossBurstThreshold = uiQueueCfg.BOSS_PENDING_BURST_THRESHOLD || 3;
+    var bossBurstThreshold = uiQueueCfg.BOSS_PENDING_BURST_THRESHOLD || 4;
     var levelUpReady = hasLevelUp && (
       !state.uiPacing ||
       state.uiPacing.levelUpCooldown <= 0 ||
       (state.boss && state.boss.active && state.progression.pendingLevelUps >= bossBurstThreshold)
     );
-    if (hasImmediateReward || levelUpReady) {
+    if (hasCriticalReward || hasChestReady || levelUpReady) {
       openNextUpgradeIfPending(false);
       return;
     }
@@ -2457,8 +2567,53 @@
     };
   }
 
+  function getUiStats() {
+    var u = (state && state.uiStats) || {};
+    return {
+      totalModals: u.totalModals || 0,
+      levelUpModals: u.levelUpModals || 0,
+      mergedLevelsApplied: u.mergedLevelsApplied || 0,
+      chestModals: u.chestModals || 0,
+      rescueModals: u.rescueModals || 0,
+      blessingModals: u.blessingModals || 0,
+      chainedPrevented: u.chainedPrevented || 0
+    };
+  }
+
+  function getBossDebugLog() {
+    var b = (state && state.boss) || {};
+    return {
+      name: b.name || '',
+      baseMaxHp: b.baseMaxHp || Game.CONFIG.BOSS.MAX_HP,
+      maxHp: b.maxHp || 0,
+      hpCap: b.hpCap || Game.CONFIG.BOSS.BASE_MAX_HP_CAP,
+      hp: b.hp || 0,
+      phase: b.phase || 1,
+      exposeTimer: b.exposeTimer || 0,
+      executeTriggered: !!b.executeTriggered,
+      phaseLog: Array.isArray(b.phaseLog) ? b.phaseLog.slice() : []
+    };
+  }
+
+  function getMonetizationStatus() {
+    var adPol = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY) || {};
+    var totalRuns = (state && state.meta && state.meta.totalRuns) || 0;
+    var newbieFree = adPol.NEWBIE_FREE_RUNS || 3;
+    return {
+      revivesUsed: (state && state.revive && state.revive.usedCount) || 0,
+      maxRevivesPerRun: (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.MAX_USES) || 1,
+      rewardedAdsUsed: (state && state.combat && state.combat.rewardedAdsUsed) || 0,
+      maxRewardedPerRun: adPol.MAX_REWARDED_PER_RUN || 2,
+      totalRuns: totalRuns,
+      newbieFreeRuns: newbieFree,
+      canShowInterstitial: totalRuns > newbieFree
+    };
+  }
+
   Game.state = state;
   Game.Main = {
+    version: Game.VERSION || '2.14',
+    getVersion: function () { return Game.VERSION || '2.14'; },
     start: start,
     stop: stop,
     restart: handleRestart,
@@ -2476,6 +2631,9 @@
     getRetentionSummary: getRetentionSummary,
     getFpsMetrics: getFpsMetrics,
     getSpawnTelemetry: getSpawnTelemetry,
+    getUiStats: getUiStats,
+    getBossDebugLog: getBossDebugLog,
+    getMonetizationStatus: getMonetizationStatus,
     requestRedraw: requestRedraw,
     exportSaveSnapshot: function () {
       return JSON.stringify({

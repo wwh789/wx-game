@@ -1875,6 +1875,40 @@
     }
   }
 
+  function logBossPhase(state, tag, extra) {
+    if (!state || !state.boss) {
+      return;
+    }
+    if (!Array.isArray(state.boss.phaseLog)) {
+      state.boss.phaseLog = [];
+    }
+    var b = state.boss;
+    var p = state.player;
+    var hpPct = b.maxHp > 0 ? Math.round((Math.max(0, b.hp) / b.maxHp) * 1000) / 10 : 0;
+    var playerHpPct = p && p.maxHp > 0 ? Math.round((Math.max(0, p.hp) / p.maxHp) * 1000) / 10 : 0;
+    var entry = {
+      t: Math.round((state.elapsedTime || 0) * 10) / 10,
+      tag: tag,
+      phase: b.phase || 1,
+      hp: Math.max(0, Math.round(b.hp || 0)),
+      maxHp: Math.round(b.maxHp || 0),
+      baseMaxHp: Math.round(b.baseMaxHp || Game.CONFIG.BOSS.MAX_HP || 4800),
+      hpCap: Math.round(b.hpCap || Game.CONFIG.BOSS.BASE_MAX_HP_CAP || 6000),
+      hpPct: hpPct,
+      playerHpPct: playerHpPct,
+      extra: extra || ''
+    };
+    b.phaseLog.push(entry);
+    if (typeof console !== 'undefined' && console.info) {
+      console.info(
+        '[BossPhase] t=' + entry.t + 's tag=' + tag +
+        ' P' + entry.phase + ' bossHP=' + entry.hp + '/' + entry.maxHp +
+        ' (' + hpPct + '%, base=' + entry.baseMaxHp + ', cap=' + entry.hpCap + ')' +
+        ' playerHP=' + playerHpPct + '%' + (extra ? ' ' + extra : '')
+      );
+    }
+  }
+
   function triggerBossPhase2(bossEntity, state) {
     var bossCfg = Game.CONFIG.BOSS;
     var p2 = bossCfg.PHASE2;
@@ -1882,9 +1916,11 @@
     var bossName = state.boss.name || getStageConfig(state).bossName || bossCfg.NAME;
     state.boss.phase = 2;
     bossEntity.bossPhase = 2;
-    bossEntity.phase2ArmorTimer = (p2 && p2.ROAR_ARMOR_DURATION) || 3.2;
+    bossEntity.phase2ArmorTimer = (p2 && p2.ROAR_ARMOR_DURATION) || 2.6;
+    bossEntity.exposeTimer = 0;
     bossEntity.speed = bossCfg.SPEED_P2;
     bossEntity.chargeCooldown = Math.min(bossEntity.chargeCooldown || 1.2, 0.9);
+    logBossPhase(state, 'phase2_50pct', 'roarArmor=' + bossEntity.phase2ArmorTimer + 's');
 
     triggerScreenShake(state, shakeCfg.BOSS_PHASE2_INTENSITY, shakeCfg.BOSS_PHASE2_DURATION);
     spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, p2.BURST_WAVE_RADIUS, p2.BURST_WAVE_DURATION);
@@ -1904,7 +1940,7 @@
     var stageCfg = getStageConfig(state);
     var bossName = stageCfg.bossName || bossCfg.NAME;
 
-    // 登场瞬间先清场周边贴脸小怪并将场上普通怪压至 25 只以内
+    // 登场瞬间先清场周边贴脸小怪并将场上普通怪压至上限以内
     applyBossEntranceCrowdControl(state);
 
     if (enemyPool.activeCount >= spawnCfg.HARD_CAP) {
@@ -1916,9 +1952,11 @@
     bossEntity.bossPhase = 1;
     bossEntity.secDamageAccum = 0;
     bossEntity.phase2ArmorTimer = 0;
+    bossEntity.exposeTimer = 0;
     bossEntity.x = state.player.x;
     bossEntity.y = state.player.y + bossCfg.SPAWN_OFFSET_Y;
 
+    var stageBossMultS = stageCfg ? stageCfg.bossHpMult : 1;
     state.boss.name = bossName;
     state.boss.active = true;
     state.boss.warned = true;
@@ -1928,8 +1966,20 @@
     state.boss.phase = 1;
     state.boss.hp = bossEntity.hp;
     state.boss.maxHp = bossEntity.maxHp;
+    state.boss.baseMaxHp = Math.round(bossCfg.MAX_HP * stageBossMultS);
+    state.boss.hpCap = Math.round((bossCfg.BASE_MAX_HP_CAP || 6000) * stageBossMultS);
+    state.boss.exposeTimer = 0;
+    state.boss.hp25Logged = false;
+    state.boss.executeTriggered = false;
+    state.boss.phaseLog = [];
+    logBossPhase(
+      state,
+      'spawn',
+      'lv=' + ((state.progression && state.progression.level) || 1) +
+      ' scale=' + state.boss.baseMaxHp + '->' + state.boss.maxHp + '(cap=' + state.boss.hpCap + ')'
+    );
 
-    // v2.6 Boss 登场护航：移动端提前启用 1 档降载保 Boss >=45 FPS，并给予主角保底回血 + 2.2s 护盾无敌
+    // Boss 登场护航：移动端提前启用 1 档降载保帧，并对低血玩家保底回复（最高回至 78%，防满血溢出）
     var guardCfgB = Game.CONFIG.PERF_GUARD || {};
     if (state.perf && state.perf.isMobile && guardCfgB.MOBILE_BOSS_AUTO_TIER1) {
       state.perf.lowPerfMode = true;
@@ -1940,9 +1990,11 @@
       var shieldSec = bossCfg.SPAWN_PLAYER_SHIELD_SECONDS || 2.2;
       state.player.invulnTimer = Math.max(state.player.invulnTimer, shieldSec);
       var healRatio = bossCfg.SPAWN_PLAYER_HEAL_RATIO || 0.28;
-      if (healRatio > 0 && state.player.hp < state.player.maxHp) {
+      var healMaxRatio = bossCfg.SPAWN_PLAYER_HEAL_MAX_RATIO !== undefined ? bossCfg.SPAWN_PLAYER_HEAL_MAX_RATIO : 0.78;
+      var maxAllowedHp = Math.round(state.player.maxHp * healMaxRatio);
+      if (healRatio > 0 && state.player.hp < maxAllowedHp) {
         var healAmt = Math.max(12, Math.round(state.player.maxHp * healRatio));
-        var actualHeal = Math.min(state.player.maxHp - state.player.hp, healAmt);
+        var actualHeal = Math.min(maxAllowedHp - state.player.hp, healAmt);
         if (actualHeal > 0) {
           state.player.hp += actualHeal;
           spawnFloatingText(state.player.x, state.player.y - 34, '+' + actualHeal + ' 护盾回复', 'heal', 0, actualHeal);
@@ -1995,10 +2047,23 @@
       effectiveDamage *= (1 - resist);
     }
 
-    // Boss 二阶段（<=50% 血）激活全体减伤护盾 + 开盾 3.2s 重甲，再叠加漏桶承伤软封顶确保 30~45s 完整决战节奏
+    // Boss 二阶段减伤、冲锋收招破防爆发窗口（+30% & 放宽漏桶）与最后 12% 终结斩杀提速（绝不磨 60s）
     if (enemy.type === 'boss') {
-      if (enemy.bossPhase >= 2 || (state.boss && state.boss.phase >= 2)) {
-        var p2Cfg = cfg.BOSS.PHASE2 || {};
+      var p2Cfg = cfg.BOSS.PHASE2 || {};
+      var burstCfg = p2Cfg.BURST_WINDOW || {};
+      var execCfg = cfg.BOSS.EXECUTE_SURGE || {};
+      var bossHpRatioNow = enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 1;
+      var inExecute = !!(execCfg.ENABLED && bossHpRatioNow <= (execCfg.HP_RATIO_THRESHOLD || 0.12));
+      var inBurstWindow = !inExecute && !!(burstCfg.ENABLED && enemy.exposeTimer > 0);
+      var bucketCapMult = 1.0;
+
+      if (inExecute) {
+        effectiveDamage *= (execCfg.DAMAGE_MULT || 1.35);
+        bucketCapMult = execCfg.BUCKET_CAP_MULT || 1.90;
+      } else if (inBurstWindow) {
+        effectiveDamage *= (burstCfg.DAMAGE_MULT || 1.30);
+        bucketCapMult = burstCfg.BUCKET_CAP_MULT || 1.45;
+      } else if (enemy.bossPhase >= 2 || (state.boss && state.boss.phase >= 2)) {
         var p2Reduce = (enemy.phase2ArmorTimer > 0 && p2Cfg.ROAR_ARMOR_REDUCTION)
           ? p2Cfg.ROAR_ARMOR_REDUCTION
           : (p2Cfg.DAMAGE_REDUCTION || 0);
@@ -2008,7 +2073,7 @@
       }
       var maxDpsRatio = cfg.BOSS.MAX_DPS_RATIO_PER_SEC || 0;
       if (maxDpsRatio > 0 && enemy.maxHp > 0) {
-        var bucketCap = enemy.maxHp * maxDpsRatio;
+        var bucketCap = enemy.maxHp * maxDpsRatio * bucketCapMult;
         var curBucket = enemy.secDamageAccum || 0;
         var avail = bucketCap - curBucket;
         if (avail <= 0) {
@@ -2064,15 +2129,40 @@
       enemy.knockVy += knockDirY * impulse;
     }
 
-    // 关底 Boss 实时血量追踪与二阶段触发（血量降至 50% 以下）
+    // 关底 Boss 实时血量追踪、二阶段（50%）、25% 血量日志与最后 12% 斩杀时刻触发
     if (enemy.type === 'boss' && state.boss) {
       state.boss.hp = enemy.hp > 0 ? enemy.hp : 0;
+      var ratioAfter = enemy.maxHp > 0 ? state.boss.hp / enemy.maxHp : 0;
       if (
         enemy.hp > 0 &&
         state.boss.phase === 1 &&
         enemy.hp <= enemy.maxHp * cfg.BOSS.PHASE2.HP_RATIO_THRESHOLD
       ) {
         triggerBossPhase2(enemy, state);
+      }
+      if (enemy.hp > 0 && !state.boss.hp25Logged && ratioAfter <= 0.25) {
+        state.boss.hp25Logged = true;
+        logBossPhase(state, 'hp_25pct', 'phase2_push');
+      }
+      var execCfgHit = cfg.BOSS.EXECUTE_SURGE;
+      if (
+        enemy.hp > 0 &&
+        execCfgHit &&
+        execCfgHit.ENABLED &&
+        !state.boss.executeTriggered &&
+        ratioAfter <= (execCfgHit.HP_RATIO_THRESHOLD || 0.12)
+      ) {
+        state.boss.executeTriggered = true;
+        enemy.phase2ArmorTimer = 0;
+        logBossPhase(state, 'execute_12pct', 'shieldBroken=true');
+        var execBossName = state.boss.name || getStageConfig(state).bossName || cfg.BOSS.NAME;
+        setBossBanner(
+          state,
+          execCfgHit.BANNER_TITLE || '🔥 终结斩杀时刻！',
+          formatBossText(execCfgHit.BANNER_SUBTITLE || '{bossName} 护盾破碎！全力集火一举斩杀！', execBossName),
+          'phase2',
+          2.2
+        );
       }
     }
 
@@ -2102,6 +2192,7 @@
       }
 
       if (isBoss) {
+        logBossPhase(state, 'defeated', 'kills=' + state.combat.killCount);
         var bossCfg = cfg.BOSS;
         var shakeCfg = cfg.CAMERA.SHAKE;
         triggerScreenShake(state, shakeCfg.BOSS_DEATH_INTENSITY, shakeCfg.BOSS_DEATH_DURATION);
@@ -2187,7 +2278,13 @@
           }
         }
         if (elRw.BONUS_CHEST_ON_ELITE && chestPool && chestPool.activeCount < cfg.CHEST.MAX_ACTIVE_CHESTS) {
-          spawnChest(deathX, deathY);
+          var maxElChests = elRw.MAX_ELITE_CHESTS_PER_RUN !== undefined ? elRw.MAX_ELITE_CHESTS_PER_RUN : 2;
+          var curElChests = (state.combat && state.combat.eliteChestsDropped) || 0;
+          if (curElChests < maxElChests) {
+            if (spawnChest(deathX, deathY) && state.combat) {
+              state.combat.eliteChestsDropped = curElChests + 1;
+            }
+          }
         }
       } else {
         // 普通怪死亡爆散粒子（v2.5.1 移动端/高密度/低帧下小怪精简为 1 颗火花降 Skia 绘制峰值）
@@ -2289,8 +2386,12 @@
         }
       }
 
-      // 低概率掉落回血药
-      if (!isBoss && !droppedHeal && Math.random() < cfg.POTION.DROP_CHANCE) {
+      // 低概率掉落回血药（v2.14：血量 >=68% 不再溢出血瓶；Boss 战收敛至 35% 防全程满血）
+      var maxPotionHpRatio = cfg.POTION.DROP_MAX_HP_RATIO !== undefined ? cfg.POTION.DROP_MAX_HP_RATIO : 0.68;
+      var bossPotMult = (state.boss && state.boss.active && !state.boss.defeated && cfg.POTION.DROP_BOSS_MULT !== undefined)
+        ? cfg.POTION.DROP_BOSS_MULT
+        : 1.0;
+      if (!isBoss && !droppedHeal && playerHpRatio < maxPotionHpRatio && Math.random() < cfg.POTION.DROP_CHANCE * bossPotMult) {
         spawnPotion(deathX, deathY);
       }
       return true;
@@ -2644,12 +2745,12 @@
 
     var waves = ewCfg.WAVES || [];
 
-    // v2.8：96s 压平 90~120s 承伤尖峰——若血量 <78% 空投紧急保底小鱼干并赋予 1.5s 短护盾
+    // v2.8：96s 压平 90~110s 承伤尖峰；v2.14：122s 补充 110~140s 分段应急小鱼干，彻底消除 87%->27% 悬崖掉血
     var supplyTime = ewCfg.MID_WAVE_SUPPLY_TIME || 96;
     if (elapsed >= supplyTime && !state.eliteWaves.midSupplyDropped && state.player) {
       state.eliteWaves.midSupplyDropped = true;
       var curRatioS = state.player.maxHp > 0 ? state.player.hp / state.player.maxHp : 1;
-      if (curRatioS < (ewCfg.MID_WAVE_SUPPLY_HP_THRESHOLD || 0.78)) {
+      if (curRatioS < (ewCfg.MID_WAVE_SUPPLY_HP_THRESHOLD || 0.72)) {
         var fishCfgS = Game.CONFIG.POTION && Game.CONFIG.POTION.LOW_HP_FISH_DROP;
         var tBonS = getTalentMilestoneBonuses(state);
         var fAmt = ((fishCfgS && fishCfgS.HEAL_AMOUNT) || 22) + (tBonS.fishHealBonus || 0);
@@ -2658,6 +2759,21 @@
         state.player.invulnTimer = Math.max(state.player.invulnTimer, ewCfg.MID_WAVE_SUPPLY_SHIELD_SECONDS || 1.5);
         spawnGroundEffect('reviveWave', state.player.x, state.player.y, 130, 0.36);
         spawnFloatingText(state.player.x, state.player.y - 30, '🐟 紧急补给空投！', 'heal', 0, 0);
+      }
+    }
+    var lateSupplyTime = ewCfg.LATE_MID_SUPPLY_TIME || 122;
+    if (elapsed >= lateSupplyTime && !state.eliteWaves.lateMidSupplyDropped && state.player) {
+      var curRatioL = state.player.maxHp > 0 ? state.player.hp / state.player.maxHp : 1;
+      if (curRatioL < (ewCfg.LATE_MID_SUPPLY_HP_THRESHOLD || 0.62)) {
+        state.eliteWaves.lateMidSupplyDropped = true;
+        var fishCfgL = Game.CONFIG.POTION && Game.CONFIG.POTION.LOW_HP_FISH_DROP;
+        var tBonL = getTalentMilestoneBonuses(state);
+        var fAmtL = ((fishCfgL && fishCfgL.HEAL_AMOUNT) || 22) + (tBonL.fishHealBonus || 0);
+        var ptnL = spawnPotion(state.player.x - 20, state.player.y - 18, { kind: 'fish', healAmount: fAmtL });
+        if (ptnL) ptnL.magnetized = true;
+        state.player.invulnTimer = Math.max(state.player.invulnTimer, ewCfg.LATE_MID_SUPPLY_SHIELD_SECONDS || 1.4);
+        spawnGroundEffect('reviveWave', state.player.x, state.player.y, 125, 0.34);
+        spawnFloatingText(state.player.x, state.player.y - 30, '🐟 决战前续航补给！', 'heal', 0, 0);
       }
     }
 
@@ -3007,13 +3123,17 @@
         tel.nextSampleSec = curSec + 1;
         var fpsNowTel = (state.perf && state.perf.currentFps) || (state.debug && state.debug.fps) || 60;
         if (tel.samples.length < 240) {
+          var pHpPctTel = state.player && state.player.maxHp > 0
+            ? Math.round((Math.max(0, state.player.hp) / state.player.maxHp) * 1000) / 10
+            : 100;
           tel.samples.push({
             t: curSec,
             target: target,
             alive: activeCompare,
             totalAlive: enemyPool.activeCount,
             bossActive: bossActive,
-            fps: fpsNowTel
+            fps: fpsNowTel,
+            playerHpPct: pHpPctTel
           });
         }
         var bKey = bossActive
@@ -4943,12 +5063,12 @@
       var distSqP = dxP * dxP + dyP * dyP;
 
       if (isBoss) {
-        // Boss 极端拉远时平滑传送到主角行进方向视野内安全位置（避开顶部 HUD 遮挡带）
+        // v2.14 Boss 决战视野防脱屏：极端拉远瞬回安全边，常规冲锋/走位限制在 540x960 可见决战半径内
         if (distSqP > bossRepositionDistSq) {
           var farDist = Math.sqrt(distSqP);
           e.x = player.x - (dxP / farDist) * bossCfg.REPOSITION_OFFSET;
           var rawRepoY = player.y - (dyP / farDist) * bossCfg.REPOSITION_OFFSET;
-          e.y = Math.max(player.y - 210, rawRepoY);
+          e.y = Math.max(player.y - 210, Math.min(player.y + 260, rawRepoY));
           e.aiState = AI_STATE.CHASE;
           e.aiTimer = 0;
           e.telegraphProgress = 0;
@@ -5032,10 +5152,38 @@
           if (e.aiTimer <= 0) {
             e.aiState = AI_STATE.CHASE;
             e.aiTimer = 0;
-            e.chargeCooldown =
-              state.boss && state.boss.phase >= 2
-                ? bossChargeCfg.COOLDOWN_P2
-                : bossChargeCfg.COOLDOWN_P1;
+            var isP2Boss = !!(state.boss && state.boss.phase >= 2);
+            e.chargeCooldown = isP2Boss
+              ? bossChargeCfg.COOLDOWN_P2
+              : bossChargeCfg.COOLDOWN_P1;
+            // v2.14 Boss 二阶段冲锋收招破防爆发窗口（2.2s 破盾且 +30% 易伤，创造明确走位反打爽点）
+            var p2Burst = bossCfg.PHASE2 && bossCfg.PHASE2.BURST_WINDOW;
+            if (isP2Boss && p2Burst && p2Burst.ENABLED && !(state.boss && state.boss.executeTriggered)) {
+              e.exposeTimer = p2Burst.DURATION || 2.2;
+              if (state.boss) state.boss.exposeTimer = e.exposeTimer;
+              logBossPhase(state, 'burst_window', 'duration=' + e.exposeTimer + 's');
+              spawnFloatingText(e.x, e.y - e.radius - 14, p2Burst.FLOAT_TEXT || '⚡ 破防 +30%！', 'crit', 0, 0);
+            }
+          }
+          // 冲锋期间若已冲过主角并接近屏边，提前收招防止 Boss 冲出视野
+          var maxDashEndDist = bossCfg.MAX_DASH_END_DIST_FROM_PLAYER || 325;
+          var dotAhead = (e.x - player.x) * e.chargeDirX + (e.y - player.y) * e.chargeDirY;
+          if (dotAhead > 140 && distSqP > maxDashEndDist * maxDashEndDist) {
+            e.aiTimer = Math.min(e.aiTimer, 0.01);
+          }
+        }
+        // Boss 决战软半径防脱屏：追击/收招期若超出视口安全框则温和回拉入屏
+        if (e.aiState === AI_STATE.CHASE) {
+          var maxRX = bossCfg.MAX_ARENA_RADIUS_X || 235;
+          var maxRY = bossCfg.MAX_ARENA_RADIUS_Y || 365;
+          var pullSpd = bossCfg.ARENA_TETHER_PULL_SPEED || 220;
+          var relBX = e.x - player.x;
+          var relBY = e.y - player.y;
+          if (Math.abs(relBX) > maxRX) {
+            moveVx += (relBX > 0 ? -1 : 1) * pullSpd;
+          }
+          if (Math.abs(relBY) > maxRY) {
+            moveVy += (relBY > 0 ? -1 : 1) * pullSpd;
           }
         }
       } else if (e.type === 'charger') {
@@ -5466,10 +5614,13 @@
             basePriority += 14;
           } else if (partnerLv === 0) {
             var piecesNeed = curLv === 0 ? 2 : 1;
-            synTag = '🔗 【' + sSpec.name + '】差 ' + piecesNeed + ' 张成型（待解锁 ' + partnerName + '）';
-          } else {
+            synTag = '🔗 共鸣路线【' + sSpec.name + '】差 ' + piecesNeed + ' 张成型 → 下步解锁【' + partnerName + '】';
+          } else if (nextLv < reqLv) {
             var missAfter = Math.max(0, reqLv - nextLv) + Math.max(0, reqLv - partnerLv);
-            synTag = '🔗 【' + sSpec.name + '】选后差 ' + missAfter + ' 级成型（' + partnerName + ' Lv.' + partnerLv + '/' + reqLv + '）';
+            var selfShort = wSpec.shortName || wSpec.name || wKey;
+            synTag = '🔗 共鸣路线【' + sSpec.name + '】选后差 ' + missAfter + ' 级 → 下步升【' + selfShort + '】Lv.' + nextLv + '→' + reqLv + ' 成型';
+          } else {
+            synTag = '🔗 共鸣路线【' + sSpec.name + '】本件已达标 → 下步升【' + partnerName + '】Lv.' + partnerLv + '→' + reqLv + ' 成型';
           }
           break;
         }
@@ -5983,6 +6134,7 @@
         if (state.combat) {
           state.combat.bossReinforceTimer = undefined;
           state.combat.spawnTelemetry = null;
+          state.combat.eliteChestsDropped = 0;
         }
         var sbReset = getStarMilestoneBonuses(state);
         if (state.weapons && sbReset.startSwordLv > (state.weapons.orbitSword || 0)) {
@@ -6010,6 +6162,10 @@
         if (bEnt.phase2ArmorTimer > 0) {
           bEnt.phase2ArmorTimer = Math.max(0, bEnt.phase2ArmorTimer - dt);
         }
+        if (bEnt.exposeTimer > 0) {
+          bEnt.exposeTimer = Math.max(0, bEnt.exposeTimer - dt);
+        }
+        state.boss.exposeTimer = bEnt.exposeTimer || 0;
       }
       lowPerfMode = !!(state.perf && state.perf.lowPerfMode);
       updateHighDensityState(state);
@@ -6056,6 +6212,29 @@
     recalcPlayerStats: recalcPlayerStats,
     rollUpgradeChoices: rollUpgradeChoices,
     applyUpgradeChoice: applyUpgradeChoice,
+    applyMergedBonusLevels: function (state, extraLevels) {
+      var applied = [];
+      var count = Math.max(0, parseInt(extraLevels, 10) || 0);
+      for (var i = 0; i < count; i++) {
+        var picks = rollUpgradeChoices(state, { source: 'levelup' });
+        if (!picks || picks.length === 0) break;
+        picks.sort(function (a, b) { return (b._tierPriority || 0) - (a._tierPriority || 0); });
+        var best = picks[0];
+        applyUpgradeChoice(state, best);
+        applied.push(best.name || best.key);
+      }
+      if (applied.length > 0 && state && state.player) {
+        spawnFloatingText(
+          state.player.x,
+          state.player.y - 44,
+          '✨ 合并连升 +' + applied.length + ' 级',
+          'crit',
+          0,
+          0
+        );
+      }
+      return applied;
+    },
     getBuildDiagnostics: getBuildDiagnostics,
     getStarMilestoneBonuses: getStarMilestoneBonuses,
     getTalentMilestoneBonuses: getTalentMilestoneBonuses,

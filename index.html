@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame">
+    <div id="game-frame" data-version="2.14">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -171,7 +171,7 @@
 
           <div class="lobby-hero-stage">
             <div class="lobby-title-block">
-              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR</span>
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.14</span></span>
               <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
               <div class="lobby-subtitle">3 分钟竖屏爽快割草 · 养成进化斩猫王</div>
             </div>
@@ -312,7 +312,7 @@
           <div class="records-header">
             <h2 id="settings-title">⚙ 游戏设置</h2>
             <div class="modal-header-right">
-              <span class="records-total-stars">本地自动保存</span>
+              <span id="settings-version-tag" class="records-total-stars">v2.14 · 本地保存</span>
               <button class="modal-x-close" type="button" data-close-modal="settings-modal" aria-label="关闭">×</button>
             </div>
           </div>
@@ -418,11 +418,11 @@
         </div>
       </div>
 
-      <!-- 局终结算弹窗（v2.13：三层清晰视觉分层 + 内部限高滚动 + 底部吸底安全区操作栏） -->
+      <!-- 局终结算弹窗（v2.14：1080x2400 首屏只留胜负/击杀/等级/首通或失败复盘 + 底部主按钮免滚动；收益/构筑/任务/商城进折叠抽屉） -->
       <div id="result-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="result-title">
         <div class="modal-panel result-panel">
           <div class="result-scroll-body">
-            <!-- 第一层：核心战果与复盘 -->
+            <!-- 首屏第一层：胜负 / 星级 / 首通 / 击杀 / 等级 / 失败优先复盘（1080x2400 免滚动全可见） -->
             <section class="result-tier result-tier-hero" aria-label="本局核心战果">
               <span id="result-badge" class="result-badge">VICTORY</span>
               <div id="result-stars-wrap" class="result-stars-wrap is-hidden" aria-label="本关通关星级">
@@ -435,6 +435,7 @@
               </div>
               <h2 id="result-title">通关成功！</h2>
               <p id="result-subtitle" class="result-subtitle">成功击败关底 Boss「暗影猫王」</p>
+              <div id="result-reward-banner" class="result-reward-banner is-hidden">首通奖励：永久基础攻击 +8%！</div>
               <div class="result-stats">
                 <div class="result-stat-card">
                   <span class="result-stat-label">存活时间</span>
@@ -453,29 +454,32 @@
               <div id="result-advice-tip" class="result-advice-tip is-hidden"></div>
             </section>
 
-            <!-- 第二层：本局收益与下一解锁进度 -->
-            <section class="result-tier result-tier-rewards" aria-label="本局收益与解锁进度">
-              <div class="result-tier-label">收益与成长进度</div>
-              <div id="result-reward-banner" class="result-reward-banner is-hidden">首通奖励：永久基础攻击 +8%！</div>
-              <div id="result-atk-line" class="result-atk-line">当前永久攻击加成：+0%</div>
-              <div id="result-next-unlock" class="result-next-unlock is-hidden" aria-label="下一解锁目标"></div>
-              <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">看广告领下局赐福：开局免费三选一</button>
-              <div id="result-blessing-status" class="result-blessing-status is-hidden">已领取下局赐福：下局开局立刻免费三选一！</div>
-            </section>
+            <!-- 次级可展开抽屉：收益、下一解锁、构筑明细、每日挑战、赐福与战报分享（默认折叠不抢占首屏，失败局商城后置） -->
+            <details id="result-more-drawer" class="result-more-drawer">
+              <summary class="result-more-summary">展开收益、构筑、任务与战报明细 ▾</summary>
+              <div class="result-more-content">
+                <section class="result-tier result-tier-rewards" aria-label="本局收益与解锁进度">
+                  <div class="result-tier-label">收益与成长进度</div>
+                  <div id="result-atk-line" class="result-atk-line">当前永久攻击加成：+0%</div>
+                  <div id="result-next-unlock" class="result-next-unlock is-hidden" aria-label="下一解锁目标"></div>
+                  <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">看广告领下局赐福：开局免费三选一</button>
+                  <div id="result-blessing-status" class="result-blessing-status is-hidden">已领取下局赐福：下局开局立刻免费三选一！</div>
+                </section>
 
-            <!-- 第三层：构筑明细、图鉴、每日挑战与战报分享 -->
-            <section class="result-tier result-tier-details" aria-label="构筑与挑战明细">
-              <div class="result-tier-label">本局构筑与挑战</div>
-              <div id="result-weapons-wrap" class="result-weapons-wrap is-hidden" aria-label="本局已成型武器等级"></div>
-              <div id="result-codex-badge" class="result-codex-badge is-hidden"></div>
-              <div id="result-quests-wrap" class="daily-quests-box is-compact" aria-label="今日挑战进度"></div>
-              <button id="btn-result-share" class="result-share-btn" type="button">生成战报分享图</button>
-            </section>
+                <section class="result-tier result-tier-details" aria-label="构筑与挑战明细">
+                  <div class="result-tier-label">本局构筑与挑战</div>
+                  <div id="result-weapons-wrap" class="result-weapons-wrap is-hidden" aria-label="本局已成型武器等级"></div>
+                  <div id="result-codex-badge" class="result-codex-badge is-hidden"></div>
+                  <div id="result-quests-wrap" class="daily-quests-box is-compact" aria-label="今日挑战进度"></div>
+                  <button id="btn-result-share" class="result-share-btn" type="button">生成战报分享图</button>
+                </section>
+              </div>
+            </details>
           </div>
           <div class="modal-actions result-actions">
             <button id="btn-next-stage" class="primary-btn is-hidden" type="button">进入下一关（第 2 关）</button>
             <div class="result-actions-row">
-              <button id="btn-restart" class="primary-btn" type="button">重新开始</button>
+              <button id="btn-restart" class="primary-btn" type="button">免费重试 · 一键再战</button>
               <button id="btn-result-lobby" class="secondary-btn result-lobby-btn" type="button">返回大厅</button>
             </div>
           </div>
