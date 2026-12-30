@@ -310,12 +310,12 @@ body {
   display: block;
 }
 
-/* ---- 底部左侧技能栏（v1.5：严格限宽 calc(100% - 108px) 留足大招安全区，紧凑双行折行，360x640 零裁切零重叠） ---- */
+/* ---- 底部左侧技能栏（v2.13：上移至安全区 32px+，避开移动端手势条与底部工具栏，严格限宽留足大招区） ---- */
 #skill-bar-wrap {
   position: absolute;
   left: 10px;
-  bottom: 18px;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  bottom: 32px;
+  bottom: calc(32px + env(safe-area-inset-bottom, 0px));
   width: auto;
   max-width: calc(100% - 108px);
   box-sizing: border-box;
@@ -432,12 +432,12 @@ body {
   letter-spacing: 0.3px;
 }
 
-/* ---- 右下角手动大招按钮「哈气清波」（安全底部边距，防边缘文字裁切） ---- */
+/* ---- 右下角手动大招按钮「哈气清波」（v2.13：与左下技能栏同步上移至底部安全区，防手势条误触与裁切） ---- */
 #btn-ultimate {
   position: absolute;
   right: 12px;
-  bottom: 18px;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  bottom: 32px;
+  bottom: calc(32px + env(safe-area-inset-bottom, 0px));
   width: 72px;
   height: 72px;
   padding: 4px 0;
@@ -1481,8 +1481,8 @@ body {
 .onboarding-ult-bubble {
   position: absolute;
   right: 10px;
-  bottom: 98px;
-  bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+  bottom: 112px;
+  bottom: calc(112px + env(safe-area-inset-bottom, 0px));
   max-width: 196px;
   padding: 6px 10px;
   border-radius: 10px;
@@ -1588,6 +1588,8 @@ body {
 
   #skill-bar-wrap {
     left: 8px;
+    bottom: 34px;
+    bottom: calc(34px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100% - 104px);
     gap: 3px;
   }
@@ -1626,6 +1628,8 @@ body {
 
   #btn-ultimate {
     right: 10px;
+    bottom: 34px;
+    bottom: calc(34px + env(safe-area-inset-bottom, 0px));
     width: 68px;
     height: 68px;
   }
@@ -3015,7 +3019,7 @@ body {
   flex-direction: column;
   justify-content: space-between;
   gap: 6px;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px calc(26px + env(safe-area-inset-bottom, 0px));
   border-radius: 0;
   border: none;
   box-shadow: none;
@@ -3199,7 +3203,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: auto 0 96px;
+  margin: auto 0 80px;
 }
 
 #ready-modal .lobby-cat-aura {
@@ -3559,12 +3563,12 @@ body {
 /* ---- 360x640 (1080x2400) 与矮屏紧凑适配：彻底隐藏冗余底注、防任何截断 ---- */
 @media (max-height: 680px), (max-width: 400px) {
   #ready-modal .lobby-shell {
-    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px calc(26px + env(safe-area-inset-bottom, 0px));
     gap: 4px;
   }
 
   #ready-modal .lobby-hero-stage {
-    min-height: 150px;
+    min-height: 138px;
     padding: 0;
   }
 
@@ -3579,8 +3583,8 @@ body {
 
   #ready-modal .lobby-cat-pedestal {
     width: 156px;
-    height: 118px;
-    margin: auto 0 38px;
+    height: 112px;
+    margin: auto 0 20px;
   }
 
   #ready-modal .lobby-cat-sprite {
@@ -3975,6 +3979,136 @@ body {
   #ready-modal .lobby-dock.lobby-dock-5 .lobby-dock-label {
     font-size: 10.5px;
   }
+}
+
+/* =========================================================================
+   v2.13 P0-1 弹窗全子元素强禁选/禁长按 + 底栏触控区保障 + P0-3 横向流派徽章 + P1-3 结算分层
+   ========================================================================= */
+.modal-backdrop,
+.modal-backdrop *,
+.modal-panel,
+.modal-panel *,
+.upgrade-card,
+.upgrade-card *,
+.shop-skill-card,
+.shop-skill-card *,
+.stage-card-btn,
+.stage-card-btn *,
+#ready-modal,
+#ready-modal *,
+#skill-bar-wrap,
+#skill-bar-wrap * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -moz-user-select: none !important;
+  -ms-user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-user-drag: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+.upgrade-card,
+.upgrade-card *,
+.lobby-dock-btn,
+.lobby-dock-btn *,
+.shop-buy-btn,
+.stage-card-btn,
+.modal-actions button {
+  touch-action: manipulation;
+}
+
+.result-scroll-body,
+.shop-panel,
+.stage-select-panel,
+.records-panel,
+#ready-modal .lobby-shell {
+  touch-action: pan-y;
+}
+
+#ready-modal .lobby-dock.lobby-dock-5 .lobby-dock-btn {
+  min-height: 50px;
+}
+
+.shop-tier-badge.is-style-chakram {
+  background: linear-gradient(180deg, rgba(168, 114, 24, 0.94) 0%, rgba(102, 62, 10, 0.96) 100%);
+  border: 1px solid rgba(255, 214, 96, 0.72);
+  color: #fff4c4;
+}
+
+.shop-tier-badge.is-style-talisman {
+  background: linear-gradient(180deg, rgba(108, 56, 176, 0.94) 0%, rgba(62, 28, 112, 0.96) 100%);
+  border: 1px solid rgba(204, 152, 255, 0.72);
+  color: #f3e4ff;
+}
+
+.shop-tier-badge.is-style-lotus {
+  background: linear-gradient(180deg, rgba(24, 128, 92, 0.94) 0%, rgba(14, 76, 54, 0.96) 100%);
+  border: 1px solid rgba(102, 242, 186, 0.72);
+  color: #e4fff4;
+}
+
+/* ---- P1-3 局终结算三层清晰分层 ---- */
+.result-tier {
+  border-radius: 11px;
+  padding: 8px 9px;
+  margin-bottom: 7px;
+}
+
+.result-tier:last-child {
+  margin-bottom: 0;
+}
+
+.result-tier-hero {
+  background: linear-gradient(180deg, rgba(44, 30, 62, 0.92) 0%, rgba(22, 16, 36, 0.96) 100%);
+  border: 1px solid rgba(255, 206, 110, 0.34);
+}
+
+#result-modal.is-defeat .result-tier-hero {
+  background: linear-gradient(180deg, rgba(52, 22, 34, 0.92) 0%, rgba(24, 14, 26, 0.96) 100%);
+  border-color: rgba(255, 114, 138, 0.36);
+}
+
+.result-tier-rewards {
+  background: rgba(22, 20, 38, 0.92);
+  border: 1px solid rgba(255, 208, 102, 0.28);
+  text-align: left;
+}
+
+.result-tier-details {
+  background: rgba(14, 16, 30, 0.88);
+  border: 1px solid rgba(154, 182, 232, 0.22);
+  text-align: left;
+}
+
+.result-tier-label {
+  font: 800 10.5px/1.2 system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.5px;
+  color: #ffd98a;
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 208, 118, 0.18);
+}
+
+.result-tier-details .result-tier-label {
+  color: #a8d4ff;
+  border-bottom-color: rgba(146, 184, 240, 0.18);
+}
+
+.result-tier-hero .result-stats {
+  margin-bottom: 6px;
+}
+
+.result-tier-hero .result-advice-tip {
+  margin-bottom: 0;
+}
+
+.result-tier-rewards .result-atk-line {
+  margin-bottom: 6px;
+  text-align: left;
+}
+
+.result-tier-details .result-share-btn {
+  margin-top: 6px;
 }
 
 

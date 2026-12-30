@@ -223,7 +223,7 @@
                   <svg viewBox="0 0 28 28"><path d="M4.5 10.5 6.5 5h15l2 5.5" fill="#ff9436" stroke="#5a2206" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 10.5h20v2.6a2.6 2.6 0 0 1-5.2 0 2.6 2.6 0 0 1-5.2 0 2.6 2.6 0 0 1-5.2 0 2.6 2.6 0 0 1-4.4 0v-2.6Z" fill="#ffd966" stroke="#5a2206" stroke-width="1.6" stroke-linejoin="round"/><rect x="6" y="14" width="16" height="9.5" rx="1.6" fill="#ffefc7" stroke="#5a2206" stroke-width="1.7"/><circle cx="14" cy="18.8" r="2.7" fill="#ffbe2e" stroke="#6e3206" stroke-width="1.3"/></svg>
                 </span>
                 <span class="lobby-dock-label">商城</span>
-                <span id="lobby-shop-sub" class="lobby-dock-sub">0/3绝学</span>
+                <span id="lobby-shop-sub" class="lobby-dock-sub">0/3流派</span>
               </button>
               <button id="btn-ready-checkin" class="lobby-dock-btn is-accent" type="button">
                 <span id="lobby-checkin-dot" class="lobby-dot is-hidden" aria-hidden="true"></span>
@@ -272,7 +272,7 @@
         </div>
       </div>
 
-      <!-- v2.11 喵金币绝学商城弹窗（购买统一仙侠风格 S+/SSR 绝学技能与实用道具，纯静态零毛玻璃） -->
+      <!-- v2.13 喵金币流派绝学商城弹窗（横向流派机制扩展，与免费武器同强度档位，纯静态零毛玻璃） -->
       <div id="shop-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="shop-modal-title">
         <div class="modal-panel shop-panel">
           <div class="records-header">
@@ -282,7 +282,7 @@
               <button class="modal-x-close" type="button" data-close-modal="shop-modal" aria-label="关闭">×</button>
             </div>
           </div>
-          <div class="shop-intro-tip">购买绝学后永久加入局内升级与宝箱卡池（局内 4 槽防稀释，稳冲满级觉醒！）</div>
+          <div class="shop-intro-tip">解锁不同机制流派技能（与免费武器同强度梯队），购买后永久加入升级与宝箱卡池（4 槽防稀释）</div>
           <div id="shop-skills-list" class="shop-list"></div>
           <div class="shop-section-title">常驻实用补给</div>
           <div id="shop-items-list" class="shop-items-grid"></div>
@@ -418,46 +418,59 @@
         </div>
       </div>
 
-      <!-- 局终结算弹窗（v2.6：内部限高滚动 + 底部吸底操作栏避安全区，华为浏览器下「重新挑战本关」始终完整可见可点） -->
+      <!-- 局终结算弹窗（v2.13：三层清晰视觉分层 + 内部限高滚动 + 底部吸底安全区操作栏） -->
       <div id="result-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="result-title">
         <div class="modal-panel result-panel">
           <div class="result-scroll-body">
-            <span id="result-badge" class="result-badge">VICTORY</span>
-            <div id="result-stars-wrap" class="result-stars-wrap is-hidden" aria-label="本关通关星级">
-              <div id="result-stars-row" class="result-stars-row">
-                <span class="result-star" data-star="1">★</span>
-                <span class="result-star" data-star="2">★</span>
-                <span class="result-star" data-star="3">★</span>
+            <!-- 第一层：核心战果与复盘 -->
+            <section class="result-tier result-tier-hero" aria-label="本局核心战果">
+              <span id="result-badge" class="result-badge">VICTORY</span>
+              <div id="result-stars-wrap" class="result-stars-wrap is-hidden" aria-label="本关通关星级">
+                <div id="result-stars-row" class="result-stars-row">
+                  <span class="result-star" data-star="1">★</span>
+                  <span class="result-star" data-star="2">★</span>
+                  <span class="result-star" data-star="3">★</span>
+                </div>
+                <div id="result-star-hint" class="result-star-hint"></div>
               </div>
-              <div id="result-star-hint" class="result-star-hint"></div>
-            </div>
-            <h2 id="result-title">通关成功！</h2>
-            <p id="result-subtitle" class="result-subtitle">成功击败关底 Boss「暗影猫王」</p>
-            <div id="result-reward-banner" class="result-reward-banner is-hidden">首通奖励：永久基础攻击 +8%！</div>
-            <div id="result-atk-line" class="result-atk-line">当前永久攻击加成：+0%</div>
-            <div class="result-stats">
-              <div class="result-stat-card">
-                <span class="result-stat-label">存活时间</span>
-                <span id="result-time" class="result-stat-val">00:00</span>
+              <h2 id="result-title">通关成功！</h2>
+              <p id="result-subtitle" class="result-subtitle">成功击败关底 Boss「暗影猫王」</p>
+              <div class="result-stats">
+                <div class="result-stat-card">
+                  <span class="result-stat-label">存活时间</span>
+                  <span id="result-time" class="result-stat-val">00:00</span>
+                </div>
+                <div class="result-stat-card">
+                  <span class="result-stat-label">总击杀数</span>
+                  <span id="result-kills" class="result-stat-val">0</span>
+                </div>
+                <div class="result-stat-card">
+                  <span class="result-stat-label">最终等级</span>
+                  <span id="result-level" class="result-stat-val">Lv.1</span>
+                </div>
               </div>
-              <div class="result-stat-card">
-                <span class="result-stat-label">总击杀数</span>
-                <span id="result-kills" class="result-stat-val">0</span>
-              </div>
-              <div class="result-stat-card">
-                <span class="result-stat-label">最终等级</span>
-                <span id="result-level" class="result-stat-val">Lv.1</span>
-              </div>
-            </div>
-            <div id="result-weapons-wrap" class="result-weapons-wrap is-hidden" aria-label="本局已成型武器等级"></div>
-            <div id="result-codex-badge" class="result-codex-badge is-hidden"></div>
-            <div id="result-progress-hint" class="result-progress-hint is-hidden"></div>
-            <div id="result-advice-tip" class="result-advice-tip is-hidden"></div>
-            <div id="result-next-unlock" class="result-next-unlock is-hidden" aria-label="下一解锁目标"></div>
-            <div id="result-quests-wrap" class="daily-quests-box is-compact" aria-label="今日挑战进度"></div>
-            <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">看广告领下局赐福：开局免费三选一</button>
-            <div id="result-blessing-status" class="result-blessing-status is-hidden">已领取下局赐福：下局开局立刻免费三选一！</div>
-            <button id="btn-result-share" class="result-share-btn" type="button">生成战报分享图</button>
+              <div id="result-progress-hint" class="result-progress-hint is-hidden"></div>
+              <div id="result-advice-tip" class="result-advice-tip is-hidden"></div>
+            </section>
+
+            <!-- 第二层：本局收益与下一解锁进度 -->
+            <section class="result-tier result-tier-rewards" aria-label="本局收益与解锁进度">
+              <div class="result-tier-label">收益与成长进度</div>
+              <div id="result-reward-banner" class="result-reward-banner is-hidden">首通奖励：永久基础攻击 +8%！</div>
+              <div id="result-atk-line" class="result-atk-line">当前永久攻击加成：+0%</div>
+              <div id="result-next-unlock" class="result-next-unlock is-hidden" aria-label="下一解锁目标"></div>
+              <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">看广告领下局赐福：开局免费三选一</button>
+              <div id="result-blessing-status" class="result-blessing-status is-hidden">已领取下局赐福：下局开局立刻免费三选一！</div>
+            </section>
+
+            <!-- 第三层：构筑明细、图鉴、每日挑战与战报分享 -->
+            <section class="result-tier result-tier-details" aria-label="构筑与挑战明细">
+              <div class="result-tier-label">本局构筑与挑战</div>
+              <div id="result-weapons-wrap" class="result-weapons-wrap is-hidden" aria-label="本局已成型武器等级"></div>
+              <div id="result-codex-badge" class="result-codex-badge is-hidden"></div>
+              <div id="result-quests-wrap" class="daily-quests-box is-compact" aria-label="今日挑战进度"></div>
+              <button id="btn-result-share" class="result-share-btn" type="button">生成战报分享图</button>
+            </section>
           </div>
           <div class="modal-actions result-actions">
             <button id="btn-next-stage" class="primary-btn is-hidden" type="button">进入下一关（第 2 关）</button>

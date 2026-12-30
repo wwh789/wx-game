@@ -302,6 +302,26 @@
     e.stopPropagation();
   }
 
+  function clearActiveSelection() {
+    try {
+      if (typeof window !== 'undefined' && window.getSelection) {
+        var sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+          sel.removeAllRanges();
+        }
+      }
+    } catch (err) {
+      // ignore
+    }
+  }
+
+  function preventLongPressAndSelect(e) {
+    if (e && e.cancelable !== false && e.preventDefault) {
+      e.preventDefault();
+    }
+    clearActiveSelection();
+  }
+
   function blockHudPassthrough(el, blockTouchDefault) {
     if (!el) {
       return;
@@ -309,15 +329,23 @@
     el.addEventListener('pointerdown', stopPointerPropagation);
     el.addEventListener('mousedown', stopPointerPropagation);
     el.addEventListener('click', stopPointerPropagation);
+    el.addEventListener('contextmenu', preventLongPressAndSelect, { passive: false, capture: true });
+    el.addEventListener('selectstart', preventLongPressAndSelect, { passive: false, capture: true });
+    el.addEventListener('dragstart', preventLongPressAndSelect, { passive: false, capture: true });
     if (blockTouchDefault) {
       el.addEventListener('touchstart', function (e) {
         e.stopPropagation();
+        clearActiveSelection();
         if (e.cancelable) {
           e.preventDefault();
         }
       }, { passive: false });
     } else {
-      el.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+      el.addEventListener('touchstart', function (e) {
+        e.stopPropagation();
+        clearActiveSelection();
+      }, { passive: true });
+      el.addEventListener('touchmove', clearActiveSelection, { passive: true });
     }
   }
 
@@ -653,8 +681,11 @@
       }
     }
 
-    // 6. 小巧可开关的 FPS 指示按钮
-    var fpsText = showFps ? 'FPS ' + state.debug.fps : 'FPS';
+    // 6. 小巧可开关的 FPS 指示按钮（v2.13 帧率口径与 PerfGuard / 遥测完全统一）
+    var unifiedFpsVal = (Game.Main && Game.Main.getFpsMetrics)
+      ? Game.Main.getFpsMetrics().fps
+      : state.debug.fps;
+    var fpsText = showFps ? 'FPS ' + unifiedFpsVal : 'FPS';
     if (fpsText !== lastFpsText) {
       lastFpsText = fpsText;
       if (fpsBtnEl) {
@@ -1179,13 +1210,19 @@
       nextStageBtnEl = document.getElementById('btn-next-stage');
       restartBtnEl = document.getElementById('btn-restart');
 
-      // 全局根治移动端/桌面端长按弹窗卡牌触发系统复制/全选/上下文菜单
+      // v2.13 全局捕获阶段 + 选区清空：彻底根治移动端/桌面端长按或滑动弹窗子元素弹出复制/全选/上下文菜单
       function preventSystemLongPressMenu(e) {
-        e.preventDefault();
+        preventLongPressAndSelect(e);
       }
-      document.addEventListener('contextmenu', preventSystemLongPressMenu, { passive: false });
-      document.addEventListener('selectstart', preventSystemLongPressMenu, { passive: false });
-      document.addEventListener('dragstart', preventSystemLongPressMenu, { passive: false });
+      document.addEventListener('contextmenu', preventSystemLongPressMenu, { passive: false, capture: true });
+      document.addEventListener('selectstart', preventSystemLongPressMenu, { passive: false, capture: true });
+      document.addEventListener('dragstart', preventSystemLongPressMenu, { passive: false, capture: true });
+      document.addEventListener('copy', preventSystemLongPressMenu, { passive: false, capture: true });
+      document.addEventListener('selectionchange', clearActiveSelection);
+      if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('contextmenu', preventSystemLongPressMenu, { passive: false, capture: true });
+        window.addEventListener('selectstart', preventSystemLongPressMenu, { passive: false, capture: true });
+      }
 
       // 所有 HUD 展示块、按钮区与弹窗遮罩一律阻止冒泡，绝不穿透触发画布摇杆
       blockHudPassthrough(document.getElementById('exp-bar-wrap'), true);
@@ -1543,7 +1580,7 @@
             var owned = ownedList.indexOf(sk.key) !== -1;
             var canBuy = !owned && goldNow >= sk.price;
             var iconSvg = ICONS[sk.key] || ICONS.orbitSword;
-            var tierCls = sk.tier === 'SSR' ? 'is-ssr' : 'is-splus';
+            var tierCls = sk.styleClass || 'is-style-chakram';
             var btnHtml = owned
               ? '<button class="shop-buy-btn is-owned" type="button" disabled>已解锁 · 已入卡池</button>'
               : ('<button class="shop-buy-btn' + (canBuy ? ' is-ready' : '') + '" type="button" data-buy-skill="' + sk.key + '"' + (canBuy ? '' : ' disabled') + '>🪙 ' + sk.price + ' 解锁</button>');
@@ -1698,7 +1735,7 @@
                 e.stopPropagation();
                 if (onBuyShopSkillCb) {
                   var resS = onBuyShopSkillCb(bSkill);
-                  renderShopModal(lastUiStateRef || state, resS && resS.ok ? ('✨ 已解锁绝学【' + resS.skill.name + '】，下局升级与宝箱即可刷出！') : '');
+                  renderShopModal(lastUiStateRef || state, resS && resS.ok ? ('✨ 已解锁流派【' + resS.skill.name + '】，下局升级与宝箱即可刷出！') : '');
                 }
                 return;
               }
@@ -2197,12 +2234,58 @@
         });
       }
 
-      // 升级卡牌事件委托：点击任意卡牌立刻应用属性
+      // 升级卡牌事件委托：点击任意卡牌立刻应用属性；滑动选卡期间禁止文本选中与系统复制菜单，大距离滑动不误选
       if (upgradeCardsEl) {
-        upgradeCardsEl.addEventListener('pointerdown', stopPointerPropagation);
+        var cardTouchStartX = 0;
+        var cardTouchStartY = 0;
+        var cardTouchSwiped = false;
+        upgradeCardsEl.addEventListener('pointerdown', function (e) {
+          stopPointerPropagation(e);
+          clearActiveSelection();
+          cardTouchStartX = e.clientX || 0;
+          cardTouchStartY = e.clientY || 0;
+          cardTouchSwiped = false;
+        });
+        upgradeCardsEl.addEventListener('pointermove', function (e) {
+          if (e.buttons || e.pointerType === 'touch') {
+            var dxm = (e.clientX || 0) - cardTouchStartX;
+            var dym = (e.clientY || 0) - cardTouchStartY;
+            if (dxm * dxm + dym * dym > 324) {
+              cardTouchSwiped = true;
+            }
+            clearActiveSelection();
+          }
+        });
+        upgradeCardsEl.addEventListener('touchstart', function (e) {
+          e.stopPropagation();
+          clearActiveSelection();
+          if (e.touches && e.touches[0]) {
+            cardTouchStartX = e.touches[0].clientX;
+            cardTouchStartY = e.touches[0].clientY;
+            cardTouchSwiped = false;
+          }
+        }, { passive: true });
+        upgradeCardsEl.addEventListener('touchmove', function (e) {
+          e.stopPropagation();
+          if (e.touches && e.touches[0]) {
+            var dxt = e.touches[0].clientX - cardTouchStartX;
+            var dyt = e.touches[0].clientY - cardTouchStartY;
+            if (dxt * dxt + dyt * dyt > 324) {
+              cardTouchSwiped = true;
+            }
+          }
+          clearActiveSelection();
+        }, { passive: true });
         upgradeCardsEl.addEventListener('mousedown', stopPointerPropagation);
+        upgradeCardsEl.addEventListener('contextmenu', preventLongPressAndSelect, { passive: false, capture: true });
+        upgradeCardsEl.addEventListener('selectstart', preventLongPressAndSelect, { passive: false, capture: true });
         upgradeCardsEl.addEventListener('click', function (e) {
           e.stopPropagation();
+          clearActiveSelection();
+          if (cardTouchSwiped) {
+            cardTouchSwiped = false;
+            return;
+          }
           var btn = e.target.closest ? e.target.closest('.upgrade-card') : null;
           if (!btn) {
             return;
@@ -2333,16 +2416,18 @@
           break;
         }
       }
+      // v2.13 首关未通前不强弹商城红点与促销强提示，通关第 1 关后再温和展示可选新流派
+      var allowShopNudge = clears >= 1 && canAffordNewSkill;
       if (lobbyShopDotEl) {
-        lobbyShopDotEl.classList.toggle('is-hidden', !canAffordNewSkill);
+        lobbyShopDotEl.classList.toggle('is-hidden', !allowShopNudge);
       }
       if (openShopBtnEl) {
-        openShopBtnEl.classList.toggle('is-claimable', canAffordNewSkill);
+        openShopBtnEl.classList.toggle('is-claimable', allowShopNudge);
       }
       if (lobbyShopSubEl) {
-        lobbyShopSubEl.textContent = canAffordNewSkill
-          ? '可购绝学'
-          : (ownedSkillsArr.length + '/' + shopSkillsCfg.length + '绝学');
+        lobbyShopSubEl.textContent = allowShopNudge
+          ? '新流派'
+          : (ownedSkillsArr.length + '/' + shopSkillsCfg.length + '流派');
       }
       if (lobbyHeroFormTagEl) {
         var unlockedForms = (meta.codex && meta.codex.forms && meta.codex.forms.length) ? meta.codex.forms : [0];
@@ -2889,14 +2974,16 @@
           var shopSkillsRes = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKILLS) || [];
           var ownedRes = (state.meta && Array.isArray(state.meta.unlockedSkills)) ? state.meta.unlockedSkills : [];
           var nextBuyable = null;
-          for (var sbi = 0; sbi < shopSkillsRes.length; sbi++) {
-            if (ownedRes.indexOf(shopSkillsRes[sbi].key) === -1 && totalGoldRes >= shopSkillsRes[sbi].price) {
-              nextBuyable = shopSkillsRes[sbi];
-              break;
+          if (curStage >= 2) {
+            for (var sbi = 0; sbi < shopSkillsRes.length; sbi++) {
+              if (ownedRes.indexOf(shopSkillsRes[sbi].key) === -1 && totalGoldRes >= shopSkillsRes[sbi].price) {
+                nextBuyable = shopSkillsRes[sbi];
+                break;
+              }
             }
           }
           var shopTipHtml = nextBuyable
-            ? (' · <strong class="nowrap-token">回大厅商城可解锁【' + nextBuyable.name + '】!</strong>')
+            ? (' · <span class="nowrap-token">商城可探索新流派（余额 ' + totalGoldRes + '）</span>')
             : ('（余额 ' + totalGoldRes + '）');
           nuLines.push(
             '<div class="result-gold-gain">💰 本局获得 <span class="nowrap-token">+' + earnedGold + ' 喵金币</span>' + shopTipHtml + '</div>'

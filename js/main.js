@@ -30,7 +30,7 @@
     return Date.now();
   }
 
-  function resetFpsWindow(graceFrames) {
+  function resetFpsWindow(graceFrames, resetDisplay) {
     var defaultGrace = (Game.CONFIG && Game.CONFIG.LOOP && Game.CONFIG.LOOP.FPS_RESUME_GRACE_FRAMES !== undefined)
       ? Game.CONFIG.LOOP.FPS_RESUME_GRACE_FRAMES
       : 2;
@@ -39,6 +39,21 @@
     fpsRingSum = 0;
     renderFrameAccum = 0;
     fpsResumeGraceFrames = graceFrames !== undefined ? graceFrames : defaultGrace;
+    if (typeof state !== 'undefined' && state) {
+      if (state.debug) {
+        state.debug.sampleTimer = 0;
+        state.debug.frameCount = 0;
+        if (resetDisplay) {
+          var initFps = (Game.CONFIG && Game.CONFIG.LOOP && Game.CONFIG.LOOP.INITIAL_FPS) || 60;
+          state.debug.fps = initFps;
+          state.debug.fpsText = 'FPS: ' + initFps;
+          state.debug.p95FrameMs = 16.7;
+          if (state.perf) {
+            state.perf.currentFps = initFps;
+          }
+        }
+      }
+    }
   }
 
   function sanitizeStageStars(rawStars) {
@@ -654,6 +669,7 @@
       debug: {
         fps: initialFps,
         fpsText: 'FPS: ' + initialFps,
+        p95FrameMs: 16.7,
         lowPerfMode: false,
         frameCount: 0,
         sampleTimer: 0
@@ -1420,6 +1436,7 @@
   function handleReturnToLobby() {
     var keepStage = state.meta ? state.meta.currentStage : 1;
     resetStateInPlace(state, keepStage);
+    resetFpsWindow(undefined, true);
     prepareStageAssets(state.meta ? state.meta.currentStage : keepStage);
     if (Game.Combat) {
       Game.Combat.reset(state);
@@ -1498,7 +1515,7 @@
       }
     }
     consumePendingBlessingIfAny();
-    resetFpsWindow();
+    resetFpsWindow(undefined, true);
     if (Game.Input) {
       Game.Input.reset();
     }
@@ -1521,7 +1538,7 @@
     if (opts.withBuffer) {
       state.stageBufferTimer = uiQueueCfg.STAGE_ENTRY_BUFFER_SECONDS || 1.0;
     }
-    resetFpsWindow();
+    resetFpsWindow(undefined, true);
     if (Game.Renderer && Game.Renderer.setDprCap) {
       var startDprCap = (state.perf && state.perf.isMobile && Game.CONFIG.CANVAS.MOBILE_MAX_DPR)
         ? Game.CONFIG.CANVAS.MOBILE_MAX_DPR
@@ -1662,9 +1679,15 @@
     var minWindowSec = loopCfg.FPS_MIN_WINDOW_SECONDS || 0.20;
     var displayCap = loopCfg.FPS_DISPLAY_CAP || loopCfg.TARGET_FPS || 60;
     var maxSampleDt = loopCfg.FPS_MAX_SAMPLE_DT || 0.5;
-    var sampleDt = stepDt > maxSampleDt ? maxSampleDt : stepDt;
 
-    // 0.5 秒时间窗滑动平均帧率（零 GC 环形缓冲），与实际画面渲染帧步进 1:1 严格一致
+    // v2.13 修复阻塞污染：主线程长卡顿/切后台恢复（stepDt > 0.5s）时直接重置窗口，避免单个离群帧把滑动 FPS 拉低成虚假个位数
+    if (stepDt > maxSampleDt) {
+      resetFpsWindow(2, false);
+      return;
+    }
+    var sampleDt = stepDt;
+
+    // 0.5 秒时间窗滑动平均帧率（零 GC 环形缓冲），HUD 显示、PerfGuard 与遥测全链路共享唯一统一口径
     if (fpsRingCount >= fpsRingCap) {
       fpsRingSum -= fpsRingBuf[fpsRingHead];
       fpsRingHead = (fpsRingHead + 1) % fpsRingCap;
@@ -1682,10 +1705,11 @@
     }
 
     var rawSlidingFps = fpsRingSum > 0.0001 ? fpsRingCount / fpsRingSum : loopCfg.INITIAL_FPS;
-    var clampedDisplayFps = rawSlidingFps > displayCap ? displayCap : rawSlidingFps;
+    var unifiedFps = rawSlidingFps > displayCap ? displayCap : rawSlidingFps;
+    var unifiedFpsRounded = Math.round(unifiedFps);
 
     // 计算零 GC 帧时间统计（EMA 均值 + 滑动窗口 p95 帧时间，供真机按帧时间门槛触发降载）
-    var curFrameMs = stepDt * 1000;
+    var curFrameMs = sampleDt * 1000;
     var emaAlpha = (guardCfg && guardCfg.FRAME_TIME_EMA_ALPHA) || 0.18;
     var p95Ms = curFrameMs;
     if (fpsRingCount >= 4) {
@@ -1709,22 +1733,24 @@
       var prevAvg = state.perf.avgFrameMs > 0 ? state.perf.avgFrameMs : curFrameMs;
       state.perf.avgFrameMs = prevAvg + (curFrameMs - prevAvg) * emaAlpha;
       state.perf.p95FrameMs = p95Ms;
+      state.perf.currentFps = unifiedFpsRounded;
     }
+    dbg.p95FrameMs = Math.round(p95Ms * 10) / 10;
 
     dbg.frameCount += 1;
-    dbg.sampleTimer += stepDt;
+    dbg.sampleTimer += sampleDt;
 
     if (dbg.sampleTimer >= loopCfg.FPS_SAMPLE_INTERVAL && fpsRingSum >= minWindowSec && fpsRingCount >= 4) {
-      dbg.fps = Math.round(clampedDisplayFps);
+      dbg.fps = unifiedFpsRounded;
       dbg.fpsText = 'FPS: ' + dbg.fps + (state.perf && state.perf.lowPerfMode ? ' [LP]' : '');
       dbg.frameCount = 0;
       dbg.sampleTimer = 0;
     }
 
-    // 动态降质保护（v2.6 多档自动降载）：同时监测滑动 FPS 与真实 p95 帧时间，提前进入 1/2 档降载保真机 Boss 段 >= 45 FPS
+    // 动态降质保护（v2.13 统一口径）：PerfGuard 与 HUD 共用 unifiedFps / p95Ms，绝无双口径割裂
     if (guardCfg && state.perf && !state.paused && fpsRingSum >= minWindowSec && fpsRingCount >= 6) {
       var severeThresh = guardCfg.SEVERE_LOW_FPS_THRESHOLD || 36;
-      var enterSevereNow = (state.perf.lowPerfMode && (rawSlidingFps < severeThresh || (state.perf.isMobile && p95Ms >= 26))) || rawSlidingFps < 30;
+      var enterSevereNow = (state.perf.lowPerfMode && (unifiedFps < severeThresh || (state.perf.isMobile && p95Ms >= 26))) || unifiedFps < 30;
       state.perf.severeLowFpsMode = !!enterSevereNow;
       if (enterSevereNow && !state.perf.lowPerfMode) {
         state.perf.lowPerfMode = true;
@@ -1734,18 +1760,18 @@
       var warnMs = guardCfg.FRAME_TIME_WARN_MS || 18.5;
       var recoverMs = guardCfg.FRAME_TIME_RECOVER_MS || 17.5;
       var frameTimeExceeded = p95Ms >= budgetMs || state.perf.avgFrameMs >= warnMs;
-      var isLowFps = rawSlidingFps < guardCfg.LOW_FPS_THRESHOLD;
+      var isLowFps = unifiedFps < guardCfg.LOW_FPS_THRESHOLD;
       var triggerDur = frameTimeExceeded
         ? (guardCfg.FRAME_TIME_TRIGGER_DURATION || 0.6)
         : guardCfg.LOW_FPS_TRIGGER_DURATION;
 
       if (isLowFps || frameTimeExceeded) {
-        state.perf.lowFpsAccum += stepDt;
+        state.perf.lowFpsAccum += sampleDt;
         state.perf.recoverFpsAccum = 0;
         if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= triggerDur) {
           state.perf.lowPerfMode = true;
           dbg.lowPerfMode = true;
-          dbg.fps = Math.round(clampedDisplayFps);
+          dbg.fps = unifiedFpsRounded;
           dbg.fpsText = 'FPS: ' + dbg.fps + ' [LP]';
           var skipMidResize = !!(state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.DISABLE_MID_COMBAT_DPR_RESIZE);
           if (!skipMidResize && Game.Renderer && Game.Renderer.setDprCap) {
@@ -1753,33 +1779,33 @@
           }
           if (typeof console !== 'undefined' && console.info) {
             console.info(
-              '[PerfGuard] lowPerfMode ON (slidingFps=' + Math.round(rawSlidingFps) +
+              '[PerfGuard] lowPerfMode ON (unifiedFps=' + unifiedFpsRounded +
               ', p95Ms=' + p95Ms.toFixed(1) + ', avgMs=' + state.perf.avgFrameMs.toFixed(1) + ')'
             );
           }
         }
-      } else if (rawSlidingFps >= guardCfg.RECOVER_FPS_THRESHOLD && p95Ms < recoverMs) {
+      } else if (unifiedFps >= guardCfg.RECOVER_FPS_THRESHOLD && p95Ms < recoverMs) {
         state.perf.lowFpsAccum = 0;
         if (state.perf.lowPerfMode) {
-          state.perf.recoverFpsAccum += stepDt;
+          state.perf.recoverFpsAccum += sampleDt;
           var recoverDur = guardCfg.RECOVER_DURATION || 4.0;
           if (state.perf.recoverFpsAccum >= recoverDur) {
             state.perf.lowPerfMode = false;
             dbg.lowPerfMode = false;
             state.perf.recoverFpsAccum = 0;
-            dbg.fps = Math.round(clampedDisplayFps);
+            dbg.fps = unifiedFpsRounded;
             dbg.fpsText = 'FPS: ' + dbg.fps;
             var skipMidRecoverResize = !!(state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.DISABLE_MID_COMBAT_DPR_RESIZE);
             if (!skipMidRecoverResize && Game.Renderer && Game.Renderer.setDprCap) {
               Game.Renderer.setDprCap(cfg.CANVAS.MAX_DPR);
             }
             if (typeof console !== 'undefined' && console.info) {
-              console.info('[PerfGuard] lowPerfMode OFF (slidingFps=' + Math.round(rawSlidingFps) + ', p95Ms=' + p95Ms.toFixed(1) + ')');
+              console.info('[PerfGuard] lowPerfMode OFF (unifiedFps=' + unifiedFpsRounded + ', p95Ms=' + p95Ms.toFixed(1) + ')');
             }
           }
         }
       } else {
-        state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - stepDt * 0.5);
+        state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - sampleDt * 0.5);
       }
       dbg.lowPerfMode = !!state.perf.lowPerfMode;
     }
@@ -2393,6 +2419,44 @@
     return { ok: true, item: spec };
   }
 
+  function getFpsMetrics() {
+    var fpsVal = (state && state.debug && state.debug.fps !== undefined) ? state.debug.fps : 60;
+    var p95Val = (state && state.debug && state.debug.p95FrameMs !== undefined)
+      ? state.debug.p95FrameMs
+      : ((state && state.perf && state.perf.p95FrameMs) ? Math.round(state.perf.p95FrameMs * 10) / 10 : 16.7);
+    return {
+      fps: fpsVal,
+      p95FrameMs: p95Val,
+      lowPerfMode: !!(state && state.perf && state.perf.lowPerfMode),
+      severeLowFpsMode: !!(state && state.perf && state.perf.severeLowFpsMode),
+      windowSeconds: (Game.CONFIG && Game.CONFIG.LOOP && Game.CONFIG.LOOP.FPS_WINDOW_SECONDS) || 0.5
+    };
+  }
+
+  function getSpawnTelemetry() {
+    var tel = state && state.combat && state.combat.spawnTelemetry;
+    if (!tel) {
+      return { samples: [], summary: {} };
+    }
+    var summary = {};
+    var keys = Object.keys(tel.buckets || {});
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var b = tel.buckets[k];
+      summary[k] = {
+        samples: b.samples,
+        avgTarget: b.samples > 0 ? Math.round((b.targetSum / b.samples) * 10) / 10 : 0,
+        avgAlive: b.samples > 0 ? Math.round((b.aliveSum / b.samples) * 10) / 10 : 0,
+        minAlive: b.samples > 0 ? b.minAlive : 0,
+        maxAlive: b.samples > 0 ? b.maxAlive : 0
+      };
+    }
+    return {
+      samples: tel.samples.slice(),
+      summary: summary
+    };
+  }
+
   Game.state = state;
   Game.Main = {
     start: start,
@@ -2410,6 +2474,8 @@
     buyShopSkill: handleBuyShopSkill,
     buyShopItem: handleBuyShopItem,
     getRetentionSummary: getRetentionSummary,
+    getFpsMetrics: getFpsMetrics,
+    getSpawnTelemetry: getSpawnTelemetry,
     requestRedraw: requestRedraw,
     exportSaveSnapshot: function () {
       return JSON.stringify({

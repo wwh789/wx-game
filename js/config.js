@@ -142,9 +142,9 @@
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true,
-      MOBILE_TARGET_ENEMY_CAP: 30, // v2.9 真机 55+ FPS 保帧：移动端同屏软上限收紧至 30（高额经验补偿保发育）
-      LOW_PERF_TARGET_ENEMY_CAP: 24, // 1 档降载软上限 24
-      SEVERE_LOW_FPS_ENEMY_CAP: 18, // 2 档强降载（<38 FPS）软上限 18，1 秒内拉回 >=55 FPS
+      MOBILE_TARGET_ENEMY_CAP: 52, // v2.13：移动端稳保中后期同屏密度 40+（由 GPU 特效预算控帧而非阉割怪海）
+      LOW_PERF_TARGET_ENEMY_CAP: 44, // 1 档降载仍保持 40+ 割草同屏密度，靠砍粒子/辉光/地面区稳帧
+      SEVERE_LOW_FPS_ENEMY_CAP: 28, // 仅真实低于 36 FPS 触发 2 档降载时才收紧至 28
       ACTIVE_CULL_PER_FRAME: 4, // 低帧降载每帧最多裁剪最远端非精英普通怪数量（等额折算进经验补偿）
       DENSE_SWARM_SPARK_COUNT: 1, // 移动端/高密度/低帧下普通小怪阵亡精简为 1 颗火花，大幅降低 Skia 绘制峰值
       MOBILE_GEM_VACUUM_TRIGGER: 24, // v2.8 移动端经验豆超 24 颗即合并飞吸，省去满屏经验豆 drawImage 开销
@@ -238,10 +238,13 @@
       WARNING_SUBTITLE: '已空投【武器强化宝箱】· 速捡并将核心武器冲至 Lv.4~5！',
       WARNING_DURATION: 3.8,
       EST_WEAPON_DPS: {
-        orbitSword: [20, 34, 52, 74, 108],
-        chainLightning: [18, 30, 46, 68, 98],
-        frostNova: [14, 24, 38, 56, 82],
-        fireball: [22, 36, 56, 80, 115]
+        orbitSword: [26, 40, 58, 80, 114],
+        chainLightning: [24, 38, 54, 76, 108],
+        frostNova: [20, 32, 48, 68, 94],
+        fireball: [26, 42, 62, 86, 120],
+        goldChakram: [25, 40, 58, 82, 115],
+        starTalisman: [25, 40, 58, 80, 112],
+        jadeLotus: [24, 38, 56, 78, 110]
       }
     },
 
@@ -369,10 +372,10 @@
         weapons: ['orbitSword', 'goldChakram'],
         minLevel: 3,
         isShopSynergy: true,
-        bonusDamageMult: 1.20,
-        critBonusChance: 0.10,
+        bonusDamageMult: 1.18,
+        critBonusChance: 0.08,
         accentColor: '#FFD859',
-        desc: '飞剑与斩月金轮伤害+20%且暴击率+10%！'
+        desc: '飞剑与斩月金轮伤害+18%且暴击率+8%！'
       },
       starLotus: {
         id: 'starLotus',
@@ -381,14 +384,14 @@
         weapons: ['starTalisman', 'jadeLotus'],
         minLevel: 3,
         isShopSynergy: true,
-        bonusDamageMult: 1.22,
-        extraVulnBonus: 0.08,
+        bonusDamageMult: 1.18,
+        extraVulnBonus: 0.04,
         accentColor: '#6EFFC4',
-        desc: '追魂符与青莲阵伤害+22%且蚀魂易伤再+8%！'
+        desc: '追魂符与青莲阵伤害+18%且蚀魂易伤再+4%！'
       }
     },
 
-    // v2.11 通用货币「喵金币」与商城绝学神通配置（统一仙侠元素猫尊风格，数值自评显著强于免费基础 4 武器）
+    // v2.13 通用货币「喵金币」与横向机制流派商城配置（与免费 4 武器处于同一强度档位，提供差异化玩法与羁绊组合）
     SHOP: {
       GOLD_REWARDS: {
         FIRST_CLEAR_BASE: 160,
@@ -408,31 +411,34 @@
         {
           key: 'goldChakram',
           name: '斩月金轮',
-          tier: 'S+',
+          tier: '回旋流',
+          styleClass: 'is-style-chakram',
           price: 150,
-          roleTag: '穿透回旋 · 御器绝学',
-          compareNote: 'Lv.1 即双段贯通收割，清线效率超基础武器 +22%',
-          awakeningNote: '满级【天轮斩月】：3 轮齐发 + 顶点旋风绞杀',
+          roleTag: '穿透回旋 · 直线拉扯流派',
+          compareNote: '去程贯通 + 顶点旋切 + 折返二次打击，擅长纵向清线与绕圈拉扯',
+          awakeningNote: '满级【天轮斩月】：3 枚金轮往返旋切，与飞剑激活【金轮剑阵】',
           accentColor: '#FFD452'
         },
         {
           key: 'starTalisman',
           name: '九霄追魂符',
-          tier: 'S+',
+          tier: '追踪流',
+          styleClass: 'is-style-talisman',
           price: 320,
-          roleTag: '必中追踪 · 破甲绝学',
-          compareNote: '全自动锁头绝不打空，满级 8 符齐射附带 +15% 全队易伤',
-          awakeningNote: '满级【九霄万符阵】：优先锁杀精英/Boss + 破甲印记',
+          roleTag: '自动索敌 · 精准破甲流派',
+          compareNote: '全自动追踪不挑站位，擅长点杀冲锋怪并在 Lv.3+ 附加破甲易伤',
+          awakeningNote: '满级【九霄万符阵】：6 枚星符齐射破甲，与青莲激活【星莲破界】',
           accentColor: '#C58BFF'
         },
         {
           key: 'jadeLotus',
           name: '幽冥青莲阵',
-          tier: 'SSR',
+          tier: '阵法流',
+          styleClass: 'is-style-lotus',
           price: 550,
-          roleTag: '瞬发玄阵 · 易伤绽爆',
-          compareNote: 'Lv.1 即出持续法阵（免熬 Lv.3），集减速+18%易伤+终结绽爆三合一',
-          awakeningNote: '满级【万劫青莲阵】：3 朵仙莲连绽 + 18% 蚀魂易伤绽爆',
+          roleTag: '法阵控场 · 延迟绽爆流派',
+          compareNote: '在怪群绽放减速毒阵并伴随终结绽爆，适合阵地控场与怪潮压制',
+          awakeningNote: '满级【万劫青莲阵】：双莲连绽控场易伤，与星符激活【星莲破界】',
           accentColor: '#56F2B4'
         }
       ],
@@ -494,18 +500,40 @@
         },
         {
           id: 2,
-          triggerTime: 110,
+          triggerTime: 112,
           title: '决战前哨 · 狂暴双精英！',
           subtitle: '【狂暴词缀】移速与伤害提升！击败必掉金晶与续航补给！',
           affix: 'frenzy',
           eliteCount: 2,
-          escortChargers: 2,
-          hpMult: 1.65,
+          escortChargers: 3,
+          hpMult: 1.62,
           speedMult: 1.14,
           dmgMult: 1.12,
           expValue: 24
+        },
+        {
+          id: 3,
+          triggerTime: 129,
+          title: '决战前夜 · 裂隙领主潮！',
+          subtitle: 'Boss 降临前最后精英攻坚！击破掉落金晶与奇遇宝箱！',
+          affix: 'frenzy',
+          eliteCount: 2,
+          escortChargers: 3,
+          hpMult: 1.68,
+          speedMult: 1.14,
+          dmgMult: 1.12,
+          expValue: 26
         }
       ],
+      BOSS_ESCORT_ELITE: {
+        ENABLED: true,
+        TRIGGER_TIME: 146,
+        MIN_BOSS_HP_RATIO: 0.45,
+        HP_MULT: 1.28,
+        EXP_VALUE: 22,
+        TITLE: '精英先锋驰援 Boss！',
+        SUBTITLE: '击破外围精英领主可爆金晶与续航小鱼干！'
+      },
       MID_WAVE_SUPPLY_TIME: 96, // v2.8：96s 时若血量 <78% 空投紧急保底小鱼干 + 1.5s 护盾，压平 90~120s 承伤尖峰
       MID_WAVE_SUPPLY_HP_THRESHOLD: 0.78,
       MID_WAVE_SUPPLY_SHIELD_SECONDS: 1.5
@@ -994,8 +1022,8 @@
     // 经验豆掉落、磁吸拾取、超 40 颗批量 15 合 1 飞吸与升级曲线配置（v2.1：保留 Lv.1->4 极速爽感，Lv.5 起拉高约 40%，终局稳在 Lv.12~13 显著减少弹窗打断）
     EXP: {
       START_LEVEL: 1,
-      // Lv.1→18 每级所需经验（严格保留 10/22/38 保前 30s 手感；Lv.4 起平滑拉升，Lv.1→12 累计 2662，Lv.1→13 累计 3422，Lv.1→14 累计 4318）
-      LEVEL_THRESHOLDS: [10, 22, 38, 86, 136, 192, 258, 336, 424, 524, 636, 760, 896, 1044, 1204, 1376, 1560],
+      // v2.13：前 3 级门槛微降至 8/18/34 确保新档稳稳在前 30 秒内完成首升，Lv.4 起保中后期平滑节奏
+      LEVEL_THRESHOLDS: [8, 18, 34, 84, 136, 192, 258, 336, 424, 524, 636, 760, 896, 1044, 1204, 1376, 1560],
       GROWTH_BASE_INCREMENT: 185,
       GROWTH_EXTRA_PER_LEVEL: 18,
 
@@ -1213,11 +1241,11 @@
       }
     },
 
-    // 4 种基础免费武器 + 3 种商城解锁仙侠绝学（局内 4 武器槽防卡池稀释，确保买了就强且稳冲满级觉醒）
+    // 4 种基础免费武器 + 3 种商城横向机制流派武器（同强度梯队，局内 4 武器槽防卡池稀释，稳冲满级觉醒）
     WEAPONS: {
       MAX_LEVEL: 5,
       MAX_ACTIVE_SLOTS: 4, // 局内主动武器上限 4 槽（防购买多把新技能后稀释卡池、升不满 Lv.5）
-      SHOP_DISCOVERY_PRIORITY_BONUS: 18, // 商城已购绝学在未满 4 槽时享有更高刷新权重，买完下局立刻体验
+      SHOP_DISCOVERY_PRIORITY_BONUS: 6, // v2.13：横向流派自然融入卡池，不挤压免费武器权重
       HITBOX_SCALE: 1.18, // 宽容碰撞铁律：实际碰撞半径 = 视觉半径 × 1.18
       FREE_ORDER: ['orbitSword', 'chainLightning', 'frostNova', 'fireball'],
       SHOP_ORDER: ['goldChakram', 'starTalisman', 'jadeLotus'],
@@ -1278,11 +1306,11 @@
         maxStarSparkCount: 2,
         maxStarSparkColor: '#FFE066',
         levels: [
-          { count: 2, damage: 24, radiusOffset: 0, angularSpeed: 3.15, bladeLength: 32, hitInterval: 0.27, upgradeDesc: '召唤 2 把径向仙侠光剑剑尖朝外护体击退' },
-          { count: 3, damage: 29, radiusOffset: 2, angularSpeed: 3.45, bladeLength: 33, hitInterval: 0.25, upgradeDesc: '飞剑 +1（共 3 把），剑身更修长、伤害提升' },
-          { count: 4, damage: 35, radiusOffset: 4, angularSpeed: 3.75, bladeLength: 34, hitInterval: 0.23, upgradeDesc: '飞剑 +1（共 4 把），彗星剑气提速横扫' },
-          { count: 5, damage: 42, radiusOffset: 6, angularSpeed: 4.10, bladeLength: 35, hitInterval: 0.21, upgradeDesc: '飞剑 +1（共 5 把），高速流光护体剑阵' },
-          { count: 6, damage: 52, radiusOffset: 8, angularSpeed: 4.75, bladeLength: 37, hitInterval: 0.19, upgradeDesc: '【万剑金轮】6 把炽金白芯光剑连成 65° 金色光轮，命中爆十字星芒' }
+          { count: 2, damage: 28, radiusOffset: 0, angularSpeed: 3.15, bladeLength: 32, hitInterval: 0.27, upgradeDesc: '召唤 2 把径向仙侠光剑剑尖朝外护体击退' },
+          { count: 3, damage: 34, radiusOffset: 2, angularSpeed: 3.45, bladeLength: 33, hitInterval: 0.25, upgradeDesc: '飞剑 +1（共 3 把），剑身更修长、伤害提升' },
+          { count: 4, damage: 40, radiusOffset: 4, angularSpeed: 3.75, bladeLength: 34, hitInterval: 0.23, upgradeDesc: '飞剑 +1（共 4 把），彗星剑气提速横扫' },
+          { count: 5, damage: 48, radiusOffset: 6, angularSpeed: 4.10, bladeLength: 35, hitInterval: 0.21, upgradeDesc: '飞剑 +1（共 5 把），高速流光护体剑阵' },
+          { count: 6, damage: 58, radiusOffset: 8, angularSpeed: 4.75, bladeLength: 37, hitInterval: 0.19, upgradeDesc: '【万剑金轮】6 把炽金白芯光剑连成 65° 金色光轮，命中爆十字星芒' }
         ]
       },
 
@@ -1345,11 +1373,11 @@
         maxSparkColor: '#A8EEFF',
         maxNormalMobDamageMult: 0.90, // v1.9 满级天雷对普通小怪溢出伤害收紧 10%（Boss 伤害不变）
         levels: [
-          { cooldown: 2.1, damage: 24, chainCount: 3, searchRange: 250, jumpRange: 135, strikeCount: 0, zoneRadius: 0, zoneDuration: 0, shockDuration: 0, shockDamage: 0, upgradeDesc: '落雷连锁 3 名敌人' },
-          { cooldown: 1.85, damage: 32, chainCount: 4, searchRange: 270, jumpRange: 145, strikeCount: 0, zoneRadius: 0, zoneDuration: 0, shockDuration: 0, shockDamage: 0, upgradeDesc: '弹射增至 4 目标，伤害与频率提升' },
-          { cooldown: 2.15, damage: 46, chainCount: 5, searchRange: 300, jumpRange: 160, strikeCount: 1, zoneRadius: 88, zoneDuration: 3.0, shockDuration: 3.0, shockDamage: 12, upgradeDesc: '【质变】粗壮天雷垂落砸出雷坑与感电电网（3s 感电持续雷击 + 5 链弹射）' },
-          { cooldown: 1.95, damage: 58, chainCount: 7, searchRange: 330, jumpRange: 175, strikeCount: 3, zoneRadius: 102, zoneDuration: 4.0, shockDuration: 4.0, shockDamage: 16, upgradeDesc: '3 道天雷齐劈，雷坑电网与感电延长至 4s，连锁 7 目标' },
-          { cooldown: 1.75, damage: 74, chainCount: 10, searchRange: 360, jumpRange: 192, strikeCount: 5, zoneRadius: 118, zoneDuration: 5.0, shockDuration: 5.0, shockDamage: 22, upgradeDesc: '【九霄雷劫】5 道天雷狂轰滥炸，铺满 5s 感电雷网 + 10 链紫青雷弧' }
+          { cooldown: 1.85, damage: 30, chainCount: 3, searchRange: 255, jumpRange: 140, strikeCount: 0, zoneRadius: 0, zoneDuration: 0, shockDuration: 0, shockDamage: 0, upgradeDesc: '落雷连锁 3 名敌人' },
+          { cooldown: 1.65, damage: 38, chainCount: 4, searchRange: 275, jumpRange: 150, strikeCount: 0, zoneRadius: 0, zoneDuration: 0, shockDuration: 0, shockDamage: 0, upgradeDesc: '弹射增至 4 目标，伤害与频率提升' },
+          { cooldown: 1.95, damage: 52, chainCount: 5, searchRange: 305, jumpRange: 165, strikeCount: 1, zoneRadius: 88, zoneDuration: 3.0, shockDuration: 3.0, shockDamage: 14, upgradeDesc: '【质变】粗壮天雷垂落砸出雷坑与感电电网（3s 感电持续雷击 + 5 链弹射）' },
+          { cooldown: 1.78, damage: 66, chainCount: 7, searchRange: 335, jumpRange: 178, strikeCount: 3, zoneRadius: 102, zoneDuration: 4.0, shockDuration: 4.0, shockDamage: 18, upgradeDesc: '3 道天雷齐劈，雷坑电网与感电延长至 4s，连锁 7 目标' },
+          { cooldown: 1.60, damage: 82, chainCount: 10, searchRange: 365, jumpRange: 195, strikeCount: 5, zoneRadius: 118, zoneDuration: 5.0, shockDuration: 5.0, shockDamage: 24, upgradeDesc: '【九霄雷劫】5 道天雷狂轰滥炸，铺满 5s 感电雷网 + 10 链紫青雷弧' }
         ]
       },
 
@@ -1407,11 +1435,11 @@
         sparkColor: '#A6E6FF',
         maxNormalMobDamageMult: 0.90, // v1.9 满级极寒法阵对普通小怪溢出伤害收紧 10%（Boss 伤害不变）
         levels: [
-          { cooldown: 3.8, damage: 14, radius: 120, slowFactor: 0.55, slowDuration: 2.2, iceSpikeCount: 0, spikeScale: 0, zoneDuration: 0, frostbiteDuration: 0, frostbiteDamage: 0, upgradeDesc: '爆发极寒雪花冰环并减速敌人 45%' },
-          { cooldown: 3.4, damage: 20, radius: 138, slowFactor: 0.50, slowDuration: 2.6, iceSpikeCount: 0, spikeScale: 0, zoneDuration: 0, frostbiteDuration: 0, frostbiteDamage: 0, upgradeDesc: '冰环扩大并绽放外缘碎冰颗粒，减速 50%' },
-          { cooldown: 3.4, damage: 30, radius: 168, slowFactor: 0.50, slowDuration: 3.0, iceSpikeCount: 7, spikeScale: 0.86, zoneDuration: 3.0, frostbiteDuration: 3.0, frostbiteDamage: 9, upgradeDesc: '【质变】破土刺出立体冰锥簇 + 铺开 3s 极寒法阵，触发 3s 冻伤减速与持续扣血' },
-          { cooldown: 3.1, damage: 42, radius: 200, slowFactor: 0.50, slowDuration: 4.0, iceSpikeCount: 10, spikeScale: 1.06, zoneDuration: 4.0, frostbiteDuration: 4.0, frostbiteDamage: 13, upgradeDesc: '冰锥增至 10 簇且体型变粗，冰霜阵地与冻伤延长至 4s' },
-          { cooldown: 2.8, damage: 58, radius: 235, slowFactor: 0.50, slowDuration: 5.0, iceSpikeCount: 13, spikeScale: 1.28, zoneDuration: 5.0, frostbiteDuration: 5.0, frostbiteDamage: 18, upgradeDesc: '【极寒法阵】13 簇巨型冰锥破土丛生 + 5s 超大极寒冻伤阵地 + 24 冰锥爆射' }
+          { cooldown: 3.15, damage: 26, radius: 132, slowFactor: 0.55, slowDuration: 2.2, iceSpikeCount: 0, spikeScale: 0, zoneDuration: 0, frostbiteDuration: 0, frostbiteDamage: 0, upgradeDesc: '爆发极寒雪花冰环并减速敌人 45%' },
+          { cooldown: 2.90, damage: 36, radius: 150, slowFactor: 0.50, slowDuration: 2.6, iceSpikeCount: 0, spikeScale: 0, zoneDuration: 0, frostbiteDuration: 0, frostbiteDamage: 0, upgradeDesc: '冰环扩大并绽放外缘碎冰颗粒，减速 50%' },
+          { cooldown: 2.95, damage: 44, radius: 174, slowFactor: 0.50, slowDuration: 3.0, iceSpikeCount: 7, spikeScale: 0.86, zoneDuration: 3.0, frostbiteDuration: 3.0, frostbiteDamage: 12, upgradeDesc: '【质变】破土刺出立体冰锥簇 + 铺开 3s 极寒法阵，触发 3s 冻伤减速与持续扣血' },
+          { cooldown: 2.75, damage: 56, radius: 204, slowFactor: 0.50, slowDuration: 4.0, iceSpikeCount: 10, spikeScale: 1.06, zoneDuration: 4.0, frostbiteDuration: 4.0, frostbiteDamage: 16, upgradeDesc: '冰锥增至 10 簇且体型变粗，冰霜阵地与冻伤延长至 4s' },
+          { cooldown: 2.55, damage: 70, radius: 238, slowFactor: 0.50, slowDuration: 5.0, iceSpikeCount: 13, spikeScale: 1.28, zoneDuration: 5.0, frostbiteDuration: 5.0, frostbiteDamage: 22, upgradeDesc: '【极寒法阵】13 簇巨型冰锥破土丛生 + 5s 超大极寒冻伤阵地 + 24 冰锥爆射' }
         ]
       },
 
@@ -1468,25 +1496,25 @@
         trailSpawnInterval: 0.028,
         maxTrailSpawnInterval: 0.016,
         levels: [
-          { cooldown: 1.9, damage: 30, explosionRadius: 72, speed: 385, projectileCount: 1, searchRange: 340, meteorCount: 0, meteorSize: 0, zoneDuration: 0, burnDuration: 0, burnDamage: 0, upgradeDesc: '发射 1 颗爆裂火球引发能量冲击环' },
-          { cooldown: 1.7, damage: 42, explosionRadius: 84, speed: 405, projectileCount: 1, searchRange: 360, meteorCount: 0, meteorSize: 0, zoneDuration: 0, burnDuration: 0, burnDamage: 0, upgradeDesc: '爆炸半径与伤害提升，并在地面留下焦印' },
-          { cooldown: 2.35, damage: 64, explosionRadius: 96, speed: 0, projectileCount: 0, searchRange: 380, meteorCount: 1, meteorSize: 86, zoneDuration: 3.0, burnDuration: 3.0, burnDamage: 11, upgradeDesc: '【质变】高空天降熔岩陨石砸出焦坑与 3s 灼烧火海，附带 3s 高频灼伤' },
-          { cooldown: 2.20, damage: 78, explosionRadius: 112, speed: 0, projectileCount: 0, searchRange: 400, meteorCount: 3, meteorSize: 96, zoneDuration: 4.0, burnDuration: 4.0, burnDamage: 15, upgradeDesc: '3 颗熔岩陨石连砸，交叠焦坑与火海灼伤延长至 4s' },
-          { cooldown: 2.05, damage: 96, explosionRadius: 128, speed: 0, projectileCount: 0, searchRange: 430, meteorCount: 5, meteorSize: 108, zoneDuration: 5.0, burnDuration: 5.0, burnDamage: 21, upgradeDesc: '【天火陨星】5 颗流星雨连续砸击，引爆大片 5s 烈焰焦坑火海' }
+          { cooldown: 1.70, damage: 36, explosionRadius: 78, speed: 390, projectileCount: 1, searchRange: 345, meteorCount: 0, meteorSize: 0, zoneDuration: 0, burnDuration: 0, burnDamage: 0, upgradeDesc: '发射 1 颗爆裂火球引发能量冲击环' },
+          { cooldown: 1.55, damage: 48, explosionRadius: 90, speed: 410, projectileCount: 1, searchRange: 365, meteorCount: 0, meteorSize: 0, zoneDuration: 0, burnDuration: 0, burnDamage: 0, upgradeDesc: '爆炸半径与伤害提升，并在地面留下焦印' },
+          { cooldown: 2.15, damage: 72, explosionRadius: 100, speed: 0, projectileCount: 0, searchRange: 385, meteorCount: 1, meteorSize: 88, zoneDuration: 3.0, burnDuration: 3.0, burnDamage: 13, upgradeDesc: '【质变】高空天降熔岩陨石砸出焦坑与 3s 灼烧火海，附带 3s 高频灼伤' },
+          { cooldown: 2.00, damage: 88, explosionRadius: 114, speed: 0, projectileCount: 0, searchRange: 405, meteorCount: 3, meteorSize: 98, zoneDuration: 4.0, burnDuration: 4.0, burnDamage: 17, upgradeDesc: '3 颗熔岩陨石连砸，交叠焦坑与火海灼伤延长至 4s' },
+          { cooldown: 1.85, damage: 108, explosionRadius: 130, speed: 0, projectileCount: 0, searchRange: 435, meteorCount: 5, meteorSize: 108, zoneDuration: 5.0, burnDuration: 5.0, burnDamage: 24, upgradeDesc: '【天火陨星】5 颗流星雨连续砸击，引爆大片 5s 烈焰焦坑火海' }
         ]
       },
 
-      // v2.11 商城绝学 1：斩月金轮（S+ 穿透回旋御器，去程+滞留绞杀+折返贯通）
+      // v2.13 商城横向流派 1：斩月金轮（穿透回旋流，与免费武器同强度梯队，主打直线双段切割手感）
       goldChakram: {
         key: 'goldChakram',
         name: '斩月金轮',
         shortName: '金轮',
         isShopSkill: true,
-        tierBadge: '绝学 S+',
-        unlockDesc: '掷出炽金斩月轮穿透敌群，顶点旋风绞杀后自动折返二次贯通收割',
+        tierBadge: '流派·回旋',
+        unlockDesc: '掷出炽金斩月轮穿透敌群，顶点旋切后自动折返二次打击',
         accentColor: '#FFD452',
         badgeBg: 'rgba(255, 212, 82, 0.24)',
-        knockbackSpeed: 95,
+        knockbackSpeed: 90,
         sparkColor: '#FFE678',
         maxSparkColor: '#FFF3B0',
         coreColor: '#FFFCE6',
@@ -1495,25 +1523,25 @@
         maxOuterColor: 'rgba(214, 96, 255, 0.46)',
         maxMidColor: '#FFE266',
         levels: [
-          { cooldown: 1.85, damage: 42, count: 1, radius: 22, speed: 460, outTime: 0.46, hoverTime: 0.22, hitInterval: 0.22, spreadRad: 0.26, searchRange: 380, upgradeDesc: '掷出 1 枚穿透斩月金轮，去程+回程双段贯通收割' },
-          { cooldown: 1.72, damage: 52, count: 1, radius: 25, speed: 495, outTime: 0.48, hoverTime: 0.26, hitInterval: 0.20, spreadRad: 0.26, searchRange: 400, upgradeDesc: '金轮扩大、飞斩提速，顶点滞留绞杀伤害显著提升' },
-          { cooldown: 1.68, damage: 64, count: 2, radius: 27, speed: 520, outTime: 0.50, hoverTime: 0.28, hitInterval: 0.18, spreadRad: 0.34, searchRange: 420, upgradeDesc: '【质变】双月金轮扇形齐斩，双线往返清屏收割' },
-          { cooldown: 1.55, damage: 78, count: 2, radius: 30, speed: 550, outTime: 0.52, hoverTime: 0.32, hitInterval: 0.16, spreadRad: 0.34, searchRange: 440, upgradeDesc: '巨型月轮高速旋切，滞留旋风多段高频斩伤' },
-          { cooldown: 1.42, damage: 94, count: 3, radius: 33, speed: 580, outTime: 0.54, hoverTime: 0.36, hitInterval: 0.14, spreadRad: 0.40, searchRange: 460, upgradeDesc: '【天轮斩月】3 枚紫金巨轮连环贯通 + 顶点旋风高频绞杀，清线切 Boss 双绝！' }
+          { cooldown: 2.05, damage: 26, count: 1, radius: 21, speed: 455, outTime: 0.45, hoverTime: 0.20, hitInterval: 0.24, spreadRad: 0.26, searchRange: 375, upgradeDesc: '掷出 1 枚穿透斩月金轮，去程+回程双段切割' },
+          { cooldown: 1.92, damage: 34, count: 1, radius: 24, speed: 485, outTime: 0.47, hoverTime: 0.24, hitInterval: 0.22, spreadRad: 0.26, searchRange: 395, upgradeDesc: '金轮扩大、飞斩提速，顶点旋切伤害提升' },
+          { cooldown: 1.85, damage: 42, count: 2, radius: 26, speed: 510, outTime: 0.49, hoverTime: 0.26, hitInterval: 0.20, spreadRad: 0.34, searchRange: 415, upgradeDesc: '【质变】双月金轮扇形齐斩，双线往返清线' },
+          { cooldown: 1.72, damage: 52, count: 2, radius: 28, speed: 535, outTime: 0.50, hoverTime: 0.28, hitInterval: 0.18, spreadRad: 0.34, searchRange: 435, upgradeDesc: '月轮高速旋切，滞留旋风多段斩伤提升' },
+          { cooldown: 1.60, damage: 64, count: 3, radius: 31, speed: 565, outTime: 0.52, hoverTime: 0.32, hitInterval: 0.16, spreadRad: 0.40, searchRange: 455, upgradeDesc: '【天轮斩月】3 枚紫金巨轮往返贯通 + 顶点旋风切割！' }
         ]
       },
 
-      // v2.11 商城绝学 2：九霄追魂符（S+ 必中追踪仙符，优先锁头精英/Boss，满级破甲易伤）
+      // v2.13 商城横向流派 2：九霄追魂符（自动索敌流，与免费武器同强度梯队，主打不挑站位精准点杀与轻破甲）
       starTalisman: {
         key: 'starTalisman',
         name: '九霄追魂符',
         shortName: '星符',
         isShopSkill: true,
-        tierBadge: '绝学 S+',
-        unlockDesc: '召唤紫金仙侠星灵剑符自动锁敌必中追踪，绝不打空，专克冲锋怪与 Boss',
+        tierBadge: '流派·追踪',
+        unlockDesc: '召唤紫金仙侠星灵剑符自动追踪索敌，精准点杀机动目标',
         accentColor: '#C58BFF',
         badgeBg: 'rgba(197, 139, 255, 0.24)',
-        knockbackSpeed: 72,
+        knockbackSpeed: 70,
         sparkColor: '#E2B8FF',
         coreColor: '#FFFFFF',
         midColor: '#D49CFF',
@@ -1521,38 +1549,38 @@
         maxMidColor: '#FFE07A',
         maxOuterColor: 'rgba(196, 108, 255, 0.52)',
         levels: [
-          { cooldown: 1.55, damage: 24, count: 3, speed: 460, radius: 10, burstRadius: 34, turnRate: 9.5, searchRange: 440, vulnDuration: 0, vulnMult: 1.0, upgradeDesc: '齐射 3 枚必中追踪星灵符，精准点杀近敌' },
-          { cooldown: 1.45, damage: 30, count: 4, speed: 490, radius: 11, burstRadius: 40, turnRate: 10.5, searchRange: 460, vulnDuration: 0, vulnMult: 1.0, upgradeDesc: '星符增至 4 枚，锁敌速度与命中灵爆增强' },
-          { cooldown: 1.38, damage: 38, count: 5, speed: 520, radius: 12, burstRadius: 48, turnRate: 11.5, searchRange: 480, vulnDuration: 2.5, vulnMult: 1.10, upgradeDesc: '【质变】5 枚星符优先锁头精英/Boss，命中附带 10% 破甲易伤（2.5s）' },
-          { cooldown: 1.28, damage: 46, count: 6, speed: 550, radius: 13, burstRadius: 54, turnRate: 12.5, searchRange: 500, vulnDuration: 2.8, vulnMult: 1.12, upgradeDesc: '6 枚炽光追魂符高频连发，易伤增至 +12%' },
-          { cooldown: 1.18, damage: 56, count: 8, speed: 580, radius: 14, burstRadius: 62, turnRate: 14.0, searchRange: 540, vulnDuration: 3.2, vulnMult: 1.15, upgradeDesc: '【九霄万符阵】8 枚紫金星符齐射必中 + 15% 全队破甲易伤，Boss 速杀神器！' }
+          { cooldown: 1.75, damage: 15, count: 3, speed: 450, radius: 10, burstRadius: 32, turnRate: 9.5, searchRange: 420, vulnDuration: 0, vulnMult: 1.0, upgradeDesc: '齐射 3 枚自动追踪星灵符，精准点杀近敌' },
+          { cooldown: 1.65, damage: 20, count: 4, speed: 480, radius: 11, burstRadius: 38, turnRate: 10.5, searchRange: 440, vulnDuration: 0, vulnMult: 1.0, upgradeDesc: '星符增至 4 枚，追踪转向与灵爆范围提升' },
+          { cooldown: 1.58, damage: 25, count: 5, speed: 510, radius: 12, burstRadius: 44, turnRate: 11.5, searchRange: 460, vulnDuration: 2.5, vulnMult: 1.08, upgradeDesc: '【质变】5 枚星符优先锁敌精英/Boss，命中附带 8% 破甲易伤（2.5s）' },
+          { cooldown: 1.48, damage: 31, count: 5, speed: 535, radius: 12, burstRadius: 50, turnRate: 12.5, searchRange: 480, vulnDuration: 2.8, vulnMult: 1.10, upgradeDesc: '炽光追魂符高频连发，易伤增至 +10%' },
+          { cooldown: 1.38, damage: 38, count: 6, speed: 560, radius: 13, burstRadius: 56, turnRate: 13.5, searchRange: 510, vulnDuration: 3.0, vulnMult: 1.12, upgradeDesc: '【九霄万符阵】6 枚紫金星符齐射追踪 + 12% 破甲易伤！' }
         ]
       },
 
-      // v2.11 商城绝学 3：幽冥青莲阵（SSR Lv.1 瞬发旋转仙莲阵 + 减速 + 蚀魂易伤 + 终结绽爆）
+      // v2.13 商城横向流派 3：幽冥青莲阵（阵法控场流，与免费武器同强度梯队，主打减速法阵与延迟绽爆）
       jadeLotus: {
         key: 'jadeLotus',
         name: '幽冥青莲阵',
         shortName: '青莲',
         isShopSkill: true,
-        tierBadge: '绝学 SSR',
-        unlockDesc: 'Lv.1 即绽放旋转翡翠青莲玄阵，持续蚀骨毒伤 + 减速 + 易伤 + 结束绽爆收割',
+        tierBadge: '流派·阵法',
+        unlockDesc: '在敌群中绽放旋转翡翠青莲法阵，持续毒伤减速并在结束时绽爆',
         accentColor: '#56F2B4',
         badgeBg: 'rgba(86, 242, 180, 0.24)',
         zoneRotSpeed: 0.95,
         zoneFadeOutDuration: 0.42,
-        dotInterval: 0.40,
-        knockbackSpeed: 130,
+        dotInterval: 0.45,
+        knockbackSpeed: 120,
         sparkColor: '#6EFFC4',
         petalColor: 'rgba(54, 232, 162, 0.46)',
         petalStroke: 'rgba(186, 255, 224, 0.88)',
         goldTrimColor: 'rgba(255, 224, 118, 0.86)',
         levels: [
-          { cooldown: 2.55, zoneCount: 1, radius: 105, zoneDuration: 3.2, dotDamage: 14, bloomDamage: 48, slowFactor: 0.72, vulnMult: 1.12, statusDuration: 2.6, searchRange: 380, upgradeDesc: '【Lv.1即出阵】在怪群绽放翡翠青莲阵，3.2s 毒伤 + 12% 易伤 + 结束绽爆' },
-          { cooldown: 2.40, zoneCount: 1, radius: 122, zoneDuration: 3.6, dotDamage: 20, bloomDamage: 68, slowFactor: 0.70, vulnMult: 1.14, statusDuration: 3.0, searchRange: 400, upgradeDesc: '青莲阵扩大、毒伤与绽爆提升，蚀魂易伤升至 +14%' },
-          { cooldown: 2.35, zoneCount: 2, radius: 132, zoneDuration: 3.8, dotDamage: 26, bloomDamage: 92, slowFactor: 0.68, vulnMult: 1.15, statusDuration: 3.2, searchRange: 420, upgradeDesc: '【质变】双朵翡翠青莲齐绽，双阵连环易伤 +15% 与终结爆裂' },
-          { cooldown: 2.20, zoneCount: 2, radius: 146, zoneDuration: 4.2, dotDamage: 33, bloomDamage: 124, slowFactor: 0.66, vulnMult: 1.16, statusDuration: 3.6, searchRange: 440, upgradeDesc: '巨型双莲玄阵覆盖全场，减速 34% + 持续高额蚀魂毒伤' },
-          { cooldown: 2.05, zoneCount: 3, radius: 162, zoneDuration: 4.6, dotDamage: 42, bloomDamage: 165, slowFactor: 0.65, vulnMult: 1.18, statusDuration: 4.0, searchRange: 460, upgradeDesc: '【万劫青莲阵】3 朵金边仙莲连绽 + 18% 全队易伤 + 结束 165 巨伤青莲绽爆！' }
+          { cooldown: 2.95, zoneCount: 1, radius: 96, zoneDuration: 2.8, dotDamage: 9, bloomDamage: 28, slowFactor: 0.78, vulnMult: 1.06, statusDuration: 2.4, searchRange: 370, upgradeDesc: '在怪群绽放翡翠青莲阵，2.8s 毒伤减速 + 6% 易伤 + 结束绽爆' },
+          { cooldown: 2.80, zoneCount: 1, radius: 110, zoneDuration: 3.1, dotDamage: 13, bloomDamage: 40, slowFactor: 0.75, vulnMult: 1.08, statusDuration: 2.8, searchRange: 390, upgradeDesc: '青莲阵扩大、毒伤与绽爆提升，蚀魂易伤升至 +8%' },
+          { cooldown: 2.70, zoneCount: 2, radius: 118, zoneDuration: 3.3, dotDamage: 17, bloomDamage: 54, slowFactor: 0.72, vulnMult: 1.09, statusDuration: 3.0, searchRange: 410, upgradeDesc: '【质变】双朵翡翠青莲齐绽，双阵控场易伤 +9% 与终结爆裂' },
+          { cooldown: 2.55, zoneCount: 2, radius: 130, zoneDuration: 3.6, dotDamage: 22, bloomDamage: 72, slowFactor: 0.70, vulnMult: 1.10, statusDuration: 3.3, searchRange: 430, upgradeDesc: '双莲玄阵覆盖扩大，减速 30% + 持续毒伤提升' },
+          { cooldown: 2.40, zoneCount: 2, radius: 144, zoneDuration: 4.0, dotDamage: 29, bloomDamage: 96, slowFactor: 0.68, vulnMult: 1.12, statusDuration: 3.6, searchRange: 450, upgradeDesc: '【万劫青莲阵】双朵金边仙莲连绽控场 + 12% 易伤 + 终结绽爆！' }
         ]
       }
     },
@@ -1622,8 +1650,15 @@
       SPAWN_OFFSET_Y: -200, // v2.5：避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
       REPOSITION_DISTANCE: 820,
       REPOSITION_OFFSET: 240,
-      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 6, // v2.9：移动端/1档降载 Boss 战存量小怪压至 6 只稳保 >=55 FPS
-      MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 4, // v2.9：2 档强降载 Boss 战小怪上限 4 只，根治真机 Boss 掉帧
+      MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 16, // v2.13：移动端/1档 Boss 战保持 16 只持续小怪压力（由 VFX 预算稳帧）
+      MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 10, // v2.13：2 档强降载 Boss 战仍保留 10 只小怪，绝不空场
+      REINFORCE_INTERVAL_P1: 9.0, // v2.13：Boss 一阶段每 9s 检查外围补援，杜绝小怪清光空场
+      REINFORCE_INTERVAL_P2: 7.5, // Boss 二阶段每 7.5s 检查外围补援
+      REINFORCE_MIN_RATIO: 0.65, // 场上小怪低于上限 65% 时触发外围补援小队
+      REINFORCE_BATCH_P1: 4,
+      REINFORCE_BATCH_P2: 5,
+      REINFORCE_RADIUS_MIN: 210,
+      REINFORCE_RADIUS_MAX: 285,
       SPAWN_PLAYER_HEAL_RATIO: 0.28, // v2.6：Boss 登场瞬间保底回复 28% 最大生命，保障首局至少打掉 Boss >=50%
       SPAWN_PLAYER_SHIELD_SECONDS: 2.2, // v2.6：Boss 登场清场同步赋予 2.2 秒护盾无敌保护
       KILL_SHARDS_REWARD: 20, // 斩杀关底 Boss 固定战利品：+20 猫神外观碎片
@@ -1636,8 +1671,8 @@
       WEAPON_LV_HP_START: 10, // 总武器等级超过 10 级起每级 +11% Boss 血量（全 4 把 MAX = 20 级时自动抬升至 2.1x）
       WEAPON_LV_HP_PER_LV: 0.11,
       WEAPON_LV_HP_MAX_MULT: 2.25,
-      MAX_DPS_RATIO_PER_SEC: 0.0255, // v2.11：Boss 6000 血封顶配商城绝学易伤下每秒满额承伤 2.55% maxHp（超额 10%，全绝学 MAX 仍稳打 32~38s）
-      OVERFLOW_DAMAGE_MULT: 0.10,
+      MAX_DPS_RATIO_PER_SEC: 0.0242, // v2.13：适配免费武器横向抬升后的漏桶封顶，确保 4xMAX 仍稳打 32~38s 且单局 <= 3 分钟
+      OVERFLOW_DAMAGE_MULT: 0.09,
       GROUND_DOT_DAMAGE_RESIST: 0.30, // 对冰霜/火海/雷电网地面 DoT 具备 30% 减伤抗性
       VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
       VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见
@@ -1654,10 +1689,10 @@
       SPAWN_CLEAR_RADIUS: 250, // Boss 登场瞬间清空主角周围 250px 贴脸小怪
       SPAWN_KNOCKBACK_RADIUS: 420, // Boss 登场瞬间将 250~420px 内残余小怪强力震退
       SPAWN_KNOCKBACK_DIST: 135,
-      MAX_NORMAL_MOBS_DURING_BOSS: 25, // Boss 战期间场上存量普通小怪硬上限压低至 25 只，防止怪海淹没
-      BOSS_FIGHT_SPAWN_RATE_MULT: 0.28, // Boss 登场后至决战前的温和补刷倍率
-      DUEL_SPAWN_RATE_MULT: 0.18, // 进入 BOSS 决战后普通刷怪频率大幅降低
-      DUEL_TARGET_COUNT_CAP: 25, // BOSS 决战阶段普通小怪同屏上限与 Boss 战一致（25 只）
+      MAX_NORMAL_MOBS_DURING_BOSS: 24, // Boss 战期间场上存量普通小怪上限 24 只，持续压迫又不遮挡 Boss
+      BOSS_FIGHT_SPAWN_RATE_MULT: 0.60, // v2.13：Boss 战期间持续稳定补刷，防止清光空场
+      DUEL_SPAWN_RATE_MULT: 0.50, // 进入 BOSS 决战后仍保持持续小怪流动
+      DUEL_TARGET_COUNT_CAP: 24, // BOSS 决战阶段普通小怪同屏上限与 Boss 战一致（24 只）
       DEATH_SPARK_COUNT: 48,
       DEATH_SPARK_COLOR: '#FF84B2',
       DEATH_GOLD_SPARK_COLOR: '#FFE678',
@@ -1970,18 +2005,20 @@
       HP_PER_LEVEL: 0.08,
       DAMAGE_START_LEVEL: 5, // Lv.6 起生效：1 + Math.max(0, playerLevel - 5) * 0.03
       DAMAGE_PER_LEVEL: 0.03,
-      STAGE_DAMAGE_STEP: 0.09, // 每高 1 关额外 +9% 接触伤害（平滑第 4~5 关承压断崖，第 1 关 = 1.0）
+      STAGE_DAMAGE_STEP: 0.06, // v2.13：每高 1 关 +6% 接触伤害（第 8 关 1.42x，保留高压同时确保纯免费构筑可通）
       SPEED_START_LEVEL: 7, // Lv.8 起生效：1 + Math.min(0.18, Math.max(0, playerLevel - 7) * 0.015)
       SPEED_PER_LEVEL: 0.015,
       SPEED_MAX_BONUS: 0.18,
-      // v2.6 第 1 关首局平滑减压（前 60s 接触伤 -30%、60~90s -15%、前 90s 刷怪密度 -16%，保障新档 60s 血量 >=70 且稳见 Boss 打掉 >=50%）
+      // v2.13 第 1 关首局平滑减压（前 60s 接触伤 -30%、60~90s -15%；刷怪密度仅前 45s 温和 0.84x 并在 45~60s 线性回升至 1.0x，保证 60s+ 稳定 40+ 怪潮）
       STAGE1_OPENING_EASE: {
         ENABLED: true,
         DURATION: 90,
         EARLY_DAMAGE_END: 60,
         EARLY_DAMAGE_MULT: 0.70,
         MID_DAMAGE_MULT: 0.85,
-        DENSITY_MULT: 0.84
+        DENSITY_MULT: 0.84,
+        DENSITY_EASE_END: 45,
+        DENSITY_FULL_AT: 60
       },
       // 跨关开局平滑曲线（v2.3：0~75s 线性平滑过渡到本关完整倍率，彻底消除第 4~5 关 60~70s 硬跳涨）
       CROSS_STAGE_RAMP_ENABLED: true,
@@ -2158,36 +2195,41 @@
       }
     },
 
-    // 3 分钟刷怪曲线配置（v1.8：保留 0~30s 顺畅手感 8→24；仅微调中后期 60s: 56 → 120s: 120 → 180s: 165；硬上限 240）
+    // 3 分钟刷怪曲线配置（v2.13：前 30s 顺畅保首升，60s+ 稳稳维持 40+ 同屏存活，110~150s 怪潮配精英波无空窗）
     SPAWN: {
       MATCH_DURATION: 180,
-      START_TARGET_COUNT: 8,
-      END_TARGET_COUNT: 165,
+      START_TARGET_COUNT: 10,
+      END_TARGET_COUNT: 140,
       HARD_CAP: 240,
       SPAWN_MARGIN_MIN: 46,
       SPAWN_MARGIN_MAX: 118,
-      MAX_SPAWN_PER_FRAME: 8,
-      OPENING_BREATHER_SECONDS: 5, // 0~5s 温和开局，不触发缺怪提速
-      CATCHUP_RATIO_THRESHOLD: 0.55, // 场上存活数低于目标数 55% 时才触发缺怪提速
-      CATCHUP_RATE_MULT: 1.8, // 缺怪补刷提速 1.8 倍（禁止开局成组堆怪）
+      MAX_SPAWN_PER_FRAME: 10,
+      OPENING_BREATHER_SECONDS: 4, // 0~4s 温和开局，4s 后即时补足怪量保前 30s 首升
+      CATCHUP_RATIO_THRESHOLD: 0.82, // 存活低于目标 82% 即启动补刷，防止强构筑把屏清秃
+      CATCHUP_RATE_MULT: 2.4, // 常规缺怪补刷提速 2.4 倍
+      MIDLATE_FLOOR_START: 55, // 55s 起启用中后期 40+ 同屏存活托底补刷
+      MIDLATE_FLOOR_COUNT: 42,
+      MIDLATE_FLOOR_RATE_MULT: 3.2,
+      BOSS_CATCHUP_RATIO_THRESHOLD: 0.72, // Boss 战小怪低于目标 72% 即加速补刷，杜绝空场
+      BOSS_CATCHUP_RATE_MULT: 1.9,
       REPOSITION_DISTANCE: 860,
-      // 前 60 秒普通小怪经验豆掉率保持 100%，60 秒后温和降至 85% → 78%
+      // 前 60 秒普通小怪经验豆掉率保持 100% 保前期爽感与前 30s 首升，60 秒后随 40+ 高密度怪潮温和收敛至 65% → 55% 稳控终局等级 Lv.13~15
       SWARM_GEM_DROP_TIMELINE: [
         { time: 0, chance: 1.00 },
-        { time: 60, chance: 0.85 },
-        { time: 120, chance: 0.78 }
+        { time: 60, chance: 0.65 },
+        { time: 120, chance: 0.55 }
       ],
       TIMELINE: [
-        { time: 0, targetCount: 8, spawnRate: 1.8, weights: { swarm: 0.96, tank: 0.02, charger: 0.02 } },
-        { time: 4.99, targetCount: 8, spawnRate: 2.0, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
-        { time: 5, targetCount: 12, spawnRate: 2.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
-        { time: 30, targetCount: 24, spawnRate: 5.0, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
-        { time: 60, targetCount: 44, spawnRate: 8.6, weights: { swarm: 0.70, tank: 0.16, charger: 0.14 } },
-        { time: 90, targetCount: 76, spawnRate: 13.5, weights: { swarm: 0.62, tank: 0.19, charger: 0.19 } },
-        { time: 110, targetCount: 94, spawnRate: 16.5, weights: { swarm: 0.57, tank: 0.22, charger: 0.21 } },
-        { time: 120, targetCount: 108, spawnRate: 18.8, weights: { swarm: 0.54, tank: 0.23, charger: 0.23 } },
-        { time: 150, targetCount: 126, spawnRate: 21.5, weights: { swarm: 0.52, tank: 0.24, charger: 0.24 } },
-        { time: 180, targetCount: 146, spawnRate: 24.5, weights: { swarm: 0.50, tank: 0.25, charger: 0.25 } }
+        { time: 0, targetCount: 10, spawnRate: 2.6, weights: { swarm: 0.96, tank: 0.02, charger: 0.02 } },
+        { time: 4.99, targetCount: 11, spawnRate: 2.8, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
+        { time: 5, targetCount: 15, spawnRate: 3.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
+        { time: 30, targetCount: 30, spawnRate: 7.2, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
+        { time: 60, targetCount: 54, spawnRate: 13.5, weights: { swarm: 0.70, tank: 0.16, charger: 0.14 } },
+        { time: 90, targetCount: 74, spawnRate: 18.5, weights: { swarm: 0.62, tank: 0.19, charger: 0.19 } },
+        { time: 110, targetCount: 92, spawnRate: 21.5, weights: { swarm: 0.57, tank: 0.22, charger: 0.21 } },
+        { time: 120, targetCount: 104, spawnRate: 24.0, weights: { swarm: 0.54, tank: 0.23, charger: 0.23 } },
+        { time: 150, targetCount: 122, spawnRate: 26.5, weights: { swarm: 0.52, tank: 0.24, charger: 0.24 } },
+        { time: 180, targetCount: 138, spawnRate: 28.5, weights: { swarm: 0.50, tank: 0.25, charger: 0.25 } }
       ]
     },
 
@@ -2224,8 +2266,8 @@
         enemyTheme: 'phantom',
         enemyVariant: 'shadow_elite',
         mapTile: 'assets/maps/tile_lv2.png',
-        enemyHpMult: 1.16,
-        bossHpMult: 1.22,
+        enemyHpMult: 1.14,
+        bossHpMult: 1.16,
         spawnDensityMult: 1.05,
         theme: {
           bgColor: '#0C0B16',
@@ -2246,8 +2288,8 @@
         enemyTheme: 'crimson',
         enemyVariant: 'crimson_tint',
         mapTile: 'assets/maps/tile_lv3.png',
-        enemyHpMult: 1.32,
-        bossHpMult: 1.46,
+        enemyHpMult: 1.28,
+        bossHpMult: 1.32,
         spawnDensityMult: 1.10,
         theme: {
           bgColor: '#120A10',
@@ -2268,8 +2310,8 @@
         enemyTheme: 'poison',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv4.png',
-        enemyHpMult: 1.48,
-        bossHpMult: 1.72,
+        enemyHpMult: 1.42,
+        bossHpMult: 1.48,
         spawnDensityMult: 1.15,
         theme: {
           bgColor: '#081211',
@@ -2290,8 +2332,8 @@
         enemyTheme: 'frost',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv5.png',
-        enemyHpMult: 1.64,
-        bossHpMult: 1.98,
+        enemyHpMult: 1.56,
+        bossHpMult: 1.64,
         spawnDensityMult: 1.20,
         theme: {
           bgColor: '#09111A',
@@ -2312,8 +2354,8 @@
         enemyTheme: 'frost',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv6.png',
-        enemyHpMult: 1.82,
-        bossHpMult: 2.26,
+        enemyHpMult: 1.70,
+        bossHpMult: 1.80,
         spawnDensityMult: 1.24,
         theme: {
           bgColor: '#081018',
@@ -2334,8 +2376,8 @@
         enemyTheme: 'lava',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv7.png',
-        enemyHpMult: 2.02,
-        bossHpMult: 2.55,
+        enemyHpMult: 1.84,
+        bossHpMult: 1.96,
         spawnDensityMult: 1.28,
         theme: {
           bgColor: '#120B09',
@@ -2356,8 +2398,8 @@
         enemyTheme: 'lava',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv8.png',
-        enemyHpMult: 2.24,
-        bossHpMult: 2.86,
+        enemyHpMult: 1.96,
+        bossHpMult: 2.10,
         spawnDensityMult: 1.32,
         theme: {
           bgColor: '#110B0A',
@@ -2378,8 +2420,8 @@
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv9.png',
-        enemyHpMult: 2.46,
-        bossHpMult: 3.18,
+        enemyHpMult: 2.10,
+        bossHpMult: 2.28,
         spawnDensityMult: 1.36,
         theme: {
           bgColor: '#0A0B18',
@@ -2400,8 +2442,8 @@
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv10.png',
-        enemyHpMult: 2.70,
-        bossHpMult: 3.52,
+        enemyHpMult: 2.25,
+        bossHpMult: 2.48,
         spawnDensityMult: 1.40,
         theme: {
           bgColor: '#0E0A14',

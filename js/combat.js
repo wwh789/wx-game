@@ -300,7 +300,15 @@
         s1Dmg *= s1Elapsed < (s1Ease.EARLY_DAMAGE_END || 60)
           ? (s1Ease.EARLY_DAMAGE_MULT || 0.70)
           : (s1Ease.MID_DAMAGE_MULT || 0.85);
-        s1Den *= (s1Ease.DENSITY_MULT || 0.84);
+        var denEaseEnd = s1Ease.DENSITY_EASE_END !== undefined ? s1Ease.DENSITY_EASE_END : 45;
+        var denFullAt = s1Ease.DENSITY_FULL_AT !== undefined ? s1Ease.DENSITY_FULL_AT : 60;
+        var baseDenEase = s1Ease.DENSITY_MULT || 0.84;
+        if (s1Elapsed <= denEaseEnd) {
+          s1Den *= baseDenEase;
+        } else if (s1Elapsed < denFullAt && denFullAt > denEaseEnd) {
+          var denT = (s1Elapsed - denEaseEnd) / (denFullAt - denEaseEnd);
+          s1Den *= baseDenEase + (1 - baseDenEase) * denT;
+        }
       }
       target.hpMult = fullHp;
       target.dmgMult = s1Dmg;
@@ -1969,7 +1977,7 @@
     var isDot = hitStyle === 'dot';
     var effectiveDamage = damage;
 
-    // v2.11 破甲/蚀魂易伤乘区（九霄追魂符 & 幽冥青莲阵附加；Boss 享 75% 易伤收益保节奏同时彰显绝学价值）
+    // v2.13 破甲/蚀魂易伤乘区（九霄追魂符 & 幽冥青莲阵流派机制；Boss 享 75% 易伤收益保节奏）
     if (enemy.vulnTimer > 0 && enemy.vulnMult > 1) {
       var vBonus = enemy.vulnMult - 1;
       effectiveDamage *= (1 + (enemy.type === 'boss' ? vBonus * 0.75 : vBonus));
@@ -2582,20 +2590,59 @@
     }
   }
 
-  // ---- v2.4 局内三幕式精英突袭节点（60s / 110s） ----
+  // ---- v2.13 局内精英波次（60s / 112s / 129s + 146s Boss 先锋驰援，彻底填满 110~150s 节奏空窗） ----
   function updateEliteWaves(state) {
     var ewCfg = Game.CONFIG.ELITE_WAVES;
-    if (!ewCfg || !ewCfg.ENABLED || !state || (state.boss && state.boss.spawned)) {
+    if (!ewCfg || !ewCfg.ENABLED || !state) {
       return;
     }
     if (!state.eliteWaves) {
-      state.eliteWaves = { triggeredMask: 0 };
+      state.eliteWaves = { triggeredMask: 0, bossEscortSpawned: false };
     }
-    var waves = ewCfg.WAVES || [];
     var elapsed = state.elapsedTime || 0;
     var spawnCfg = Game.CONFIG.SPAWN;
     var camX = state.camera ? state.camera.x : 0;
     var camY = state.camera ? state.camera.y : 0;
+
+    // 146s Boss 早期阶段外围精英先锋驰援（填补 140~150s 节奏空窗并额外提供金晶与低血小鱼干）
+    if (state.boss && state.boss.spawned) {
+      var escortCfg = ewCfg.BOSS_ESCORT_ELITE;
+      if (
+        escortCfg &&
+        escortCfg.ENABLED &&
+        !state.eliteWaves.bossEscortSpawned &&
+        state.boss.active &&
+        !state.boss.defeated &&
+        !severeLowFpsMode &&
+        elapsed >= (escortCfg.TRIGGER_TIME || 146)
+      ) {
+        var bossRatioNow = state.boss.maxHp > 0 ? state.boss.hp / state.boss.maxHp : 0;
+        if (bossRatioNow >= (escortCfg.MIN_BOSS_HP_RATIO || 0.45)) {
+          state.eliteWaves.bossEscortSpawned = true;
+          var vanguard = spawnEnemy('tank', camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+          if (vanguard) {
+            vanguard.isElite = true;
+            vanguard.affix = 'frenzy';
+            vanguard.hp = Math.round(vanguard.hp * (escortCfg.HP_MULT || 1.28));
+            vanguard.maxHp = vanguard.hp;
+            vanguard.expValue = escortCfg.EXP_VALUE || 22;
+            vanguard.radius = Math.round(vanguard.radius * 1.12);
+          }
+          if (state.boss.bannerTimer <= 0) {
+            setBossBanner(
+              state,
+              escortCfg.TITLE || '精英先锋驰援 Boss！',
+              escortCfg.SUBTITLE || '击破外围精英领主可爆金晶与续航小鱼干！',
+              'warning',
+              ewCfg.BANNER_DURATION || 2.4
+            );
+          }
+        }
+      }
+      return;
+    }
+
+    var waves = ewCfg.WAVES || [];
 
     // v2.8：96s 压平 90~120s 承伤尖峰——若血量 <78% 空投紧急保底小鱼干并赋予 1.5s 短护盾
     var supplyTime = ewCfg.MID_WAVE_SUPPLY_TIME || 96;
@@ -2894,7 +2941,39 @@
     state.combat.targetEnemyCount = target;
 
     var activeCompare = bossActive ? countNormalEnemies() : enemyPool.activeCount;
-    // v2.5 主动存量裁剪：触发 lowPerfMode / severeLowFpsMode / 移动端高密度后，若场上已有普通怪超上限，每帧裁剪最远端非精英杂兵，1 秒内立竿见影拉回帧率
+    // v2.13 Boss 战外围周期补援：确保 Boss 一/二阶段均有持续活跃小怪而不贴脸突袭
+    if (bossActive && state.boss && state.boss.entity && state.boss.entity.active) {
+      if (state.combat.bossReinforceTimer === undefined) {
+        state.combat.bossReinforceTimer = isBossP2
+          ? (bossCfg.REINFORCE_INTERVAL_P2 || 7.5)
+          : (bossCfg.REINFORCE_INTERVAL_P1 || 9.0);
+      }
+      state.combat.bossReinforceTimer -= dt;
+      var minRatioBoss = bossCfg.REINFORCE_MIN_RATIO || 0.65;
+      if (state.combat.bossReinforceTimer <= 0) {
+        state.combat.bossReinforceTimer = isBossP2
+          ? (bossCfg.REINFORCE_INTERVAL_P2 || 7.5)
+          : (bossCfg.REINFORCE_INTERVAL_P1 || 9.0);
+        if (activeCompare < Math.floor(target * minRatioBoss)) {
+          var batchN = isBossP2 ? (bossCfg.REINFORCE_BATCH_P2 || 5) : (bossCfg.REINFORCE_BATCH_P1 || 4);
+          var rMinB = bossCfg.REINFORCE_RADIUS_MIN || 210;
+          var rMaxB = bossCfg.REINFORCE_RADIUS_MAX || 285;
+          var baseAngB = Math.random() * TWO_PI;
+          for (var rb = 0; rb < batchN && activeCompare < target && enemyPool.activeCount < spawnCfg.HARD_CAP; rb++) {
+            var rType = Math.random() < 0.22 ? 'charger' : 'swarm';
+            var angB = baseAngB + (TWO_PI * rb) / batchN + (Math.random() - 0.5) * 0.35;
+            var distB = rMinB + Math.random() * (rMaxB - rMinB);
+            var mobB = spawnEnemyAt(rType, state.player.x + Math.cos(angB) * distB, state.player.y + Math.sin(angB) * distB, state);
+            if (mobB) {
+              mobB.isBossMinion = true;
+              activeCompare += 1;
+            }
+          }
+        }
+      }
+    }
+
+    // v2.5 主动存量裁剪：仅在真实降载触发且超上限时温和裁剪最远端非精英杂兵
     if ((lowPerfMode || severeLowFpsMode || (isMobile && highDensityMode)) && activeCompare > target) {
       var cullQuota = guardCfg.ACTIVE_CULL_PER_FRAME || 3;
       var toCull = Math.min(cullQuota, activeCompare - target);
@@ -2905,21 +2984,76 @@
         activeCompare -= 1;
       }
     }
+
+    // v2.13 刷怪目标 vs 实际存活实时遥测（每秒记 1 帧并按阶段汇总，方便核验中后期 40+ 与 Boss 持续小怪）
+    if (state.combat) {
+      var tel = state.combat.spawnTelemetry;
+      if (!tel) {
+        tel = {
+          nextSampleSec: 1,
+          samples: [],
+          buckets: {
+            opening: { samples: 0, targetSum: 0, aliveSum: 0, minAlive: 999, maxAlive: 0 },
+            early: { samples: 0, targetSum: 0, aliveSum: 0, minAlive: 999, maxAlive: 0 },
+            midLate: { samples: 0, targetSum: 0, aliveSum: 0, minAlive: 999, maxAlive: 0 },
+            latePreBoss: { samples: 0, targetSum: 0, aliveSum: 0, minAlive: 999, maxAlive: 0 },
+            boss: { samples: 0, targetSum: 0, aliveSum: 0, minAlive: 999, maxAlive: 0 }
+          }
+        };
+        state.combat.spawnTelemetry = tel;
+      }
+      if ((state.elapsedTime || 0) >= tel.nextSampleSec) {
+        var curSec = Math.floor(state.elapsedTime || 0);
+        tel.nextSampleSec = curSec + 1;
+        var fpsNowTel = (state.perf && state.perf.currentFps) || (state.debug && state.debug.fps) || 60;
+        if (tel.samples.length < 240) {
+          tel.samples.push({
+            t: curSec,
+            target: target,
+            alive: activeCompare,
+            totalAlive: enemyPool.activeCount,
+            bossActive: bossActive,
+            fps: fpsNowTel
+          });
+        }
+        var bKey = bossActive
+          ? 'boss'
+          : (curSec < 30 ? 'opening' : (curSec < 60 ? 'early' : (curSec < 110 ? 'midLate' : 'latePreBoss')));
+        var bk = tel.buckets[bKey];
+        if (bk) {
+          bk.samples += 1;
+          bk.targetSum += target;
+          bk.aliveSum += activeCompare;
+          if (activeCompare < bk.minAlive) bk.minAlive = activeCompare;
+          if (activeCompare > bk.maxAlive) bk.maxAlive = activeCompare;
+        }
+      }
+    }
+
     if (activeCompare >= target || enemyPool.activeCount >= spawnCfg.HARD_CAP) {
       spawnAccumulator = 0;
       return;
     }
 
-    // 缺怪温和补刷：开局 5s 喘息期后，仅当非 Boss 战且场上活怪 < 目标数 55% 时提速 1.8 倍
-    var breatherSec = spawnCfg.OPENING_BREATHER_SECONDS || 5;
-    var catchupThreshold = spawnCfg.CATCHUP_RATIO_THRESHOLD || 0.55;
-    var catchupMult = spawnCfg.CATCHUP_RATE_MULT || 1.8;
-    var isCatchup =
-      !bossActive &&
-      state.elapsedTime >= breatherSec &&
-      target > 0 &&
-      activeCompare < target * catchupThreshold;
-    var rate = isCatchup ? baseRate * catchupMult : baseRate;
+    // 缺怪补刷：中后期 55s+ 托底保 40+ 同屏存活，Boss 战持续补刷杜绝空场
+    var breatherSec = spawnCfg.OPENING_BREATHER_SECONDS || 4;
+    var catchupThreshold = spawnCfg.CATCHUP_RATIO_THRESHOLD || 0.82;
+    var catchupMult = spawnCfg.CATCHUP_RATE_MULT || 2.4;
+    var rate = baseRate;
+    if (bossActive) {
+      var bossCatchThresh = spawnCfg.BOSS_CATCHUP_RATIO_THRESHOLD || 0.72;
+      if (target > 0 && activeCompare < target * bossCatchThresh) {
+        rate = baseRate * (spawnCfg.BOSS_CATCHUP_RATE_MULT || 1.9);
+      }
+    } else if (state.elapsedTime >= breatherSec && target > 0) {
+      var floorStart = spawnCfg.MIDLATE_FLOOR_START || 55;
+      var floorCnt = Math.min(target, spawnCfg.MIDLATE_FLOOR_COUNT || 42);
+      if (state.elapsedTime >= floorStart && activeCompare < floorCnt) {
+        rate = baseRate * (spawnCfg.MIDLATE_FLOOR_RATE_MULT || 3.2);
+      } else if (activeCompare < target * catchupThreshold) {
+        rate = baseRate * catchupMult;
+      }
+    }
     spawnAccumulator += rate * dt;
 
     var spawnedThisFrame = 0;
@@ -5346,11 +5480,11 @@
         category: isUnlock ? 'weapon_unlock' : 'weapon_upgrade',
         key: wKey,
         name: wSpec.name,
-        badgeText: isUnlock ? (wSpec.tierBadge || '新武器') : (isMaxNext ? '满级觉醒' : (wSpec.isShopSkill ? '绝学升阶' : '武器升级')),
+        badgeText: isUnlock ? (wSpec.tierBadge || '新武器') : (isMaxNext ? '满级觉醒' : (wSpec.isShopSkill ? '流派升阶' : '武器升级')),
         levelText: isUnlock ? 'Lv.1' : (isMaxNext ? 'Lv.' + curLv + ' → MAX' : 'Lv.' + curLv + ' → Lv.' + nextLv),
         desc: isUnlock ? wSpec.unlockDesc : lvInfo.upgradeDesc,
         roleType: 'dps',
-        roleTag: isMaxNext ? '满级质变 · 核心输出' : (wSpec.isShopSkill ? '商城绝学 · 高阶输出' : (isUnlock ? '新武器 · 核心输出' : '主力升阶 · 核心输出')),
+        roleTag: isMaxNext ? '满级质变 · 核心输出' : (wSpec.isShopSkill ? '流派绝学 · 核心输出' : (isUnlock ? '新武器 · 核心输出' : '主力升阶 · 核心输出')),
         synergyTag: synTag,
         synergyReady: synReady,
         accentColor: isMaxNext ? '#FFD859' : wSpec.accentColor,
@@ -5845,7 +5979,11 @@
           state.evolution.bannerTimer = 0;
         }
         state.synergies = { stormFlame: false, frostBlade: false, bladeChakram: false, starLotus: false };
-        state.eliteWaves = { triggeredMask: 0 };
+        state.eliteWaves = { triggeredMask: 0, bossEscortSpawned: false };
+        if (state.combat) {
+          state.combat.bossReinforceTimer = undefined;
+          state.combat.spawnTelemetry = null;
+        }
         var sbReset = getStarMilestoneBonuses(state);
         if (state.weapons && sbReset.startSwordLv > (state.weapons.orbitSword || 0)) {
           state.weapons.orbitSword = sbReset.startSwordLv;
