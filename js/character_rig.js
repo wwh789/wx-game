@@ -359,7 +359,7 @@
         key: eKey,
         path: path,
         spec: baseSpec,
-        variantKey: variantKey,
+        variantKey: (eKey === 'boss' && (themeKey === 'crimson' || themeKey === 'phantom')) ? null : variantKey,
         lazy: eKey === 'boss',
         img: null,
         loading: false,

@@ -1203,6 +1203,7 @@
       blockHudPassthrough(recordsModalEl, false);
       blockHudPassthrough(posterModalEl, false);
       blockHudPassthrough(stageSelectModalEl, false);
+      blockHudPassthrough(shopModalEl, false);
       blockHudPassthrough(questsModalEl, false);
       blockHudPassthrough(settingsModalEl, false);
 

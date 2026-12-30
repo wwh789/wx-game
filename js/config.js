@@ -847,6 +847,18 @@
           tank: 'assets/sprites/mob_tank.png',
           boss: 'assets/sprites/boss_cat.png'
         },
+        phantom: {
+          swarm: 'assets/sprites/mob_swarm.png',
+          charger: 'assets/sprites/mob_charger.png',
+          tank: 'assets/sprites/mob_tank.png',
+          boss: 'assets/sprites/boss_phantom.png'
+        },
+        crimson: {
+          swarm: 'assets/sprites/mob_swarm.png',
+          charger: 'assets/sprites/mob_charger.png',
+          tank: 'assets/sprites/mob_tank.png',
+          boss: 'assets/sprites/boss_crimson.png'
+        },
         poison: {
           swarm: 'assets/sprites/mob_poison_swarm.png',
           charger: 'assets/sprites/mob_poison_charger.png',
@@ -2209,7 +2221,7 @@
         bossName: '幽影猫王',
         bossPortrait: 'assets/portraits/boss_shadow_elite.jpg',
         portraitAccent: '#c985ff',
-        enemyTheme: 'shadow',
+        enemyTheme: 'phantom',
         enemyVariant: 'shadow_elite',
         mapTile: 'assets/maps/tile_lv2.png',
         enemyHpMult: 1.16,
@@ -2231,7 +2243,7 @@
         bossName: '猩红影尊',
         bossPortrait: 'assets/portraits/boss_crimson.jpg',
         portraitAccent: '#ff5c72',
-        enemyTheme: 'shadow',
+        enemyTheme: 'crimson',
         enemyVariant: 'crimson_tint',
         mapTile: 'assets/maps/tile_lv3.png',
         enemyHpMult: 1.32,
