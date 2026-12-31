@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame" data-version="2.15">
+    <div id="game-frame" data-version="2.16">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -42,7 +42,7 @@
             <span id="hud-kills-text">0</span>
           </div>
           <div id="hud-timer" class="hud-pill hud-timer">03:00</div>
-          <button id="btn-fps-toggle" class="hud-icon-btn hud-fps-btn" type="button" title="点击开关 FPS 显示">60</button>
+          <button id="btn-fps-toggle" class="hud-icon-btn hud-fps-btn is-hidden" type="button" title="点击开关 FPS 显示">60</button>
           <button id="btn-mute" class="hud-icon-btn hud-mute-btn" type="button" aria-label="静音开关" title="静音 / 开启音效">
             <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 9.5H8.2L13.5 5V19L8.2 14.5H4V9.5Z" fill="currentColor"/>
@@ -125,6 +125,9 @@
       <!-- 重开/进下一关 1 秒温和开局缓冲提示条（不阻塞操作） -->
       <div id="stage-buffer-banner" class="stage-buffer-banner is-hidden" aria-live="polite">第 1 关 · 准备迎战！</div>
 
+      <!-- v2.16 P1-6 低帧(<30 FPS)自动流畅降载非阻塞轻提示 -->
+      <div id="perf-toast" class="perf-toast is-hidden" aria-live="polite"></div>
+
       <!-- 底部左侧技能栏（武器与被动构筑状态） -->
       <div id="skill-bar-wrap">
         <div id="passive-bar" aria-label="已获得被动增益"></div>
@@ -178,9 +181,9 @@
 
           <div class="lobby-hero-stage">
             <div class="lobby-title-block">
-              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.15.0</span></span>
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.16.0</span></span>
               <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
-              <div class="lobby-subtitle">约 3 分钟一局 · 02:30 迎战 Boss 斩猫王</div>
+              <div class="lobby-subtitle">约 3 分钟一局 · 02:30 迎战关底 Boss</div>
             </div>
             <div class="lobby-cat-pedestal" aria-hidden="true">
               <div class="lobby-cat-aura"></div>
@@ -319,7 +322,7 @@
           <div class="records-header">
             <h2 id="settings-title">⚙ 游戏设置</h2>
             <div class="modal-header-right">
-              <span id="settings-version-tag" class="records-total-stars">v2.15.0 · 本地保存</span>
+              <span id="settings-version-tag" class="records-total-stars">v2.16.0 · 本地保存</span>
               <button class="modal-x-close" type="button" data-close-modal="settings-modal" aria-label="关闭">×</button>
             </div>
           </div>

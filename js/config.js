@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.15';
+  Game.VERSION = '2.16';
   Game.CONFIG = {
-    VERSION: '2.15',
-    FULL_VERSION: 'v2.15.0',
+    VERSION: '2.16',
+    FULL_VERSION: 'v2.16.0',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -15,6 +15,11 @@
       CLOUD_ENV_ID: 'hajimi-ge-cao-d7g9tjka182bcf3f8',
       CLOUD_LEADERBOARD_ENABLED: false,
       PAY_ENABLED: false
+    },
+    // P1-1 真机/小程序全屏与动态浏览器栏高度适配配置
+    DISPLAY: {
+      AUTO_FULLSCREEN_ON_MOBILE_START: true,
+      SYNC_VISUAL_VIEWPORT: true
     },
     // 局外轻继承：每首通 1 关永久增加基础攻击力比例（0.08 = +8%），叠加封顶 +24%（防满叠加开局碾压裸开局 >20%）
     PERMA_ATK_BONUS_PER_CLEAR: 0.08,
@@ -27,18 +32,18 @@
       DEFAULT_STAGE: 1
     },
 
-    // v2.7 前台设置持久化配置（音效 / FPS / 震屏 / 性能模式）
+    // v2.16 P1-7 前台设置持久化配置（玩家版默认隐藏 FPS，可在设置中随时开启）
     SETTINGS: {
       STORAGE_KEY: 'orange_cat_survivor_settings_v27',
       DEFAULTS: {
         muted: false,
-        showFps: true,
+        showFps: false,
         screenShake: true,
         perfMode: 'auto' // 'auto' | 'eco'
       }
     },
 
-    // 9:16 逻辑画布与高 DPI 缩放配置（v2.4：桌面 DPR 上限 1.5；移动触屏稳锁 1.0 省 32% 像素填充并禁止战中重建画布缓冲）
+    // 9:16 逻辑画布与高 DPI 缩放配置（v2.16：常规不重建缓冲，FPS < 30 极速降载档一次性降 DPR 至 0.85 保帧）
     CANVAS: {
       DESIGN_WIDTH: 540,
       DESIGN_HEIGHT: 960,
@@ -46,6 +51,7 @@
       MOBILE_MAX_DPR: 1.0,
       MOBILE_MAX_SHORT_EDGE: 900,
       LOW_PERF_DPR: 1.0,
+      CRITICAL_LOW_FPS_DPR: 0.85,
       DISABLE_MID_COMBAT_DPR_RESIZE: true
     },
 
@@ -133,6 +139,7 @@
     POOL: {
       ENEMY_INITIAL_CAPACITY: 256,
       PROJECTILE_INITIAL_CAPACITY: 96,
+      BOSS_PROJECTILE_INITIAL_CAPACITY: 28, // v2.16 P1-2：Boss 远程暗影弹幕独立零 GC 对象池
       GROUND_EFFECT_INITIAL_CAPACITY: 64,
       GROUND_ZONE_MAX_CAPACITY: 10, // 硬上限 10 个（冰/火/雷每种最多 4 个），同位 65px 内自动合并刷新
       GROUND_ZONE_MAX_PER_KIND: 4,
@@ -171,6 +178,9 @@
       MOBILE_BOSS_AUTO_TIER1: true, // 移动端进 Boss 战立即预启用 1 档降载，保真机 Boss 段 >= 50 FPS
       LOW_FPS_EXP_COMP_MAX_MULT: 2.8, // v2.9：降怪时单怪经验最高补偿 2.8x，保证进 Boss 仍稳达 Lv.12~14
       SEVERE_LOW_FPS_THRESHOLD: 44, // v2.15：低于 44 FPS 即提前进入 2 档强力降载，防止真机掉下 50 FPS 门槛
+      CRITICAL_LOW_FPS_THRESHOLD: 30, // v2.16 P1-6：FPS < 30 持续 0.55s 触发 3 档极速降载（关全部阴影/粒子<=6/降 DPR 并轻提示）
+      CRITICAL_LOW_FPS_TRIGGER_DURATION: 0.55,
+      CRITICAL_TOAST_TEXT: '⚡ 已自动开启流畅降载（关阴影/减粒子/降分辨率保帧）',
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
       // v2.15 真机帧时间门槛：更早介入保护，冲击真机决战 >= 50 FPS
       FRAME_TIME_BUDGET_MS: 18.0, // p95 单帧耗时 >= 18ms 即视为超预算，提前介入降载
@@ -204,6 +214,7 @@
       PARTICLE_HARD_CAP: 58, // v2.15：高密度粒子硬上限收紧至 58
       ULTRA_PARTICLE_HARD_CAP: 24, // 1 档/极限高密度粒子硬上限收紧至 24
       SEVERE_PARTICLE_HARD_CAP: 10, // 2 档强降载粒子硬上限 10
+      CRITICAL_PARTICLE_HARD_CAP: 6, // v2.16 P1-6：FPS < 30 3 档极速降载粒子硬上限 6
       MOBILE_PARTICLE_HARD_CAP: 12, // v2.15：移动端密怪/低帧粒子硬上限 12
       BOSS_MOBILE_PARTICLE_CAP: 10, // v2.15：移动端 Boss 决战期粒子硬上限 10，确保 >= 50 FPS
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
@@ -284,8 +295,30 @@
       AD_POLICY: {
         MAX_REWARDED_PER_RUN: 2,
         INTERSTITIAL_EVERY_N_RUNS: 3,
-        INTERSTITIAL_MIN_INTERVAL_SEC: 300,
+        INTERSTITIAL_MIN_INTERVAL_SEC: 180,
         NEWBIE_FREE_RUNS: 3
+      },
+      // v2.16 广告框架策略预留（默认全部关闭、严禁接真实 SDK、严禁 Banner）
+      AD_FRAMEWORK: {
+        ENABLED: false,
+        SDK_CONNECTED: false,
+        BANNER_ENABLED: false,
+        REWARDED: {
+          REVIVE_MAX_PER_RUN: 1,
+          RESULT_DOUBLE_GOLD_ENABLED: false,
+          RESULT_DOUBLE_GOLD_ONLY: true,
+          CHEST_REROLL_MAX_PER_RUN: 2,
+          MAX_PER_RUN: 3,
+          MAX_PER_10_MIN: 6,
+          WINDOW_SECONDS: 600
+        },
+        INTERSTITIAL: {
+          ENABLED: false,
+          ONLY_ON_RESULT_TO_LOBBY: true,
+          EVERY_N_RUNS: 3,
+          MIN_INTERVAL_SECONDS: 180,
+          NEWBIE_FREE_RUNS: 3
+        }
       },
       POSTER: {
         WIDTH: 540,
@@ -561,7 +594,17 @@
       MID_WAVE_SUPPLY_SHIELD_SECONDS: 1.5,
       LATE_MID_SUPPLY_TIME: 122, // v2.14：110~140s 分段兜底补给，杜绝 87%->27% 血量悬崖
       LATE_MID_SUPPLY_HP_THRESHOLD: 0.62,
-      LATE_MID_SUPPLY_SHIELD_SECONDS: 1.4
+      LATE_MID_SUPPLY_SHIELD_SECONDS: 1.4,
+      // v2.16 P0：第 6~8 关 Boss 前固定回复点（80s / 110s / 134s 必刷坦克小鱼干，确保真机复活后稳见 Boss）
+      HIGH_STAGE_FIXED_SUPPLIES: {
+        ENABLED: true,
+        START_STAGE: 6,
+        HP_THRESHOLD: 0.80,
+        FISH_COUNT: 2,
+        FISH_HEAL_AMOUNT: 26,
+        SHIELD_SECONDS: 1.4,
+        TIMES: [80, 110, 134]
+      }
     },
 
     // 一次性新手引导配置（localStorage 持久化，顶部偏下 <=48px 小横条；大招提示气泡 8s 自动淡出销毁）
@@ -608,12 +651,21 @@
       MAP_TILE_SIZE: 256,
       MAP_TILE_ALPHA: 1.0,
       MAP_TILE_BLEED_PADDING: 32,
-      // v2.15 P0-3 地面对比实测优选：柔和冷灰压纹幕（统一压低高频地砖纹理噪点，令亮边小怪与红线预警一目了然）
+      // v2.16 P1-5 & P2 地面对比/熔炉提亮降噪 + 区域色差与装饰光斑（拉开暗地板与小怪/主角对比）
       GROUND_CONTRAST: {
         MODE: 'calm_dim_veil', // 'calm_dim_veil' | 'warm_subtle_grid'
-        VEIL_COLOR: 'rgba(6, 9, 16, 0.22)',
+        VEIL_COLOR: 'rgba(6, 9, 16, 0.20)',
+        FURNACE_STAGES: [7, 8], // 熔岩/炼狱熔炉暗黑地板微提暖灰层次并降噪，避免黑怪融地
+        FURNACE_LIFT_COLOR: 'rgba(56, 44, 52, 0.22)',
+        FURNACE_GRID_COLOR: 'rgba(255, 178, 120, 0.065)',
         SUBTLE_GRID_COLOR: 'rgba(176, 214, 245, 0.045)',
-        SUBTLE_GRID_STEP: 96
+        SUBTLE_GRID_STEP: 96,
+        DECOR_PATCHES: {
+          ENABLED: true,
+          CELL_SIZE: 224,
+          PATCH_ALPHA: 0.085,
+          SPOT_ALPHA: 0.095
+        }
       }
     },
 
@@ -795,65 +847,72 @@
         WARM_AURA_MID: 'rgba(255, 148, 52, 0.09)',
         WARM_AURA_OUTER: 'rgba(255, 130, 40, 0)',
         AURA_TILT_Y: 0.48, // 脚底法阵透视压扁比例
-        // v1.9 主角高对比亮金/暖白脚底与轮廓识别光环（满级冰雷火海下始终一眼看清主角）
+        // v2.16 P1-4 & P1-5 主角高对比强化光环 + 真实 22px 受击圈（与进化立绘视觉解耦）
         LOCATOR_HALO_ENABLED: true,
-        LOCATOR_HALO_OUTER_STROKE: 'rgba(10, 12, 22, 0.80)',
-        LOCATOR_HALO_RING_COLOR: 'rgba(255, 248, 214, 0.96)',
-        LOCATOR_HALO_GOLD_COLOR: 'rgba(255, 214, 78, 0.90)',
-        LOCATOR_HALO_LINE_WIDTH: 1.9,
-        LOCATOR_HALO_RADIUS_MULT: 1.18,
+        LOCATOR_HALO_OUTER_STROKE: 'rgba(8, 10, 20, 0.92)',
+        LOCATOR_HALO_RING_COLOR: 'rgba(255, 252, 224, 0.98)',
+        LOCATOR_HALO_GOLD_COLOR: 'rgba(255, 222, 88, 0.96)',
+        LOCATOR_HALO_LINE_WIDTH: 2.3,
+        LOCATOR_HALO_RADIUS_MULT: 1.24,
+        HURTBOX_RING: {
+          ENABLED: true,
+          FILL_COLOR: 'rgba(255, 244, 186, 0.10)',
+          STROKE_COLOR: 'rgba(255, 248, 202, 0.92)',
+          DARK_BACKING: 'rgba(8, 10, 20, 0.88)',
+          LINE_WIDTH: 1.8
+        },
         TIERS: [
           // 1阶：白金单圈
           {
-            radius: 34,
+            radius: 32,
             rotSpeed: 0.65,
-            glowInner: 'rgba(255, 245, 210, 0.34)',
+            glowInner: 'rgba(255, 245, 210, 0.24)',
             glowOuter: 'rgba(255, 224, 140, 0)',
-            ringColor: 'rgba(255, 247, 218, 0.82)',
+            ringColor: 'rgba(255, 247, 218, 0.84)',
             ringWidth: 2.2,
             accentColor: 'rgba(255, 234, 166, 0.65)'
           },
-          // 2阶：青金双圈（v2.15 随进化猫缩小 ~15% 同步收紧）
+          // 2阶：青金透明双圈（v2.16 P1-4 同步缩紧并提高透明度，清晰露出 22px 受击核）
           {
-            radius: 35,
-            innerRadius: 25,
+            radius: 33,
+            innerRadius: 23,
             rotSpeed: 1.05,
-            glowInner: 'rgba(110, 236, 255, 0.32)',
+            glowInner: 'rgba(110, 236, 255, 0.20)',
             glowOuter: 'rgba(72, 210, 245, 0)',
-            ringColor: 'rgba(122, 242, 255, 0.86)',
-            innerRingColor: 'rgba(255, 226, 134, 0.82)',
-            ringWidth: 2.2,
+            ringColor: 'rgba(122, 242, 255, 0.80)',
+            innerRingColor: 'rgba(255, 226, 134, 0.74)',
+            ringWidth: 2.0,
             accentColor: '#FFE58F'
           },
-          // 3阶：暗金符文阵
+          // 3阶：暗金透明符文阵
           {
-            radius: 40,
-            innerRadius: 29,
+            radius: 37,
+            innerRadius: 25,
             rotSpeed: 1.25,
-            glowInner: 'rgba(255, 164, 58, 0.34)',
+            glowInner: 'rgba(255, 164, 58, 0.20)',
             glowOuter: 'rgba(186, 52, 28, 0)',
-            ringColor: 'rgba(255, 198, 92, 0.90)',
-            innerRingColor: 'rgba(224, 92, 58, 0.78)',
-            runeColor: 'rgba(255, 226, 142, 0.76)',
-            ringWidth: 2.4
+            ringColor: 'rgba(255, 198, 92, 0.82)',
+            innerRingColor: 'rgba(224, 92, 58, 0.72)',
+            runeColor: 'rgba(255, 226, 142, 0.66)',
+            ringWidth: 2.1
           },
-          // 4阶：璀璨金色星阵
+          // 4阶：通透金色星阵
           {
-            radius: 46,
-            innerRadius: 33,
+            radius: 41,
+            innerRadius: 28,
             rotSpeed: 1.55,
-            glowInner: 'rgba(255, 228, 118, 0.44)',
+            glowInner: 'rgba(255, 228, 118, 0.24)',
             glowOuter: 'rgba(255, 186, 48, 0)',
-            ringColor: 'rgba(255, 242, 168, 0.96)',
-            innerRingColor: 'rgba(255, 196, 66, 0.88)',
-            starColor: 'rgba(255, 248, 206, 0.86)',
-            ringWidth: 2.6
+            ringColor: 'rgba(255, 242, 168, 0.86)',
+            innerRingColor: 'rgba(255, 196, 66, 0.78)',
+            starColor: 'rgba(255, 248, 206, 0.72)',
+            ringWidth: 2.2
           }
         ]
       }
     },
 
-    // 4 阶橘猫形态进化配置（v2.15 P0-3：Lv.5/10/15 进化猫缩小约 15% 减少视野遮挡；Hurtbox 始终锁死 PLAYER.RADIUS = 22px）
+    // 4 阶橘猫形态进化配置（v2.16 P1-4：高阶进化形态进一步精简体型 + 脚下 22px 透明受击圈解耦，绝不挡弹幕与怪群）
     EVOLUTION_STAGES: [
       {
         stage: 1,
@@ -868,7 +927,7 @@
         level: 5,
         name: '剑侠猫',
         spriteKey: 'cat_lv5',
-        renderHeight: 68,
+        renderHeight: 66,
         bannerSubtitle: '形态跃升！红巾飘扬，拳剑生风'
       },
       {
@@ -876,7 +935,7 @@
         level: 10,
         name: '霸王猫',
         spriteKey: 'cat_lv10',
-        renderHeight: 87,
+        renderHeight: 78,
         bannerSubtitle: '王者觉醒！披风猎猎，横扫影潮'
       },
       {
@@ -884,7 +943,7 @@
         level: 15,
         name: '圣尊橘神',
         spriteKey: 'cat_lv15',
-        renderHeight: 107,
+        renderHeight: 92,
         bannerSubtitle: '终极形态降临！金翼神光震慑全场'
       }
     ],
@@ -899,12 +958,25 @@
       BOSS_LAZY_LOAD_DELAY_MS: 1200, // 进入战斗后后台异步加载当前关 Boss 贴图
       HERO_HIT_FLASH_TINT: 'rgba(255, 72, 92, 0.56)',
       MONSTER_HIT_FLASH_TINT: 'rgba(255, 255, 255, 0.90)',
-      // v2.15 P0-3：小怪 onload 一次性预烘焙亮色高对比描边（零每帧 ctx.filter / 零 shadowBlur）
+      // v2.16 P1-5：小怪 onload 一次性预烘焙高亮度外描边（熔岩/虚空暗地专属提亮描边色，零每帧 ctx.filter）
       ENEMY_OUTLINE_ENABLED: true,
+      ENEMY_OUTLINE_OFFSET_RATIO: 0.032,
       ENEMY_OUTLINE_COLORS: {
-        swarm: '#E8B8FF',
-        charger: '#FF9E7A',
-        tank: '#FFE382'
+        swarm: '#F2CCFF',
+        charger: '#FFB48A',
+        tank: '#FFF099'
+      },
+      THEME_ENEMY_OUTLINE_OVERRIDES: {
+        lava: {
+          swarm: '#FFE48E',
+          charger: '#98F5FF',
+          tank: '#FFF6B8'
+        },
+        void: {
+          swarm: '#9CF4FF',
+          charger: '#FFD27A',
+          tank: '#FFF2B2'
+        }
       },
       // 5 大生态敌人贴图套系（按关懒加载，严禁启动时全量加载）
       ENEMY_THEMES: {
@@ -981,7 +1053,7 @@
         },
         cat_lv5: {
           path: 'assets/sprites/cat_lv5.png',
-          drawSize: 80, // v2.15 P0-3：进化猫缩小约 15%（94 -> 80），降低遮挡怪群与冲锋红线
+          drawSize: 76, // v2.16 P1-4：进化形态进一步收紧并配合 22px 透明受击圈解耦
           anchorY: 0.92,
           bakeFrameSize: 128,
           idleFrame: 3,
@@ -990,7 +1062,7 @@
         },
         cat_lv10: {
           path: 'assets/sprites/cat_lv10.png',
-          drawSize: 100, // v2.15 P0-3：进化猫缩小约 15%（118 -> 100）
+          drawSize: 90, // v2.16 P1-4：霸王猫收紧至 90，视野通透
           anchorY: 0.93,
           bakeFrameSize: 160,
           idleFrame: 0,
@@ -999,7 +1071,7 @@
         },
         cat_lv15: {
           path: 'assets/sprites/cat_lv15.png',
-          drawSize: 122, // v2.15 P0-3：进化猫缩小约 15%（144 -> 122）
+          drawSize: 104, // v2.16 P1-4：圣尊橘神收紧至 104，不再盖住弹幕与周边怪
           anchorY: 0.92,
           bakeFrameSize: 160,
           idleFrame: 0,
@@ -1447,9 +1519,9 @@
         shardColor: '#9CEBFF',
         shardHighlightColor: '#FFFFFF',
         chillRingColor: 'rgba(116, 224, 255, 0.50)',
-        frozenShellFill: 'rgba(98, 212, 255, 0.28)',
-        frozenShellStroke: 'rgba(192, 246, 255, 0.90)',
-        frozenShellHighlight: 'rgba(255, 255, 255, 0.86)',
+        frozenShellFill: 'rgba(72, 206, 255, 0.16)', // v2.16 P1-3：通透冰蓝轻罩保留完整怪物纹理
+        frozenShellStroke: 'rgba(136, 236, 255, 0.88)',
+        frozenShellHighlight: 'rgba(208, 248, 255, 0.58)',
         // v1.4 Lv.3~5 质变：立体冰锥簇破土（vfx_ice_cluster_1/2 scaleY 弹性破土）+ 发光极寒阵地（vfx_frost_array）+ 冻伤 DoT
         spikeGrowDuration: 0.22,
         spikeBaseHeight: 74,
@@ -1467,9 +1539,9 @@
         maxVortexMidColor: 'rgba(164, 246, 255, 0.78)',
         maxShardCountMin: 24,
         maxShardCountMax: 24,
-        maxFrozenBlockFill: 'rgba(88, 214, 255, 0.34)',
-        maxFrozenBlockStroke: '#E8FCFF',
-        maxFrozenBevelColor: 'rgba(255, 255, 255, 0.52)',
+        maxFrozenBlockFill: 'rgba(84, 214, 255, 0.22)', // v2.16 P1-3：半透明冰蓝罩彻底替换纯白块，保留贴图细节
+        maxFrozenBlockStroke: 'rgba(166, 244, 255, 0.94)',
+        maxFrozenBevelColor: 'rgba(160, 236, 255, 0.24)',
         knockbackSpeed: 95,
         sparkColor: '#A6E6FF',
         maxNormalMobDamageMult: 0.90, // v1.9 满级极寒法阵对普通小怪溢出伤害收紧 10%（Boss 伤害不变）
@@ -1749,6 +1821,7 @@
         MIN_TRIGGER_RANGE: 55,
         TRIGGER_RANGE: 440,
         WINDUP_DURATION: 1.10, // 原 0.95s -> 1.10s（红线冲锋蓄力预警时长 +0.15s）
+        TRACK_PLAYER_UNTIL_PROGRESS: 0.34, // v2.16 P1-2：蓄力前 34% 追踪微调方向，后 66% 锁死保证可走位躲避
         DASH_SPEED: 545,
         DASH_DURATION: 0.62,
         WINDUP_SHAKE_AMP: 3.6,
@@ -1764,6 +1837,29 @@
         TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 120, 0.98)',
         TELEGRAPH_PULSE_COLOR: 'rgba(255, 238, 242, 1.0)',
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
+      },
+
+      // v2.16 P1-2：关底 Boss 远程暗影弹幕（一阶段 3 发扇形 + 二阶段 5 发含轻追踪暗影矢，目标 Boss 战掉 20~30% 血治零掉血三星）
+      PROJECTILES: {
+        ENABLED: true,
+        INITIAL_COOLDOWN: 3.0,
+        COOLDOWN_P1: 4.6,
+        COOLDOWN_P2: 3.8,
+        VOLLEY_COUNT_P1: 3,
+        VOLLEY_COUNT_P2: 5,
+        FAN_SPREAD_RAD: 0.36,
+        SPEED_P1: 205,
+        SPEED_P2: 230,
+        HOMING_TURN_RATE: 1.10,
+        HOMING_DURATION: 1.15,
+        RADIUS: 9.0,
+        LIFE_SECONDS: 3.6,
+        BASE_DAMAGE: 9,
+        STAGE_DAMAGE_STEP: 0.04,
+        CORE_COLOR: '#FFF2F8',
+        MID_COLOR: '#FF4B8B',
+        RING_COLOR: '#FFD866',
+        HOMING_COLOR: '#C86CFF'
       },
 
       // 血量降至 50% 以下触发二阶段：激活 28% 减伤护盾 + 冲锋收招 2.2s 破防爆发窗口 + 最后 12% 终结斩杀提速（绝不磨 60s）
@@ -2100,6 +2196,18 @@
       LATE_STAGE_OPENING_DURATION: 75,
       LATE_STAGE_OPENING_DENSITY_MULT: 0.84,
       LATE_STAGE_OPENING_DAMAGE_MULT: 0.82,
+      // v2.16 P0：第 6~8 关 Boss 前分段承伤平滑 + 复活后 16s 承伤过渡，彻底根治真机第 8 关 02:13 复活后仍死在 Boss 前
+      HIGH_STAGE_PREBOSS_CURVE: {
+        ENABLED: true,
+        START_STAGE: 6,
+        END_STAGE: 8,
+        MID_START_SEC: 75,
+        MID_DAMAGE_MULT: 0.86,
+        LATE_START_SEC: 115,
+        LATE_DAMAGE_MULT: 0.78,
+        POST_REVIVE_BRIDGE_SECONDS: 16.0,
+        POST_REVIVE_BRIDGE_DAMAGE_MULT: 0.76
+      },
       // 随时间波次平滑抬升中后期压力（0~35s 严格保持 1.00 不改前期手感，60~90s 缓坡承压防暴毙，120s+ 保留后期张力）
       TIME_HP_TIMELINE: [
         { time: 0, hpMult: 1.00 },
@@ -2560,9 +2668,9 @@
       ARROW_STROKE: 'rgba(22, 16, 10, 0.72)'
     },
 
-    // 局内基础 HUD 与可开关小巧 FPS 提示配置
+    // 局内基础 HUD 与可开关小巧 FPS 提示配置（v2.16 P1-7：玩家版默认隐藏 FPS，可在设置中手动开启）
     HUD: {
-      DEFAULT_SHOW_FPS: true,
+      DEFAULT_SHOW_FPS: false,
       TIMER_URGENT_SECONDS: 30,
       UI_REFRESH_INTERVAL: 0.1
     }

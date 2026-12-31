@@ -44,6 +44,9 @@
   var onboardingUltEl = null;
   var onboardingLaserEl = null;
   var stageBufferBannerEl = null;
+  var perfToastEl = null;
+  var lastPerfToastKey = '';
+  var autoFullscreenAttempted = false;
 
   var readyModalEl = null;
   var readyPrevBtnEl = null;
@@ -172,7 +175,7 @@
   var nextStageBtnEl = null;
   var restartBtnEl = null;
 
-  var showFps = true;
+  var showFps = false;
   var activeChoices = null;
   var activeUpgradeSource = 'levelup';
   var onSelectUpgradeCb = null;
@@ -691,16 +694,32 @@
       }
     }
 
-    // 6. 小巧可开关的 FPS 指示按钮（v2.13 帧率口径与 PerfGuard / 遥测完全统一）
+    // 6. v2.16 P1-7 玩家版默认隐藏 FPS，仅在设置中手动开启时显示（口径与 PerfGuard 完全统一）
     var unifiedFpsVal = (Game.Main && Game.Main.getFpsMetrics)
       ? Game.Main.getFpsMetrics().fps
       : state.debug.fps;
-    var fpsText = showFps ? 'FPS ' + unifiedFpsVal : 'FPS';
+    var fpsText = showFps ? 'FPS ' + unifiedFpsVal : '';
+    if (fpsBtnEl) {
+      fpsBtnEl.classList.toggle('is-hidden', !showFps);
+      fpsBtnEl.classList.toggle('is-off', !showFps);
+    }
     if (fpsText !== lastFpsText) {
       lastFpsText = fpsText;
-      if (fpsBtnEl) {
+      if (fpsBtnEl && showFps) {
         fpsBtnEl.textContent = fpsText;
-        fpsBtnEl.classList.toggle('is-off', !showFps);
+      }
+    }
+
+    // 7. v2.16 P1-6 低帧(<30 FPS)极速降载轻提示（非阻塞自动淡出）
+    if (perfToastEl) {
+      var pToastVisible = !!(state.perf && state.perf.criticalToastTimer > 0 && state.perf.criticalToastText);
+      var pToastKey = pToastVisible ? state.perf.criticalToastText : '';
+      if (pToastKey !== lastPerfToastKey) {
+        lastPerfToastKey = pToastKey;
+        perfToastEl.classList.toggle('is-hidden', !pToastVisible);
+        if (pToastVisible) {
+          perfToastEl.textContent = state.perf.criticalToastText;
+        }
       }
     }
   }
@@ -1049,7 +1068,7 @@
       onReturnToLobbyCb = cbs.onReturnToLobby || null;
       onUpdateSettingsCb = cbs.onUpdateSettings || null;
       lastUiStateRef = state;
-      showFps = state && state.settings ? state.settings.showFps !== false : Game.CONFIG.HUD.DEFAULT_SHOW_FPS;
+      showFps = state && state.settings ? state.settings.showFps === true : !!(Game.CONFIG.HUD && Game.CONFIG.HUD.DEFAULT_SHOW_FPS);
       if (state && state.settings && state.settings.muted && Game.Audio && !Game.Audio.isMuted()) {
         Game.Audio.toggleMuted();
       }
@@ -1087,6 +1106,7 @@
       onboardingUltEl = document.getElementById('onboarding-ult-bubble');
       onboardingLaserEl = document.getElementById('onboarding-laser-hint');
       stageBufferBannerEl = document.getElementById('stage-buffer-banner');
+      perfToastEl = document.getElementById('perf-toast');
       var onbCfg = Game.CONFIG.ONBOARDING;
       if (onbCfg) {
         if (onboardingMoveEl && onbCfg.MOVE_TIP_TEXT) {
@@ -1141,9 +1161,34 @@
       openSettingsBtnEl = document.getElementById('btn-open-settings');
       lobbyVersionTagEl = document.getElementById('lobby-version-tag');
       settingsVersionTagEl = document.getElementById('settings-version-tag');
-      var fullVerStr = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.15'));
+      var fullVerStr = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.16'));
       if (lobbyVersionTagEl) lobbyVersionTagEl.textContent = fullVerStr;
       if (settingsVersionTagEl) settingsVersionTagEl.textContent = fullVerStr + ' · 本地保存';
+
+      // v2.16 P1-1：按浏览器地址栏/底栏高度（visualViewport）动态重排 HUD 与安全区偏移
+      function syncViewportSafeInsets() {
+        var frameNode = document.getElementById('game-frame');
+        if (!frameNode || !frameNode.style || typeof frameNode.style.setProperty !== 'function') return;
+        var vv = window.visualViewport;
+        var topGap = 0;
+        var botGap = 0;
+        if (vv && vv.height > 0) {
+          topGap = Math.max(0, Math.round(vv.offsetTop || 0));
+          botGap = Math.max(0, Math.round((window.innerHeight || vv.height) - vv.height - (vv.offsetTop || 0)));
+          if (botGap > 96) botGap = 0; // 忽略虚拟键盘高度，仅补偿浏览器底栏/手势区
+        }
+        frameNode.style.setProperty('--vv-top-offset', topGap + 'px');
+        frameNode.style.setProperty('--vv-bottom-offset', botGap + 'px');
+      }
+      if (Game.CONFIG && Game.CONFIG.DISPLAY && Game.CONFIG.DISPLAY.SYNC_VISUAL_VIEWPORT !== false) {
+        syncViewportSafeInsets();
+        if (window.visualViewport && window.visualViewport.addEventListener) {
+          window.visualViewport.addEventListener('resize', syncViewportSafeInsets);
+          window.visualViewport.addEventListener('scroll', syncViewportSafeInsets);
+        }
+        window.addEventListener('resize', syncViewportSafeInsets);
+        window.addEventListener('orientationchange', syncViewportSafeInsets);
+      }
 
       shopModalEl = document.getElementById('shop-modal');
       shopGoldBalanceEl = document.getElementById('shop-gold-balance');
@@ -2589,7 +2634,7 @@
         }
       }
       if (lobbyVersionTagEl) {
-        lobbyVersionTagEl.textContent = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.15'));
+        lobbyVersionTagEl.textContent = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.16'));
       }
       if (readyStartBtnEl) {
         readyStartBtnEl.textContent = '开始第 ' + curStage + ' 关';
@@ -2749,6 +2794,21 @@
     selectUpgradeByIndex: selectUpgradeByIndex,
     getActiveChoices: function () {
       return activeChoices ? activeChoices.slice() : [];
+    },
+    tryAutoFullscreen: function () {
+      if (autoFullscreenAttempted) return false;
+      autoFullscreenAttempted = true;
+      try {
+        var docEl = document.documentElement;
+        if (!document.fullscreenElement && docEl && docEl.requestFullscreen) {
+          var p = docEl.requestFullscreen();
+          if (p && p.catch) p.catch(function () {});
+          return true;
+        }
+      } catch (err) {
+        // 静默降级至动态安全区重排
+      }
+      return false;
     },
 
     showPauseModal: function (state) {

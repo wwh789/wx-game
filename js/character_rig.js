@@ -241,8 +241,10 @@
             slot.tintedBytes = 0;
           }
         }
-        // v2.15 P0-3：小怪 onload 一次性离屏烘焙亮色高对比轮廓描边（零每帧 ctx.filter / 零 shadowBlur）
-        if (slot.spec && !slot.spec.isHero && cfg.ENEMY_OUTLINE_ENABLED !== false && cfg.ENEMY_OUTLINE_COLORS && cfg.ENEMY_OUTLINE_COLORS[slot.key]) {
+        // v2.16 P1-5：小怪 onload 一次性离屏烘焙高亮度外描边（熔岩/虚空暗地专属提亮描边色，零每帧 ctx.filter）
+        var themeOverrides = cfg.THEME_ENEMY_OUTLINE_OVERRIDES && activeThemeKey ? cfg.THEME_ENEMY_OUTLINE_OVERRIDES[activeThemeKey] : null;
+        var enemyOutlineCol = (themeOverrides && themeOverrides[slot.key]) || (cfg.ENEMY_OUTLINE_COLORS && cfg.ENEMY_OUTLINE_COLORS[slot.key]);
+        if (slot.spec && !slot.spec.isHero && cfg.ENEMY_OUTLINE_ENABLED !== false && enemyOutlineCol) {
           try {
             var baseSrcE = slot.tintedCanvas || img;
             var eow = img.naturalWidth;
@@ -259,9 +261,9 @@
               if (esctx) {
                 esctx.drawImage(baseSrcE, 0, 0);
                 esctx.globalCompositeOperation = 'source-in';
-                esctx.fillStyle = cfg.ENEMY_OUTLINE_COLORS[slot.key];
+                esctx.fillStyle = enemyOutlineCol;
                 esctx.fillRect(0, 0, eow, eoh);
-                var eOff = Math.max(1.5, Math.round(slot.frameW * 0.026));
+                var eOff = Math.max(2, Math.round(slot.frameW * (cfg.ENEMY_OUTLINE_OFFSET_RATIO || 0.032)));
                 var eDirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-0.72, -0.72], [0.72, -0.72], [-0.72, 0.72], [0.72, 0.72]];
                 for (var edi = 0; edi < eDirs.length; edi++) {
                   eoctx.drawImage(esil, eDirs[edi][0] * eOff, eDirs[edi][1] * eOff);
@@ -763,13 +765,15 @@
 
     var footY = drawY + r * 0.68;
 
-    // 1. 脚底接地阴影（高对比脉冲危险红圈位于最高战斗危险层 renderLayer6bEnemyDangerTelegraphs）
-    c.save();
-    c.fillStyle = 'rgba(4, 6, 14, 0.54)';
-    c.beginPath();
-    c.ellipse(sx, sy + r * 0.68, r * 1.06, r * 0.42, 0, 0, TWO_PI);
-    c.fill();
-    c.restore();
+    // 1. 脚底接地阴影（v2.16 P1-6：FPS < 30 极速降载关全部阴影）
+    if (!(state && state.perf && state.perf.criticalLowFpsMode)) {
+      c.save();
+      c.fillStyle = 'rgba(4, 6, 14, 0.54)';
+      c.beginPath();
+      c.ellipse(sx, sy + r * 0.68, r * 1.06, r * 0.42, 0, 0, TWO_PI);
+      c.fill();
+      c.restore();
+    }
 
     // 第 2 关（幽影回廊）暗紫精英外光晕
     var hideDecorAura = skipOuterGlow || !!(state && state.perf && state.perf.highDensityMode);

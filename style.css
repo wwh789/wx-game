@@ -76,11 +76,11 @@ body {
   transition: width 0.12s ease-out;
 }
 
-/* ---- 顶部基础 HUD（v2.15：安全区适配 + 小字放大粗描边保可读 + 战斗内全屏入口） ---- */
+/* ---- 顶部基础 HUD（v2.16：安全区+浏览器栏动态重排 + 小字放大粗描边 + 玩家版隐藏 FPS） ---- */
 #top-hud {
   position: absolute;
   top: 10px;
-  top: calc(10px + env(safe-area-inset-top, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px) + var(--vv-top-offset, 0px));
   left: max(8px, env(safe-area-inset-left, 0px));
   right: max(8px, env(safe-area-inset-right, 0px));
   display: flex;
@@ -288,6 +288,10 @@ body {
   text-shadow: -1px -1px 0 rgba(0, 0, 0, 0.9), 1px -1px 0 rgba(0, 0, 0, 0.9), -1px 1px 0 rgba(0, 0, 0, 0.9), 1px 1px 0 rgba(0, 0, 0, 0.9);
 }
 
+.hud-fps-btn.is-hidden {
+  display: none;
+}
+
 .hud-fs-btn {
   color: #ffe29a;
   border-color: rgba(255, 212, 114, 0.42);
@@ -320,14 +324,14 @@ body {
   display: block;
 }
 
-/* ---- 底部左侧技能栏（v2.13：上移至安全区 32px+，避开移动端手势条与底部工具栏，严格限宽留足大招区） ---- */
+/* ---- 底部左侧技能栏（v2.16 P2：放大图标与高对比等级角标 + 动态浏览器底栏安全区） ---- */
 #skill-bar-wrap {
   position: absolute;
-  left: 10px;
+  left: max(10px, env(safe-area-inset-left, 0px));
   bottom: 32px;
-  bottom: calc(32px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(32px + env(safe-area-inset-bottom, 0px) + var(--vv-bottom-offset, 0px));
   width: auto;
-  max-width: calc(100% - 108px);
+  max-width: calc(100% - 104px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -381,21 +385,22 @@ body {
 }
 
 .skill-slot {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4.5px;
-  padding: 4px 6.5px 4px 5px;
-  border-radius: 8px;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(14, 20, 34, 0.90);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+  gap: 5px;
+  padding: 4px 7px 4px 5px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  background: rgba(14, 20, 34, 0.92);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.46);
   flex-shrink: 0;
   pointer-events: auto;
 }
 
 .skill-icon {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -411,19 +416,26 @@ body {
 .skill-meta {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  line-height: 1.15;
+  gap: 2px;
+  line-height: 1.1;
 }
 
 .skill-name {
-  color: #f6f8ff;
-  font: 600 10px/1.15 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f8faff;
+  font: 700 10.5px/1.15 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-shadow: -1px -1px 0 rgba(0, 0, 0, 0.9), 1px -1px 0 rgba(0, 0, 0, 0.9), -1px 1px 0 rgba(0, 0, 0, 0.9), 1px 1px 0 rgba(0, 0, 0, 0.9);
   white-space: nowrap;
 }
 
 .skill-lv {
-  color: #ffe7a3;
-  font: 700 9px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  display: inline-block;
+  align-self: flex-start;
+  padding: 1px 4.5px;
+  border-radius: 4px;
+  background: rgba(10, 12, 24, 0.88);
+  border: 1px solid rgba(255, 224, 132, 0.56);
+  color: #ffea9c;
+  font: 800 10.5px/1.05 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: nowrap;
 }
 
@@ -1357,16 +1369,18 @@ body {
   color: #fff4d2;
 }
 
-/* ---- v2.15 P1 瘦身形态进化金色胶囊（<=40px，不挡 Boss 血条与上半屏） ---- */
+/* ---- v2.16 P1 瘦身形态进化金色胶囊（严格 <=40px，不挡 Boss 血条与上半屏） ---- */
 #evolution-banner {
   position: absolute;
   top: 44px;
-  top: calc(44px + env(safe-area-inset-top, 0px));
+  top: calc(44px + env(safe-area-inset-top, 0px) + var(--vv-top-offset, 0px));
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
   max-width: calc(100% - 24px);
-  padding: 4px 12px 5px;
+  max-height: 40px;
+  overflow: hidden;
+  padding: 3px 10px 3.5px;
   border-radius: 999px;
   background: linear-gradient(90deg, rgba(46, 30, 8, 0.92) 0%, rgba(68, 44, 12, 0.95) 50%, rgba(46, 30, 8, 0.92) 100%);
   border: 1.5px solid rgba(255, 224, 118, 0.92);
@@ -1635,10 +1649,10 @@ body {
   }
 
   #skill-bar-wrap {
-    left: 8px;
+    left: max(8px, env(safe-area-inset-left, 0px));
     bottom: 34px;
-    bottom: calc(34px + env(safe-area-inset-bottom, 0px));
-    max-width: calc(100% - 104px);
+    bottom: calc(34px + env(safe-area-inset-bottom, 0px) + var(--vv-bottom-offset, 0px));
+    max-width: calc(100% - 98px);
     gap: 3px;
   }
 
@@ -1652,18 +1666,18 @@ body {
   }
 
   #skill-bar {
-    gap: 3px;
+    gap: 3.5px;
   }
 
   .skill-slot {
-    padding: 3px 5px 3px 4.5px;
-    gap: 3px;
-    border-radius: 7px;
+    padding: 3.5px 5.5px 3.5px 4.5px;
+    gap: 3.5px;
+    border-radius: 8px;
   }
 
   .skill-icon {
-    width: 19px;
-    height: 19px;
+    width: 23px;
+    height: 23px;
   }
 
   .skill-name {
@@ -1672,14 +1686,15 @@ body {
   }
 
   .skill-lv {
-    font-size: 9.5px;
+    padding: 1px 4px;
+    font-size: 10px;
     text-shadow: -1px -1px 0 rgba(0, 0, 0, 0.9), 1px -1px 0 rgba(0, 0, 0, 0.9), -1px 1px 0 rgba(0, 0, 0, 0.9), 1px 1px 0 rgba(0, 0, 0, 0.9);
   }
 
   #btn-ultimate {
-    right: 10px;
+    right: max(10px, env(safe-area-inset-right, 0px));
     bottom: 34px;
-    bottom: calc(34px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(34px + env(safe-area-inset-bottom, 0px) + var(--vv-bottom-offset, 0px));
     width: 68px;
     height: 68px;
   }
@@ -4286,6 +4301,33 @@ body {
 .result-double-btn.is-hidden {
   display: none;
 }
+
+/* v2.16 P1-6 低帧(<30 FPS)自动流畅降载非阻塞轻提示 */
+.perf-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(114px + env(safe-area-inset-bottom, 0px) + var(--vv-bottom-offset, 0px));
+  transform: translateX(-50%);
+  max-width: calc(100% - 28px);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(24, 18, 10, 0.92);
+  border: 1px solid rgba(255, 212, 102, 0.72);
+  color: #ffe8a3;
+  font: 700 10.5px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 16;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
+}
+
+.perf-toast.is-hidden {
+  display: none;
+}
+
+
 
 
 

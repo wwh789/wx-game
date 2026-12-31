@@ -31,6 +31,7 @@
   // 对象池与空间哈希网格
   var enemyPool = null;
   var projectilePool = null;
+  var bossProjectilePool = null;
   var groundEffectPool = null;
   var groundZonePool = null;
   var meteorPool = null;
@@ -101,7 +102,9 @@
     var cfg = Game.CONFIG;
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
     var cap = cfg.POOL.PARTICLE_HARD_CAP || cfg.POOL.PARTICLE_INITIAL_CAPACITY;
-    if (severeLowFpsMode && hdCfg && hdCfg.SEVERE_PARTICLE_HARD_CAP > 0) {
+    if (criticalLowFpsMode && hdCfg && hdCfg.CRITICAL_PARTICLE_HARD_CAP > 0) {
+      cap = Math.min(cap, hdCfg.CRITICAL_PARTICLE_HARD_CAP);
+    } else if (severeLowFpsMode && hdCfg && hdCfg.SEVERE_PARTICLE_HARD_CAP > 0) {
       cap = Math.min(cap, hdCfg.SEVERE_PARTICLE_HARD_CAP);
     } else if (ultraDensityMode && hdCfg && hdCfg.ULTRA_PARTICLE_HARD_CAP > 0) {
       cap = Math.min(cap, hdCfg.ULTRA_PARTICLE_HARD_CAP);
@@ -124,6 +127,7 @@
 
   var ultraDensityMode = false;
   var severeLowFpsMode = false;
+  var criticalLowFpsMode = false;
   var mobilePerfMode = false;
   var bossActiveMode = false;
 
@@ -132,7 +136,8 @@
     var hdCfg = cfg.HIGH_DENSITY_GUARD;
     var activeEnemies = enemyPool ? enemyPool.activeCount : 0;
     var bossActive = !!(state && state.boss && state.boss.active && !state.boss.defeated);
-    var isSevere = !!(state && state.perf && state.perf.severeLowFpsMode);
+    var isCritical = !!(state && state.perf && state.perf.criticalLowFpsMode);
+    var isSevere = isCritical || !!(state && state.perf && state.perf.severeLowFpsMode);
     var isMob = !!(state && state.perf && state.perf.isMobile);
     var threshold = hdCfg && hdCfg.ENEMY_COUNT_THRESHOLD !== undefined ? hdCfg.ENEMY_COUNT_THRESHOLD : 40;
     var ultraThreshold = hdCfg && hdCfg.ULTRA_DENSITY_THRESHOLD !== undefined ? hdCfg.ULTRA_DENSITY_THRESHOLD : 80;
@@ -148,6 +153,7 @@
     highDensityMode = active;
     ultraDensityMode = ultra;
     severeLowFpsMode = isSevere;
+    criticalLowFpsMode = isCritical;
     mobilePerfMode = isMob;
     bossActiveMode = bossActive;
 
@@ -356,6 +362,26 @@
       target.dmgMult *= lateDamageBase + (1 - lateDamageBase) * lateT;
     }
 
+    // v2.16 P0：第 6~8 关 Boss 前分段承伤平滑（75~115s 0.86x、115~150s 0.78x）+ 复活后 16s 过渡保护，确保复活必见 Boss
+    var hsCurve = dynCfg && dynCfg.HIGH_STAGE_PREBOSS_CURVE;
+    var bossSpawnedNow = !!(state && state.boss && state.boss.spawned);
+    if (
+      hsCurve &&
+      hsCurve.ENABLED &&
+      !bossSpawnedNow &&
+      stageNum >= (hsCurve.START_STAGE || 6) &&
+      stageNum <= (hsCurve.END_STAGE || 8)
+    ) {
+      if (elapsed >= (hsCurve.LATE_START_SEC || 115)) {
+        target.dmgMult *= (hsCurve.LATE_DAMAGE_MULT || 0.78);
+      } else if (elapsed >= (hsCurve.MID_START_SEC || 75)) {
+        target.dmgMult *= (hsCurve.MID_DAMAGE_MULT || 0.86);
+      }
+      if (state && state.combat && (state.combat.postReviveBridgeTimer || 0) > 0) {
+        target.dmgMult *= (hsCurve.POST_REVIVE_BRIDGE_DAMAGE_MULT || 0.76);
+      }
+    }
+
     return target;
   }
 
@@ -405,6 +431,129 @@
   }
 
   // ---- 对象池工厂与重置函数 ----
+
+  function createBossProjectile() {
+    return {
+      active: false,
+      _poolIndex: -1,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      speed: 220,
+      radius: 9.5,
+      damage: 11,
+      life: 0,
+      maxLife: 3.8,
+      isHoming: false,
+      homingTimer: 0
+    };
+  }
+
+  function resetBossProjectile(bp) {
+    bp.x = 0;
+    bp.y = 0;
+    bp.vx = 0;
+    bp.vy = 0;
+    bp.speed = 220;
+    bp.radius = 9.5;
+    bp.damage = 11;
+    bp.life = 0;
+    bp.maxLife = 3.8;
+    bp.isHoming = false;
+    bp.homingTimer = 0;
+  }
+
+  function clearBossProjectiles() {
+    if (!bossProjectilePool) return;
+    bossProjectilePool.releaseAll();
+  }
+
+  function spawnBossVolley(bossEntity, state) {
+    if (!bossProjectilePool || !bossEntity || !state || !state.player) return;
+    var bpCfg = Game.CONFIG.BOSS && Game.CONFIG.BOSS.PROJECTILES;
+    if (!bpCfg || !bpCfg.ENABLED) return;
+    var isP2 = bossEntity.bossPhase >= 2 || !!(state.boss && state.boss.phase >= 2);
+    var count = isP2 ? (bpCfg.VOLLEY_COUNT_P2 || 5) : (bpCfg.VOLLEY_COUNT_P1 || 3);
+    var speed = isP2 ? (bpCfg.SPEED_P2 || 255) : (bpCfg.SPEED_P1 || 225);
+    var spread = bpCfg.FAN_SPREAD_RAD || 0.34;
+    var stageNum = (state.meta && state.meta.currentStage) || 1;
+    var stageMult = 1 + Math.max(0, stageNum - 1) * (bpCfg.STAGE_DAMAGE_STEP || 0.04);
+    var dmg = Math.max(1, Math.round((bpCfg.BASE_DAMAGE || 11) * stageMult));
+    if (isP2 && stageNum >= 6 && Game.CONFIG.BOSS.PHASE2 && Game.CONFIG.BOSS.PHASE2.HIGH_STAGE_DAMAGE_MULT > 0) {
+      dmg = Math.max(1, Math.round(dmg * Game.CONFIG.BOSS.PHASE2.HIGH_STAGE_DAMAGE_MULT));
+    }
+
+    var dx = state.player.x - bossEntity.x;
+    var dy = state.player.y - bossEntity.y;
+    var baseAng = Math.atan2(dy, dx);
+    var midIdx = (count - 1) * 0.5;
+    for (var i = 0; i < count; i++) {
+      if (bossProjectilePool.activeCount >= (Game.CONFIG.POOL.BOSS_PROJECTILE_INITIAL_CAPACITY || 28)) {
+        break;
+      }
+      var offsetIdx = i - midIdx;
+      var ang = baseAng + offsetIdx * spread;
+      var bp = bossProjectilePool.acquire();
+      bp.x = bossEntity.x + Math.cos(ang) * (bossEntity.radius * 0.65);
+      bp.y = bossEntity.y + Math.sin(ang) * (bossEntity.radius * 0.65);
+      bp.speed = speed;
+      bp.vx = Math.cos(ang) * speed;
+      bp.vy = Math.sin(ang) * speed;
+      bp.radius = bpCfg.RADIUS || 9.5;
+      bp.damage = dmg;
+      bp.life = bpCfg.LIFE_SECONDS || 3.8;
+      bp.maxLife = bp.life;
+      bp.isHoming = isP2 && Math.abs(offsetIdx) < 0.01;
+      bp.homingTimer = bp.isHoming ? (bpCfg.HOMING_DURATION || 1.40) : 0;
+    }
+    spawnSparkBurst(bossEntity.x, bossEntity.y, 6, bpCfg.MID_COLOR || '#FF4B8B', 70, 170, true);
+  }
+
+  function updateBossProjectiles(dt, state) {
+    if (!bossProjectilePool || bossProjectilePool.activeCount === 0 || !state || !state.player) return;
+    var bpCfg = (Game.CONFIG.BOSS && Game.CONFIG.BOSS.PROJECTILES) || {};
+    var turnRate = bpCfg.HOMING_TURN_RATE || 1.35;
+    var p = state.player;
+    var hurtR = (Game.CONFIG.PLAYER.RADIUS || 22) - (Game.CONFIG.PLAYER.HURT_RADIUS_MARGIN || 3);
+    var items = bossProjectilePool.items;
+    for (var i = bossProjectilePool.activeCount - 1; i >= 0; i--) {
+      var bp = items[i];
+      bp.life -= dt;
+      if (bp.life <= 0) {
+        bossProjectilePool.release(bp);
+        continue;
+      }
+      if (bp.isHoming && bp.homingTimer > 0) {
+        bp.homingTimer -= dt;
+        var curAng = Math.atan2(bp.vy, bp.vx);
+        var tgtAng = Math.atan2(p.y - bp.y, p.x - bp.x);
+        var diff = tgtAng - curAng;
+        while (diff > Math.PI) diff -= TWO_PI;
+        while (diff < -Math.PI) diff += TWO_PI;
+        var maxTurn = turnRate * dt;
+        if (diff > maxTurn) diff = maxTurn;
+        else if (diff < -maxTurn) diff = -maxTurn;
+        var nextAng = curAng + diff;
+        bp.vx = Math.cos(nextAng) * bp.speed;
+        bp.vy = Math.sin(nextAng) * bp.speed;
+      }
+      bp.x += bp.vx * dt;
+      bp.y += bp.vy * dt;
+
+      var dx = bp.x - p.x;
+      var dy = bp.y - p.y;
+      var hitR = hurtR + bp.radius;
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        var didHit = applyPlayerDamage(bp.damage, state, true);
+        if (didHit && state.boss) {
+          state.boss.playerDamageTaken = (state.boss.playerDamageTaken || 0) + bp.damage;
+        }
+        spawnSparkBurst(bp.x, bp.y, 5, bpCfg.MID_COLOR || '#FF4B8B', 75, 175, true);
+        bossProjectilePool.release(bp);
+      }
+    }
+  }
 
   function createEnemy() {
     return {
@@ -1958,6 +2107,7 @@
     bossEntity.secDamageAccum = 0;
     bossEntity.phase2ArmorTimer = 0;
     bossEntity.exposeTimer = 0;
+    bossEntity.barrageCooldown = (bossCfg.PROJECTILES && bossCfg.PROJECTILES.INITIAL_COOLDOWN) || 2.6;
     bossEntity.x = state.player.x;
     bossEntity.y = state.player.y + bossCfg.SPAWN_OFFSET_Y;
 
@@ -2779,6 +2929,34 @@
         state.player.invulnTimer = Math.max(state.player.invulnTimer, ewCfg.LATE_MID_SUPPLY_SHIELD_SECONDS || 1.4);
         spawnGroundEffect('reviveWave', state.player.x, state.player.y, 125, 0.34);
         spawnFloatingText(state.player.x, state.player.y - 30, '🐟 决战前续航补给！', 'heal', 0, 0);
+      }
+    }
+
+    // v2.16 P0：第 6~8 关 Boss 前固定回复点（80s / 110s / 134s 必刷小鱼干与短护盾，治真机第 8 关 02:13 暴毙）
+    var hsSup = ewCfg.HIGH_STAGE_FIXED_SUPPLIES;
+    var curStageSup = (state && state.meta && state.meta.currentStage) || 1;
+    if (hsSup && hsSup.ENABLED && curStageSup >= (hsSup.START_STAGE || 6) && state.player) {
+      var hsTimes = hsSup.TIMES || [];
+      if (!state.eliteWaves.hsSupplyMask) state.eliteWaves.hsSupplyMask = 0;
+      for (var hsi = 0; hsi < hsTimes.length; hsi++) {
+        var hsBit = 1 << hsi;
+        if ((state.eliteWaves.hsSupplyMask & hsBit) !== 0) continue;
+        if (elapsed >= hsTimes[hsi]) {
+          state.eliteWaves.hsSupplyMask |= hsBit;
+          var hsRatio = state.player.maxHp > 0 ? state.player.hp / state.player.maxHp : 1;
+          if (hsRatio < (hsSup.HP_THRESHOLD || 0.80)) {
+            var hsCnt = hsSup.FISH_COUNT || 2;
+            var hsAmt = (hsSup.FISH_HEAL_AMOUNT || 26) + (getTalentMilestoneBonuses(state).fishHealBonus || 0);
+            for (var hfi = 0; hfi < hsCnt; hfi++) {
+              var hAng = hfi * Math.PI + 0.6;
+              var hPtn = spawnPotion(state.player.x + Math.cos(hAng) * 28, state.player.y + Math.sin(hAng) * 24, { kind: 'fish', healAmount: hsAmt });
+              if (hPtn) hPtn.magnetized = true;
+            }
+            state.player.invulnTimer = Math.max(state.player.invulnTimer, hsSup.SHIELD_SECONDS || 1.4);
+            spawnGroundEffect('reviveWave', state.player.x, state.player.y, 145, 0.38);
+            spawnFloatingText(state.player.x, state.player.y - 34, '🐟 高压补给 ×' + hsCnt + '！', 'heal', 0, 0);
+          }
+        }
       }
     }
 
@@ -4935,11 +5113,28 @@
       state.revive.usedCount += 1;
     }
 
-    // v2.15 P0-2：复活恢复 50% 血 + 3 秒无敌 + 清怪/清影卫/清冲锋预警（不做无脑满血重置）
+    // v2.15 P0-2：复活恢复 50% 血 + 3 秒无敌 + 清怪/清影卫/清冲锋预警/清 Boss 弹幕
     var restoreRatio = (revCfg.HP_RESTORE_RATIO > 0 && revCfg.HP_RESTORE_RATIO <= 1) ? revCfg.HP_RESTORE_RATIO : 0.50;
     player.hp = Math.max(1, Math.round(player.maxHp * restoreRatio));
     player.invulnTimer = Math.max(player.invulnTimer || 0, revCfg.INVULN_DURATION);
     player.hitFlashTimer = 0;
+    clearBossProjectiles();
+
+    // v2.16 P0：第 6~8 关 Boss 前复活开启 16s 承伤平滑过渡 + 补 1 条磁吸小鱼干，确保复活后稳见 Boss
+    var revStageNum = (state && state.meta && state.meta.currentStage) || 1;
+    var hsCurveR = Game.CONFIG.DYNAMIC_DIFFICULTY && Game.CONFIG.DYNAMIC_DIFFICULTY.HIGH_STAGE_PREBOSS_CURVE;
+    if (
+      hsCurveR &&
+      hsCurveR.ENABLED &&
+      revStageNum >= (hsCurveR.START_STAGE || 6) &&
+      !(state.boss && state.boss.spawned)
+    ) {
+      if (state.combat) {
+        state.combat.postReviveBridgeTimer = hsCurveR.POST_REVIVE_BRIDGE_SECONDS || 16.0;
+      }
+      var revFish = spawnPotion(player.x + 26, player.y - 18, { kind: 'fish', healAmount: 26 });
+      if (revFish) revFish.magnetized = true;
+    }
 
     // 播放复活净场扩散波纹与光粒
     spawnGroundEffect('reviveWave', player.x, player.y, revCfg.WAVE_RADIUS, revCfg.WAVE_DURATION);
@@ -5111,7 +5306,10 @@
             contactDmg = Math.max(1, Math.round(contactDmg * p2CfgD.HIGH_STAGE_DAMAGE_MULT));
           }
         }
-        applyPlayerDamage(contactDmg, state, isBoss);
+        var hitContact = applyPlayerDamage(contactDmg, state, isBoss);
+        if (hitContact && isBoss && state.boss) {
+          state.boss.playerDamageTaken = (state.boss.playerDamageTaken || 0) + contactDmg;
+        }
       }
 
       var moveVx = 0;
@@ -5119,13 +5317,26 @@
       var sepResist = isBoss ? sepCfg.BOSS_RESIST_SCALE : 1;
 
       if (isBoss) {
-        // 关底 Boss「暗影猫王」AI：稳步追击 + 周期性蓄力画宽阔红线高速冲锋
+        // 关底 Boss AI：稳步追击 + 周期性远程暗影弹幕（P1 扇形 / P2 含轻追踪矢）+ 蓄力红线高速冲锋
         if (e.aiState === AI_STATE.CHASE) {
           moveVx = dirPX * e.speed * speedMult;
           moveVy = dirPY * e.speed * speedMult;
 
           if (e.chargeCooldown > 0) {
             e.chargeCooldown -= dt;
+          }
+          if (e.barrageCooldown === undefined) {
+            e.barrageCooldown = (bossCfg.PROJECTILES && bossCfg.PROJECTILES.INITIAL_COOLDOWN) || 2.6;
+          }
+          if (e.barrageCooldown > 0) {
+            e.barrageCooldown -= dt;
+          }
+          if (e.barrageCooldown <= 0 && bossCfg.PROJECTILES && bossCfg.PROJECTILES.ENABLED) {
+            spawnBossVolley(e, state);
+            var isP2Bar = e.bossPhase >= 2 || !!(state.boss && state.boss.phase >= 2);
+            e.barrageCooldown = isP2Bar
+              ? (bossCfg.PROJECTILES.COOLDOWN_P2 || 3.0)
+              : (bossCfg.PROJECTILES.COOLDOWN_P1 || 3.8);
           }
 
           if (
@@ -5150,6 +5361,16 @@
           e.aiTimer -= dt;
           var bWindupDur = bossChargeCfg.WINDUP_DURATION;
           e.telegraphProgress = bWindupDur > 0 ? Math.min(1, 1 - Math.max(0, e.aiTimer) / bWindupDur) : 1;
+          // v2.16 P1-2：蓄力前 42% 温和追踪主角位置，后 58% 锁定红线保留公平走位空间
+          var trackCut = bossChargeCfg.TRACK_PLAYER_UNTIL_PROGRESS || 0.42;
+          if (e.telegraphProgress < trackCut && distP > 10) {
+            var trackBlend = Math.min(1, dt * 4.8);
+            var nxD = e.chargeDirX + (dirPX - e.chargeDirX) * trackBlend;
+            var nyD = e.chargeDirY + (dirPY - e.chargeDirY) * trackBlend;
+            var nLenD = Math.hypot(nxD, nyD) || 1;
+            e.chargeDirX = nxD / nLenD;
+            e.chargeDirY = nyD / nLenD;
+          }
           e.telegraphStartX = e.x;
           e.telegraphStartY = e.y;
           e.telegraphEndX = e.x + e.chargeDirX * bossDashTotalDist;
@@ -6108,6 +6329,7 @@
 
       enemyPool = new Game.ObjectPool(createEnemy, resetEnemy, poolCfg.ENEMY_INITIAL_CAPACITY);
       projectilePool = new Game.ObjectPool(createProjectile, resetProjectile, poolCfg.PROJECTILE_INITIAL_CAPACITY);
+      bossProjectilePool = new Game.ObjectPool(createBossProjectile, resetBossProjectile, poolCfg.BOSS_PROJECTILE_INITIAL_CAPACITY || 28);
       groundEffectPool = new Game.ObjectPool(createGroundEffect, resetGroundEffect, poolCfg.GROUND_EFFECT_INITIAL_CAPACITY);
       groundZonePool = new Game.GroundZonePool(poolCfg.GROUND_ZONE_MAX_CAPACITY);
       meteorPool = new Game.ObjectPool(createMeteor, resetMeteor, poolCfg.METEOR_INITIAL_CAPACITY);
@@ -6219,6 +6441,7 @@
           state.progression.upgradeAuditLog = [];
           state.progression.upgradeAuditViolations = 0;
         }
+        if (bossProjectilePool) bossProjectilePool.releaseAll();
         if (state.boss) {
           var scaledBossHp = Math.round(Game.CONFIG.BOSS.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1));
           state.boss.name = stageCfg ? stageCfg.bossName : Game.CONFIG.BOSS.NAME;
@@ -6232,6 +6455,7 @@
           state.boss.phase = 1;
           state.boss.hp = scaledBossHp;
           state.boss.maxHp = scaledBossHp;
+          state.boss.playerDamageTaken = 0;
           state.boss.bannerTitle = '';
           state.boss.bannerSubtitle = '';
           state.boss.bannerTimer = 0;
@@ -6258,11 +6482,12 @@
           state.evolution.bannerTimer = 0;
         }
         state.synergies = { stormFlame: false, frostBlade: false, bladeChakram: false, starLotus: false };
-        state.eliteWaves = { triggeredMask: 0, bossEscortSpawned: false };
+        state.eliteWaves = { triggeredMask: 0, bossEscortSpawned: false, hsSupplyMask: 0 };
         if (state.combat) {
           state.combat.bossReinforceTimer = undefined;
           state.combat.spawnTelemetry = null;
           state.combat.eliteChestsDropped = 0;
+          state.combat.postReviveBridgeTimer = 0;
         }
         var sbReset = getStarMilestoneBonuses(state);
         if (state.weapons && sbReset.startSwordLv > (state.weapons.orbitSword || 0)) {
@@ -6281,6 +6506,9 @@
       if (lowHpFishCooldown > 0) {
         lowHpFishCooldown -= dt;
         if (lowHpFishCooldown < 0) lowHpFishCooldown = 0;
+      }
+      if (state && state.combat && state.combat.postReviveBridgeTimer > 0) {
+        state.combat.postReviveBridgeTimer = Math.max(0, state.combat.postReviveBridgeTimer - dt);
       }
       if (state && state.boss && state.boss.active && state.boss.entity && state.boss.entity.active) {
         var bEnt = state.boss.entity;
@@ -6312,6 +6540,7 @@
       updateGroundZones(dt, state);
       updateEnemyStatusEffects(dt, state);
       updateEnemies(dt, state);
+      updateBossProjectiles(dt, state);
       updateExpGems(dt, state);
       updatePotions(dt, state);
       updateChests(dt, state);
@@ -6415,6 +6644,7 @@
 
     getEnemyPool: function () { return enemyPool; },
     getProjectilePool: function () { return projectilePool; },
+    getBossProjectilePool: function () { return bossProjectilePool; },
     getGroundEffectPool: function () { return groundEffectPool; },
     getGroundZonePool: function () { return groundZonePool; },
     getMeteorPool: function () { return meteorPool; },

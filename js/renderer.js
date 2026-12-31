@@ -50,6 +50,7 @@
   var frameIsMobile = false;
   var frameIsLowPerf = false;
   var frameSevereLowPerf = false;
+  var frameCriticalLowPerf = false;
   var frameHasShake = false;
   var frameShakeX = 0;
   var frameShakeY = 0;
@@ -694,8 +695,9 @@
     var designH = cfg.DESIGN_HEIGHT;
     var targetAspect = designW / designH;
 
-    var winW = window.innerWidth;
-    var winH = window.innerHeight;
+    var vv = window.visualViewport;
+    var winW = (vv && vv.width > 0) ? Math.floor(vv.width) : window.innerWidth;
+    var winH = (vv && vv.height > 0) ? Math.floor(vv.height) : window.innerHeight;
     var cssW;
     var cssH;
 
@@ -804,11 +806,62 @@
       c.fillRect(-pad - offX, -pad - offY, w + pad * 2, h + pad * 2);
       c.restore();
 
-      // v2.15 P0-3 地面对比实测优选：柔和冷灰压纹幕（单次 fillRect 极低开销，拉开亮边小怪与地砖明暗对比）
+      // v2.16 P1-5 & P2 地面对比/熔炉暗地提亮降噪 + 世界坐标区域色差与装饰光斑（拉开暗地板与小怪/主角层次）
       var gcCfg = arena.GROUND_CONTRAST;
-      if (gcCfg && gcCfg.MODE === 'calm_dim_veil' && gcCfg.VEIL_COLOR) {
-        c.fillStyle = gcCfg.VEIL_COLOR;
-        c.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+      var curStageN = (stageEntry && stageEntry.stage) || (state && state.meta && state.meta.currentStage) || 1;
+      if (gcCfg) {
+        var isFurnace = gcCfg.FURNACE_STAGES && gcCfg.FURNACE_STAGES.indexOf(curStageN) !== -1;
+        if (isFurnace && gcCfg.FURNACE_LIFT_COLOR) {
+          c.fillStyle = gcCfg.FURNACE_LIFT_COLOR;
+          c.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+        } else if (gcCfg.MODE === 'calm_dim_veil' && gcCfg.VEIL_COLOR) {
+          c.fillStyle = gcCfg.VEIL_COLOR;
+          c.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+        }
+        // P2 地面层次：轻量世界坐标区域色差与装饰光斑（高帧/常规显示，重度降载自动跳过保帧）
+        var dpCfg = gcCfg.DECOR_PATCHES;
+        if (dpCfg && dpCfg.ENABLED && !frameSevereLowPerf && !frameCriticalLowPerf) {
+          var cellSz = dpCfg.CELL_SIZE || 224;
+          var cMinX = Math.floor((viewLeftP - cellSz) / cellSz);
+          var cMaxX = Math.ceil((viewLeftP + w + cellSz) / cellSz);
+          var cMinY = Math.floor((viewTopP - cellSz) / cellSz);
+          var cMaxY = Math.ceil((viewTopP + h + cellSz) / cellSz);
+          var accentCol = (stageEntry && stageEntry.portraitAccent) || '#8AEBFF';
+          c.save();
+          for (var cyi = cMinY; cyi <= cMaxY; cyi++) {
+            for (var cxi = cMinX; cxi <= cMaxX; cxi++) {
+              var hVal = ((cxi * 73856093) ^ (cyi * 19349663)) >>> 0;
+              var mod = hVal % 10;
+              if (mod >= 4) continue;
+              var wx = (cxi + 0.25 + ((hVal >> 4) & 7) * 0.07) * cellSz - viewLeftP;
+              var wy = (cyi + 0.25 + ((hVal >> 8) & 7) * 0.07) * cellSz - viewTopP;
+              if (wx < -120 || wx > w + 120 || wy < -120 || wy > h + 120) continue;
+              var rx = 46 + ((hVal >> 12) & 31);
+              var ry = rx * 0.62;
+              if (mod < 2) {
+                // 区域柔和暗暖色差块
+                c.globalAlpha = dpCfg.PATCH_ALPHA || 0.085;
+                c.fillStyle = isFurnace ? '#FF9852' : accentCol;
+                c.beginPath();
+                c.ellipse(wx, wy, rx * 1.25, ry * 1.15, 0, 0, TWO_PI);
+                c.fill();
+              } else {
+                // 地面微亮装饰光斑 + 浅环纹
+                c.globalAlpha = dpCfg.SPOT_ALPHA || 0.095;
+                c.fillStyle = isFurnace ? '#FFD288' : accentCol;
+                c.beginPath();
+                c.ellipse(wx, wy, rx * 0.42, ry * 0.42, 0, 0, TWO_PI);
+                c.fill();
+                c.strokeStyle = isFurnace ? '#FFB878' : accentCol;
+                c.lineWidth = 1.2;
+                c.beginPath();
+                c.ellipse(wx, wy, rx * 0.82, ry * 0.72, 0, 0, TWO_PI);
+                c.stroke();
+              }
+            }
+          }
+          c.restore();
+        }
       }
 
       var skipVig = !!(
@@ -2030,9 +2083,9 @@
     var count = pool.activeCount;
     var bossToDraw = null;
 
-    // Pass 4a：合并所有可见普通小怪阴影为单次填充（低帧或极限怪潮时自动省去普通小怪阴影批绘制以保 p95 < 20ms）
+    // Pass 4a：合并所有可见普通小怪阴影为单次填充（FPS < 30 极速降载 / 低帧 / 极限怪潮跳过阴影保帧）
     var shadowSkipThresh = (cfg.PERF_GUARD && cfg.PERF_GUARD.LOW_PERF_SKIP_ENEMY_SHADOW_THRESHOLD) || 36;
-    var skipEnemyShadows = frameUltraDensity || (!!(state && state.perf && state.perf.lowPerfMode) && count > shadowSkipThresh);
+    var skipEnemyShadows = frameCriticalLowPerf || frameUltraDensity || (!!(state && state.perf && state.perf.lowPerfMode) && count > shadowSkipThresh);
     if (!skipEnemyShadows) {
       c.fillStyle = enemyCfg.SHADOW_COLOR;
       c.beginPath();
@@ -2348,9 +2401,9 @@
     c.restore();
   }
 
-  // ---- 辅助：被冰霜新星减速的怪物通透冰晶外壳 + 白色高光斜切面（无 shadowBlur） ----
+  // ---- 辅助：被冰霜新星减速/冻伤的怪物半透明冰蓝罩（v2.16 P1-3：彻底去掉纯白实心块，保留完整怪物贴图纹理） ----
   function drawFrozenCrystalShell(c, cx, cy, r, seedId, isMax) {
-    if ((frameSevereLowPerf || (frameIsMobile && (frameHighDensity || frameIsLowPerf))) && r <= 30) {
+    if ((frameCriticalLowPerf || frameSevereLowPerf || (frameIsMobile && (frameHighDensity || frameIsLowPerf))) && r <= 30) {
       return;
     }
     if ((frameHighDensity || frameUltraDensity) && r <= 13) {
@@ -2359,25 +2412,25 @@
     var frostCfg = Game.CONFIG.WEAPONS.frostNova;
     var rot = (seedId % 7) * 0.42;
     var sides = 6;
-    var outerR = r * (isMax ? 1.28 : 1.16);
+    var outerR = r * (isMax ? 1.24 : 1.14);
 
     var isBossShell = r > 30;
     c.save();
     c.translate(cx, cy);
     c.rotate(rot);
     if (isBossShell) {
-      c.globalAlpha = 0.42;
+      c.globalAlpha = 0.45;
     }
 
-    // 1. 通透冰蓝多边形冰壳本体（Boss 体型仅保留极薄透壳与冰晶棱边，绝不遮挡面部与王冠）
+    // 1. 半透明冰蓝多边形轻罩（低不透明度冰蓝 + 锋利冰蓝外棱，绝不用实心白块糊掉怪物贴图）
     c.fillStyle = isMax ? frostCfg.maxFrozenBlockFill : frostCfg.frozenShellFill;
     c.strokeStyle = isMax ? frostCfg.maxFrozenBlockStroke : frostCfg.frozenShellStroke;
-    c.lineWidth = isMax ? (isBossShell ? 2.4 : 1.9) : (isBossShell ? 2.0 : 1.4);
+    c.lineWidth = isMax ? (isBossShell ? 2.4 : 2.0) : (isBossShell ? 1.9 : 1.5);
     c.lineJoin = 'miter';
     c.beginPath();
     for (var i = 0; i < sides; i++) {
       var ang = (TWO_PI * i) / sides;
-      var rad = outerR * ((i & 1) === 0 ? (isMax ? 1.14 : 1.06) : (isMax ? 0.85 : 0.90));
+      var rad = outerR * ((i & 1) === 0 ? (isMax ? 1.12 : 1.05) : (isMax ? 0.88 : 0.92));
       var px = Math.cos(ang) * rad;
       var py = Math.sin(ang) * rad;
       if (i === 0) c.moveTo(px, py);
@@ -2387,66 +2440,17 @@
     if (!isBossShell) {
       c.fill();
     }
-
-    // 高密度/极限密度下，普通小怪仅绘单层通透冰壳+外沿，省去高光斜切面与折射棱线以压降每帧路径开销
-    if (frameHighDensity && !isBossShell) {
-      c.stroke();
-      c.restore();
-      return;
-    }
-
-    // 2. 白色高光斜切面（普通小怪展示完整冰块反光）
-    if (!isBossShell) {
-      if (!frameHighDensity) {
-        setLighterWithBudget(c);
-      }
-      c.fillStyle = frostCfg.maxFrozenBevelColor;
-      c.beginPath();
-      c.moveTo(-outerR * 0.62, -outerR * 0.42);
-      c.lineTo(outerR * 0.24, -outerR * 0.88);
-      c.lineTo(outerR * 0.44, -outerR * 0.46);
-      c.lineTo(-outerR * 0.36, outerR * 0.08);
-      c.closePath();
-      c.fill();
-
-      if (isMax) {
-        c.beginPath();
-        c.moveTo(-outerR * 0.22, outerR * 0.26);
-        c.lineTo(outerR * 0.56, -outerR * 0.16);
-        c.lineTo(outerR * 0.64, outerR * 0.08);
-        c.lineTo(-outerR * 0.08, outerR * 0.50);
-        c.closePath();
-        c.fill();
-      }
-    }
-
-    // 3. 锋利亮白冰壳外沿 + 内部折射棱线
-    c.globalCompositeOperation = 'source-over';
-    c.beginPath();
-    for (var j = 0; j < sides; j++) {
-      var ang2 = (TWO_PI * j) / sides;
-      var rad2 = outerR * ((j & 1) === 0 ? (isMax ? 1.14 : 1.06) : (isMax ? 0.85 : 0.90));
-      var px2 = Math.cos(ang2) * rad2;
-      var py2 = Math.sin(ang2) * rad2;
-      if (j === 0) c.moveTo(px2, py2);
-      else c.lineTo(px2, py2);
-    }
-    c.closePath();
     c.stroke();
 
-    if (!isBossShell) {
+    // 2. 外缘点缀 2 处极小边角冰晶反光（严格避开中心角色面部与纹理，零 lighter 泛白）
+    if (!frameHighDensity && !isBossShell) {
       c.strokeStyle = frostCfg.frozenShellHighlight;
-      c.lineWidth = isMax ? 1.45 : 1.1;
+      c.lineWidth = isMax ? 1.35 : 1.0;
       c.beginPath();
-      c.moveTo(-outerR * 0.44, -outerR * 0.54);
-      c.lineTo(0, -outerR * 0.14);
-      c.lineTo(outerR * 0.48, -outerR * 0.40);
-      c.moveTo(0, -outerR * 0.14);
-      c.lineTo(-outerR * 0.16, outerR * 0.58);
-      if (isMax) {
-        c.moveTo(0, -outerR * 0.14);
-        c.lineTo(outerR * 0.42, outerR * 0.36);
-      }
+      c.moveTo(-outerR * 0.72, -outerR * 0.28);
+      c.lineTo(-outerR * 0.42, -outerR * 0.64);
+      c.moveTo(outerR * 0.44, outerR * 0.56);
+      c.lineTo(outerR * 0.74, outerR * 0.18);
       c.stroke();
     }
 
@@ -2644,45 +2648,67 @@
     c.translate(screenX - hurtShakeX, footY);
     renderFootMagicCircle(c, stageIdx, p.idleTime, isHurtFlash);
 
-    c.globalAlpha = 1 - hopRatio * 0.22;
-    c.fillStyle = sa.SHADOW_OUTER_COLOR;
-    c.beginPath();
-    c.ellipse(0, 1.5, shadowRx * shadowScale * 1.18, shadowRy * shadowScale * 1.18, 0, 0, TWO_PI);
-    c.fill();
+    if (!frameCriticalLowPerf) {
+      c.globalAlpha = 1 - hopRatio * 0.22;
+      c.fillStyle = sa.SHADOW_OUTER_COLOR;
+      c.beginPath();
+      c.ellipse(0, 1.5, shadowRx * shadowScale * 1.18, shadowRy * shadowScale * 1.18, 0, 0, TWO_PI);
+      c.fill();
 
-    c.fillStyle = sa.SHADOW_CORE_COLOR;
-    c.beginPath();
-    c.ellipse(0, 1.0, shadowRx * shadowScale * 0.78, shadowRy * shadowScale * 0.78, 0, 0, TWO_PI);
-    c.fill();
+      c.fillStyle = sa.SHADOW_CORE_COLOR;
+      c.beginPath();
+      c.ellipse(0, 1.0, shadowRx * shadowScale * 0.78, shadowRy * shadowScale * 0.78, 0, 0, TWO_PI);
+      c.fill();
+    }
 
-    // v1.9 高对比度亮金/暖白识别光环（暗描边垫底 + 暖白亮金细环，满级冰雷火海下始终一眼锁定主角位置）
+    // v2.16 P1-5 主角高对比强化光环（暗描边垫底 + 亮金暖白双环，熔炉暗地与满级特效下一眼锁定主角）
     if (sa.LOCATOR_HALO_ENABLED) {
-      var haloMult = sa.LOCATOR_HALO_RADIUS_MULT || 1.18;
-      var haloRx = Math.max(24, shadowRx * haloMult);
-      var haloRy = Math.max(10.5, shadowRy * haloMult * 1.08);
-      var haloLw = sa.LOCATOR_HALO_LINE_WIDTH || 1.9;
-      var pulseH = 0.94 + Math.sin(p.idleTime * 5.2) * 0.06;
+      var haloMult = sa.LOCATOR_HALO_RADIUS_MULT || 1.24;
+      var haloRx = Math.max(25, shadowRx * haloMult);
+      var haloRy = Math.max(11.5, shadowRy * haloMult * 1.10);
+      var haloLw = sa.LOCATOR_HALO_LINE_WIDTH || 2.3;
+      var pulseH = 0.95 + Math.sin(p.idleTime * 5.2) * 0.05;
 
-      c.globalAlpha = 0.95;
-      c.strokeStyle = sa.LOCATOR_HALO_OUTER_STROKE || 'rgba(10, 12, 22, 0.80)';
-      c.lineWidth = haloLw + 2.2;
+      c.globalAlpha = 0.96;
+      c.strokeStyle = sa.LOCATOR_HALO_OUTER_STROKE || 'rgba(8, 10, 20, 0.92)';
+      c.lineWidth = haloLw + 2.6;
       c.beginPath();
       c.ellipse(0, 0.5, haloRx * pulseH, haloRy * pulseH, 0, 0, TWO_PI);
       c.stroke();
 
-      c.strokeStyle = sa.LOCATOR_HALO_GOLD_COLOR || 'rgba(255, 214, 78, 0.90)';
-      c.lineWidth = haloLw + 0.5;
+      c.strokeStyle = sa.LOCATOR_HALO_GOLD_COLOR || 'rgba(255, 222, 88, 0.96)';
+      c.lineWidth = haloLw + 0.6;
       c.beginPath();
       c.ellipse(0, 0.5, haloRx * pulseH, haloRy * pulseH, 0, 0, TWO_PI);
       c.stroke();
 
-      c.strokeStyle = sa.LOCATOR_HALO_RING_COLOR || 'rgba(255, 248, 214, 0.96)';
-      c.lineWidth = Math.max(1.1, haloLw * 0.62);
+      c.strokeStyle = sa.LOCATOR_HALO_RING_COLOR || 'rgba(255, 252, 224, 0.98)';
+      c.lineWidth = Math.max(1.2, haloLw * 0.62);
       c.beginPath();
       c.ellipse(0, 0.5, haloRx * pulseH * 0.92, haloRy * pulseH * 0.92, 0, 0, TWO_PI);
       c.stroke();
     }
     c.restore();
+
+    // v2.16 P1-4 真实受击盒透明圈（精确锚定碰撞圆心与 PLAYER.RADIUS=22，与进化大体型立绘视觉解耦）
+    var hbRing = sa.HURTBOX_RING;
+    if (hbRing && hbRing.ENABLED && !frameCriticalLowPerf) {
+      var hbR = pCfg.RADIUS || 22;
+      c.save();
+      c.translate(screenX - hurtShakeX, screenY);
+      c.fillStyle = hbRing.FILL_COLOR || 'rgba(255, 244, 186, 0.10)';
+      c.beginPath();
+      c.arc(0, 0, hbR, 0, TWO_PI);
+      c.fill();
+      c.strokeStyle = hbRing.DARK_BACKING || 'rgba(8, 10, 20, 0.88)';
+      c.lineWidth = (hbRing.LINE_WIDTH || 1.8) + 1.8;
+      c.setLineDash([6, 4]);
+      c.stroke();
+      c.strokeStyle = isHurtFlash ? pCfg.HURT_RING_COLOR : (hbRing.STROKE_COLOR || 'rgba(255, 248, 202, 0.92)');
+      c.lineWidth = hbRing.LINE_WIDTH || 1.8;
+      c.stroke();
+      c.restore();
+    }
 
     // 5b. 动漫赛璐璐 1×4 序列帧 4 阶橘猫绘制（脚底中心对齐锚点，向左移动水平镜像，受击使用同轮廓红光条带）
     var drawH = stageSpec.renderHeight;
@@ -4527,6 +4553,38 @@
       c.stroke();
       c.restore();
     }
+
+    // 3. v2.16 P1-2：Boss 远程暗影弹幕球（高对比亮边 + 中心炽白核，置顶于预警层确保弹幕清晰可躲）
+    var bpPool = Game.Combat && Game.Combat.getBossProjectilePool ? Game.Combat.getBossProjectilePool() : null;
+    if (bpPool && bpPool.activeCount > 0) {
+      var bpCfgR = (bossCfg && bossCfg.PROJECTILES) || {};
+      var bpItems = bpPool.items;
+      var bpCnt = bpPool.activeCount;
+      for (var bi = 0; bi < bpCnt; bi++) {
+        var bp = bpItems[bi];
+        var bsxP = bp.x - viewLeft;
+        var bsyP = bp.y - viewTop;
+        var bpr = bp.radius || 9.5;
+        if (bsxP < -bpr * 2 || bsxP > w + bpr * 2 || bsyP < -bpr * 2 || bsyP > h + bpr * 2) continue;
+        c.save();
+        c.fillStyle = 'rgba(18, 6, 26, 0.92)';
+        c.beginPath();
+        c.arc(bsxP, bsyP, bpr + 2.6, 0, TWO_PI);
+        c.fill();
+        c.fillStyle = bp.isHoming ? (bpCfgR.HOMING_COLOR || '#C86CFF') : (bpCfgR.MID_COLOR || '#FF4B8B');
+        c.beginPath();
+        c.arc(bsxP, bsyP, bpr + 0.6, 0, TWO_PI);
+        c.fill();
+        c.strokeStyle = bp.isHoming ? '#FFF2A6' : (bpCfgR.RING_COLOR || '#FFD866');
+        c.lineWidth = 1.8;
+        c.stroke();
+        c.fillStyle = bpCfgR.CORE_COLOR || '#FFF2F8';
+        c.beginPath();
+        c.arc(bsxP, bsyP, bpr * 0.48, 0, TWO_PI);
+        c.fill();
+        c.restore();
+      }
+    }
   }
 
   Game.Renderer = {
@@ -4628,6 +4686,7 @@
       var isLowPerf = !!(state && state.perf && state.perf.lowPerfMode);
       frameIsLowPerf = isLowPerf;
       frameSevereLowPerf = !!(state && state.perf && state.perf.severeLowFpsMode);
+      frameCriticalLowPerf = !!(state && state.perf && state.perf.criticalLowFpsMode);
       frameIsMobile = !!(state && state.perf && state.perf.isMobile);
       frameHighDensity = !!(state && state.perf && state.perf.highDensityMode);
       frameUltraDensity = !!(state && state.perf && state.perf.ultraDensityMode);
