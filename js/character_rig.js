@@ -125,8 +125,14 @@
       slot.tintedCanvas.height = 0;
       slot.tintedCanvas = null;
     }
+    if (slot.outlineCanvas) {
+      slot.outlineCanvas.width = 0;
+      slot.outlineCanvas.height = 0;
+      slot.outlineCanvas = null;
+    }
     slot.flashBytes = 0;
     slot.tintedBytes = 0;
+    slot.outlineBytes = 0;
     slot.loading = false;
     slot.loaded = false;
     slot.failed = false;
@@ -233,6 +239,41 @@
           } catch (err2) {
             slot.tintedCanvas = null;
             slot.tintedBytes = 0;
+          }
+        }
+        // v2.15 P0-3：小怪 onload 一次性离屏烘焙亮色高对比轮廓描边（零每帧 ctx.filter / 零 shadowBlur）
+        if (slot.spec && !slot.spec.isHero && cfg.ENEMY_OUTLINE_ENABLED !== false && cfg.ENEMY_OUTLINE_COLORS && cfg.ENEMY_OUTLINE_COLORS[slot.key]) {
+          try {
+            var baseSrcE = slot.tintedCanvas || img;
+            var eow = img.naturalWidth;
+            var eoh = img.naturalHeight;
+            var eoc = document.createElement('canvas');
+            eoc.width = eow;
+            eoc.height = eoh;
+            var eoctx = eoc.getContext('2d');
+            if (eoctx) {
+              var esil = document.createElement('canvas');
+              esil.width = eow;
+              esil.height = eoh;
+              var esctx = esil.getContext('2d');
+              if (esctx) {
+                esctx.drawImage(baseSrcE, 0, 0);
+                esctx.globalCompositeOperation = 'source-in';
+                esctx.fillStyle = cfg.ENEMY_OUTLINE_COLORS[slot.key];
+                esctx.fillRect(0, 0, eow, eoh);
+                var eOff = Math.max(1.5, Math.round(slot.frameW * 0.026));
+                var eDirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-0.72, -0.72], [0.72, -0.72], [-0.72, 0.72], [0.72, 0.72]];
+                for (var edi = 0; edi < eDirs.length; edi++) {
+                  eoctx.drawImage(esil, eDirs[edi][0] * eOff, eDirs[edi][1] * eOff);
+                }
+                eoctx.drawImage(baseSrcE, 0, 0);
+                slot.outlineCanvas = eoc;
+                slot.outlineBytes = eow * eoh * 4;
+              }
+            }
+          } catch (errEnemyOut) {
+            slot.outlineCanvas = null;
+            slot.outlineBytes = 0;
           }
         }
         slot.loaded = true;
@@ -650,8 +691,8 @@
     }
 
     var src = isHitFlash
-      ? (slot.flashCanvas || slot.tintedCanvas || slot.img)
-      : (slot.tintedCanvas || slot.img);
+      ? (slot.flashCanvas || slot.outlineCanvas || slot.tintedCanvas || slot.img)
+      : (slot.outlineCanvas || slot.tintedCanvas || slot.img);
     if (!src) {
       return;
     }

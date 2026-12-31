@@ -111,6 +111,9 @@
     if (mobilePerfMode && (highDensityMode || lowPerfMode) && hdCfg && hdCfg.MOBILE_PARTICLE_HARD_CAP > 0) {
       cap = Math.min(cap, hdCfg.MOBILE_PARTICLE_HARD_CAP);
     }
+    if (mobilePerfMode && bossActiveMode && hdCfg && hdCfg.BOSS_MOBILE_PARTICLE_CAP > 0) {
+      cap = Math.min(cap, hdCfg.BOSS_MOBILE_PARTICLE_CAP);
+    }
     return cap;
   }
 
@@ -122,6 +125,7 @@
   var ultraDensityMode = false;
   var severeLowFpsMode = false;
   var mobilePerfMode = false;
+  var bossActiveMode = false;
 
   function updateHighDensityState(state) {
     var cfg = Game.CONFIG;
@@ -145,6 +149,7 @@
     ultraDensityMode = ultra;
     severeLowFpsMode = isSevere;
     mobilePerfMode = isMob;
+    bossActiveMode = bossActive;
 
     if (state && state.perf) {
       state.perf.highDensityMode = active;
@@ -4930,7 +4935,9 @@
       state.revive.usedCount += 1;
     }
 
-    player.hp = player.maxHp;
+    // v2.15 P0-2：复活恢复 50% 血 + 3 秒无敌 + 清怪/清影卫/清冲锋预警（不做无脑满血重置）
+    var restoreRatio = (revCfg.HP_RESTORE_RATIO > 0 && revCfg.HP_RESTORE_RATIO <= 1) ? revCfg.HP_RESTORE_RATIO : 0.50;
+    player.hp = Math.max(1, Math.round(player.maxHp * restoreRatio));
     player.invulnTimer = Math.max(player.invulnTimer || 0, revCfg.INVULN_DURATION);
     player.hitFlashTimer = 0;
 
@@ -5095,7 +5102,16 @@
 
       var hurtDist = player.radius + e.radius - pCfg.HURT_RADIUS_MARGIN;
       if (hurtDist > 0 && distSqP <= hurtDist * hurtDist) {
-        applyPlayerDamage(e.contactDamage, state, isBoss);
+        var contactDmg = e.contactDamage;
+        // v2.15 P0-2：第 6 关起 Boss 二阶段接触伤害下调 10%
+        if (isBoss && (e.bossPhase >= 2 || (state.boss && state.boss.phase >= 2))) {
+          var p2CfgD = bossCfg.PHASE2 || {};
+          var stageNumD = (state && state.meta && state.meta.currentStage) || 1;
+          if (stageNumD >= (p2CfgD.HIGH_STAGE_DAMAGE_START || 6) && p2CfgD.HIGH_STAGE_DAMAGE_MULT > 0) {
+            contactDmg = Math.max(1, Math.round(contactDmg * p2CfgD.HIGH_STAGE_DAMAGE_MULT));
+          }
+        }
+        applyPlayerDamage(contactDmg, state, isBoss);
       }
 
       var moveVx = 0;
@@ -5512,12 +5528,53 @@
     return arr;
   }
 
+  function ensureUpgradeAudit(state) {
+    if (!state || !state.progression) {
+      return null;
+    }
+    if (!state.progression.grantedCardKeys) {
+      state.progression.grantedCardKeys = Object.create(null);
+    }
+    if (!Array.isArray(state.progression.upgradeAuditLog)) {
+      state.progression.upgradeAuditLog = [];
+    }
+    if (typeof state.progression.upgradeAuditViolations !== 'number') {
+      state.progression.upgradeAuditViolations = 0;
+    }
+    return state.progression;
+  }
+
+  function syncStartingGrantedCards(state) {
+    var prog = ensureUpgradeAudit(state);
+    if (!prog || !state.weapons) {
+      return;
+    }
+    var wOrder = (Game.CONFIG.WEAPONS && Game.CONFIG.WEAPONS.ORDER) || [];
+    for (var i = 0; i < wOrder.length; i++) {
+      var wk = wOrder[i];
+      var lv = state.weapons[wk] || 0;
+      for (var l = 1; l <= lv; l++) {
+        prog.grantedCardKeys['weapon:' + wk + ':lv' + l] = true;
+      }
+    }
+    var pOrder = (Game.CONFIG.PASSIVES && Game.CONFIG.PASSIVES.ORDER) || [];
+    for (var j = 0; j < pOrder.length; j++) {
+      var pk = pOrder[j];
+      var plv = (state.passives && state.passives[pk]) || 0;
+      for (var pl = 1; pl <= plv; pl++) {
+        prog.grantedCardKeys['passive:' + pk + ':lv' + pl] = true;
+      }
+    }
+  }
+
   function rollUpgradeChoices(state, options) {
     var cfg = Game.CONFIG;
     var wCfg = cfg.WEAPONS;
     var pCfg = cfg.PASSIVES;
     var upgCfg = cfg.UPGRADE;
     var opts = options || {};
+    var progAudit = ensureUpgradeAudit(state);
+    var grantedKeys = (progAudit && progAudit.grantedCardKeys) || Object.create(null);
     var excludeMap = Object.create(null);
     if (opts.excludeIds && opts.excludeIds.length) {
       for (var ex = 0; ex < opts.excludeIds.length; ex++) {
@@ -5528,10 +5585,17 @@
 
     var candidates = [];
     var seenIds = Object.create(null);
+    var seenGrantKeys = Object.create(null);
 
     function pushUnique(targetList, card) {
       if (!card || !card.id || seenIds[card.id]) {
         return false;
+      }
+      if (card.grantKey) {
+        if (grantedKeys[card.grantKey] || seenGrantKeys[card.grantKey]) {
+          return false;
+        }
+        seenGrantKeys[card.grantKey] = true;
       }
       seenIds[card.id] = true;
       targetList.push(card);
@@ -5628,6 +5692,8 @@
 
       pushUnique(candidates, {
         id: 'weapon_' + wKey,
+        grantKey: 'weapon:' + wKey + ':lv' + nextLv,
+        targetLevel: nextLv,
         category: isUnlock ? 'weapon_unlock' : 'weapon_upgrade',
         key: wKey,
         name: wSpec.name,
@@ -5658,6 +5724,8 @@
 
       pushUnique(candidates, {
         id: 'passive_' + pKey,
+        grantKey: 'passive:' + pKey + ':lv' + pNextLv,
+        targetLevel: pNextLv,
         category: 'passive',
         key: pKey,
         name: pSpec.name,
@@ -5902,22 +5970,79 @@
       }
     }
 
-    return selected;
+    // P1 最终卡池去重闸门：确保单次三选一内零同 ID / 同 grantKey 重复，且绝不包含已发放过的同武器同等级
+    var dedupSelected = [];
+    var finalSeenId = Object.create(null);
+    var finalSeenGrant = Object.create(null);
+    for (var ds = 0; ds < selected.length; ds++) {
+      var dc = selected[ds];
+      if (!dc || !dc.id || finalSeenId[dc.id]) continue;
+      if (dc.grantKey && (grantedKeys[dc.grantKey] || finalSeenGrant[dc.grantKey])) continue;
+      finalSeenId[dc.id] = true;
+      if (dc.grantKey) finalSeenGrant[dc.grantKey] = true;
+      dedupSelected.push(dc);
+    }
+    return dedupSelected;
   }
 
   function applyUpgradeChoice(state, choice) {
     if (!choice) {
       return;
     }
+    var progAudit = ensureUpgradeAudit(state);
 
     if (choice.category === 'weapon_unlock' || choice.category === 'weapon_upgrade') {
-      Game.Combat.upgradeWeapon(state, choice.key);
+      var prevWLv = (state.weapons && state.weapons[choice.key]) || 0;
+      var expectWLv = prevWLv + 1;
+      var wGrantKey = 'weapon:' + choice.key + ':lv' + expectWLv;
+      if (progAudit && progAudit.grantedCardKeys[wGrantKey]) {
+        progAudit.upgradeAuditViolations += 1;
+        return;
+      }
+      if (choice.targetLevel !== undefined && choice.targetLevel !== expectWLv) {
+        // 防过期旧卡重复发放同武器同等级
+        if (progAudit) progAudit.upgradeAuditViolations += 1;
+        return;
+      }
+      var newWLv = Game.Combat.upgradeWeapon(state, choice.key);
+      if (progAudit && newWLv === expectWLv) {
+        progAudit.grantedCardKeys[wGrantKey] = true;
+        progAudit.upgradeAuditLog.push({
+          grantKey: wGrantKey,
+          kind: 'weapon',
+          key: choice.key,
+          prevLv: prevWLv,
+          nextLv: newWLv,
+          time: Math.round(((state && state.elapsedTime) || 0) * 10) / 10
+        });
+      }
       checkWeaponSynergies(state);
     } else if (choice.category === 'passive') {
       var pCfg = Game.CONFIG.PASSIVES;
       var cur = state.passives[choice.key] || 0;
+      var expectPLv = cur + 1;
+      var pGrantKey = 'passive:' + choice.key + ':lv' + expectPLv;
+      if (progAudit && progAudit.grantedCardKeys[pGrantKey]) {
+        progAudit.upgradeAuditViolations += 1;
+        return;
+      }
+      if (choice.targetLevel !== undefined && choice.targetLevel !== expectPLv) {
+        if (progAudit) progAudit.upgradeAuditViolations += 1;
+        return;
+      }
       if (cur < pCfg.MAX_LEVEL) {
-        state.passives[choice.key] = cur + 1;
+        state.passives[choice.key] = expectPLv;
+        if (progAudit) {
+          progAudit.grantedCardKeys[pGrantKey] = true;
+          progAudit.upgradeAuditLog.push({
+            grantKey: pGrantKey,
+            kind: 'passive',
+            key: choice.key,
+            prevLv: cur,
+            nextLv: expectPLv,
+            time: Math.round(((state && state.elapsedTime) || 0) * 10) / 10
+          });
+        }
         var healDelta = choice.key === 'maxHp' ? pCfg.maxHp.perLevelFlat : 0;
         recalcPlayerStats(state, healDelta);
       }
@@ -6090,6 +6215,9 @@
           state.progression.exp = 0;
           state.progression.expToNext = getExpForLevel(Game.CONFIG.EXP.START_LEVEL);
           state.progression.pendingLevelUps = 0;
+          state.progression.grantedCardKeys = Object.create(null);
+          state.progression.upgradeAuditLog = [];
+          state.progression.upgradeAuditViolations = 0;
         }
         if (state.boss) {
           var scaledBossHp = Math.round(Game.CONFIG.BOSS.MAX_HP * (stageCfg ? stageCfg.bossHpMult : 1));
@@ -6140,6 +6268,7 @@
         if (state.weapons && sbReset.startSwordLv > (state.weapons.orbitSword || 0)) {
           state.weapons.orbitSword = sbReset.startSwordLv;
         }
+        syncStartingGrantedCards(state);
         recalcPlayerStats(state, 0);
         if (state.player) {
           state.player.hp = state.player.maxHp;
@@ -6234,6 +6363,33 @@
         );
       }
       return applied;
+    },
+    applyBudgetAutoReward: function (state, count, source) {
+      var applied = [];
+      var n = Math.max(1, parseInt(count, 10) || 1);
+      var src = source || 'levelup';
+      for (var i = 0; i < n; i++) {
+        var picks = rollUpgradeChoices(state, { source: src });
+        if (!picks || picks.length === 0) break;
+        picks.sort(function (a, b) { return (b._tierPriority || 0) - (a._tierPriority || 0); });
+        var best = picks[0];
+        applyUpgradeChoice(state, best);
+        applied.push((best.name || best.key) + (best.levelText ? ' ' + best.levelText : ''));
+      }
+      if (applied.length > 0 && state && state.player) {
+        var label = applied.length === 1 ? ('⚡ 自动强化：' + applied[0]) : ('⚡ 自动连升 ×' + applied.length);
+        spawnFloatingText(state.player.x, state.player.y - 46, label, 'crit', 0, 0);
+      }
+      return applied;
+    },
+    getUpgradePoolAudit: function (state) {
+      var p = (state && state.progression) || {};
+      return {
+        grantedCount: p.grantedCardKeys ? Object.keys(p.grantedCardKeys).length : 0,
+        grantedKeys: p.grantedCardKeys ? Object.keys(p.grantedCardKeys) : [],
+        log: Array.isArray(p.upgradeAuditLog) ? p.upgradeAuditLog.slice() : [],
+        violations: p.upgradeAuditViolations || 0
+      };
     },
     getBuildDiagnostics: getBuildDiagnostics,
     getStarMilestoneBonuses: getStarMilestoneBonuses,

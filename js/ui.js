@@ -19,6 +19,7 @@
   var timerEl = null;
   var fpsBtnEl = null;
   var muteBtnEl = null;
+  var hudFullscreenBtnEl = null;
   var pauseBtnEl = null;
   var stageBadgeEl = null;
   var subHudEl = null;
@@ -75,6 +76,8 @@
   var lobbyShopSubEl = null;
   var openQuestsBtnEl = null;
   var openSettingsBtnEl = null;
+  var lobbyVersionTagEl = null;
+  var settingsVersionTagEl = null;
 
   var shopModalEl = null;
   var shopGoldBalanceEl = null;
@@ -100,6 +103,7 @@
   var settingsCloseBtnEl = null;
 
   var pauseLobbyBtnEl = null;
+  var pauseFullscreenBtnEl = null;
   var resultLobbyBtnEl = null;
 
   var recordsModalEl = null;
@@ -162,6 +166,7 @@
   var resultAdviceTipEl = null;
   var resultNextUnlockEl = null;
   var resultQuestsWrapEl = null;
+  var resultDoubleBtnEl = null;
   var resultBlessingBtnEl = null;
   var resultBlessingStatusEl = null;
   var nextStageBtnEl = null;
@@ -372,7 +377,7 @@
     if (reviveBtnEl) {
       reviveBtnEl.disabled = false;
       reviveBtnEl.classList.remove('is-loading');
-      reviveBtnEl.textContent = '看广告复活（满血 + 清怪）';
+      reviveBtnEl.textContent = '看广告复活（50%血 + 清怪 + 3秒无敌）';
     }
     if (reviveSkipBtnEl) {
       reviveSkipBtnEl.disabled = false;
@@ -765,8 +770,12 @@
       }
     }
 
-    // Boss 出场与二阶段提示横幅
+    // Boss 出场与二阶段瘦身提示横幅（自动避让 Boss 血条，绝不挡上半屏）
+    var hasBossBar = !!(boss && boss.active && !boss.defeated);
     var bannerVisible = !!(boss && boss.bannerTimer > 0 && boss.bannerTitle);
+    if (bossBannerEl) {
+      bossBannerEl.classList.toggle('has-boss-hud', hasBossBar);
+    }
     if (bannerVisible !== lastBannerVisible) {
       lastBannerVisible = bannerVisible;
       if (bossBannerEl) {
@@ -794,6 +803,10 @@
 
   function renderEvolutionBanner(state) {
     var evo = state.evolution;
+    var hasBossBarE = !!(state && state.boss && state.boss.active && !state.boss.defeated);
+    if (evoBannerEl) {
+      evoBannerEl.classList.toggle('has-boss-hud', hasBossBarE);
+    }
     var visible = !!(evo && evo.bannerTimer > 0 && evo.bannerTitle);
     if (visible !== lastEvoBannerVisible) {
       lastEvoBannerVisible = visible;
@@ -1049,6 +1062,7 @@
       timerEl = document.getElementById('hud-timer');
       fpsBtnEl = document.getElementById('btn-fps-toggle');
       muteBtnEl = document.getElementById('btn-mute');
+      hudFullscreenBtnEl = document.getElementById('btn-hud-fullscreen');
       pauseBtnEl = document.getElementById('btn-pause');
       stageBadgeEl = document.getElementById('hud-stage');
       subHudEl = document.getElementById('sub-hud');
@@ -1125,6 +1139,11 @@
       lobbyShopSubEl = document.getElementById('lobby-shop-sub');
       openQuestsBtnEl = document.getElementById('btn-open-quests');
       openSettingsBtnEl = document.getElementById('btn-open-settings');
+      lobbyVersionTagEl = document.getElementById('lobby-version-tag');
+      settingsVersionTagEl = document.getElementById('settings-version-tag');
+      var fullVerStr = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.15'));
+      if (lobbyVersionTagEl) lobbyVersionTagEl.textContent = fullVerStr;
+      if (settingsVersionTagEl) settingsVersionTagEl.textContent = fullVerStr + ' · 本地保存';
 
       shopModalEl = document.getElementById('shop-modal');
       shopGoldBalanceEl = document.getElementById('shop-gold-balance');
@@ -1150,6 +1169,7 @@
       settingsCloseBtnEl = document.getElementById('btn-settings-close');
 
       pauseLobbyBtnEl = document.getElementById('btn-pause-lobby');
+      pauseFullscreenBtnEl = document.getElementById('btn-pause-fullscreen');
       resultLobbyBtnEl = document.getElementById('btn-result-lobby');
 
       recordsModalEl = document.getElementById('records-modal');
@@ -1210,6 +1230,7 @@
       resultAdviceTipEl = document.getElementById('result-advice-tip');
       resultNextUnlockEl = document.getElementById('result-next-unlock');
       resultQuestsWrapEl = document.getElementById('result-quests-wrap');
+      resultDoubleBtnEl = document.getElementById('btn-result-double');
       resultBlessingBtnEl = document.getElementById('btn-result-blessing');
       resultBlessingStatusEl = document.getElementById('result-blessing-status');
       nextStageBtnEl = document.getElementById('btn-next-stage');
@@ -1458,7 +1479,7 @@
         // 8. 底部宣传语
         c.fillStyle = 'rgba(240, 224, 200, 0.78)';
         c.font = '600 16px system-ui, -apple-system, sans-serif';
-        c.fillText(retCfg.TAGLINE || '3 分钟竖屏爽快割草 · 来挑战你的最高星级！', pw / 2, 650);
+        c.fillText(retCfg.TAGLINE || '约 3 分钟一局竖屏割草 · 来挑战你的最高星级！', pw / 2, 650);
 
         return cvs;
       }
@@ -1525,23 +1546,29 @@
         });
       }
 
-      function requestFullscreenToggle(triggerBtn) {
+      function requestFullscreenToggle(triggerBtn, isIconOnly) {
         var docEl = document.documentElement;
+        function onUnsupported() {
+          if (!triggerBtn) return;
+          if (isIconOnly) {
+            triggerBtn.title = '浏览器不支持全屏，可添加至主屏幕';
+          } else {
+            triggerBtn.textContent = '可加主屏';
+          }
+        }
         try {
           if (!document.fullscreenElement && docEl.requestFullscreen) {
             var p = docEl.requestFullscreen();
             if (p && p.catch) {
-              p.catch(function () {
-                if (triggerBtn) triggerBtn.textContent = '可加主屏';
-              });
+              p.catch(onUnsupported);
             }
           } else if (document.fullscreenElement && document.exitFullscreen) {
             document.exitFullscreen();
-          } else if (triggerBtn) {
-            triggerBtn.textContent = '可加主屏';
+          } else {
+            onUnsupported();
           }
         } catch (err) {
-          if (triggerBtn) triggerBtn.textContent = '可加主屏';
+          onUnsupported();
         }
       }
 
@@ -1908,12 +1935,30 @@
         });
       }
 
+      if (hudFullscreenBtnEl) {
+        hudFullscreenBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        hudFullscreenBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        hudFullscreenBtnEl.addEventListener('touchstart', stopPointerPropagation, { passive: true });
+        hudFullscreenBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          hudFullscreenBtnEl.blur();
+          requestFullscreenToggle(hudFullscreenBtnEl, true);
+        });
+      }
+      if (pauseFullscreenBtnEl) {
+        pauseFullscreenBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        pauseFullscreenBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          pauseFullscreenBtnEl.blur();
+          requestFullscreenToggle(pauseFullscreenBtnEl, false);
+        });
+      }
       if (readyFullscreenBtnEl) {
         readyFullscreenBtnEl.addEventListener('pointerdown', stopPointerPropagation);
         readyFullscreenBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           readyFullscreenBtnEl.blur();
-          requestFullscreenToggle(readyFullscreenBtnEl);
+          requestFullscreenToggle(readyFullscreenBtnEl, false);
         });
       }
 
@@ -2543,6 +2588,9 @@
           readyBlessingBadgeEl.textContent = '开局赐福已激活 · 进场免费三选一';
         }
       }
+      if (lobbyVersionTagEl) {
+        lobbyVersionTagEl.textContent = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.15'));
+      }
       if (readyStartBtnEl) {
         readyStartBtnEl.textContent = '开始第 ' + curStage + ' 关';
       }
@@ -3066,6 +3114,13 @@
         }
         resultNextUnlockEl.innerHTML = nuLines.join('');
         resultNextUnlockEl.classList.toggle('is-hidden', nuLines.length === 0);
+      }
+
+      // v2.15 P2：结算翻倍激励位预留（默认关，严禁在未开启时显示）
+      var doubleRewardEnabled = !!(Game.CONFIG.RESULT_INCENTIVE && Game.CONFIG.RESULT_INCENTIVE.DOUBLE_REWARD_ENABLED === true);
+      if (resultDoubleBtnEl) {
+        resultDoubleBtnEl.classList.toggle('is-hidden', !doubleRewardEnabled);
+        resultDoubleBtnEl.disabled = !doubleRewardEnabled;
       }
 
       // 结算页可选模拟激励：看广告领下局赐福（严格遵守每局激励广告上限 <=2 次，绝不弹窗强制）

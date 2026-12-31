@@ -4,9 +4,18 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.14';
+  Game.VERSION = '2.15';
   Game.CONFIG = {
-    VERSION: '2.14',
+    VERSION: '2.15',
+    FULL_VERSION: 'v2.15.0',
+    // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
+    WECHAT_BACKUP_META: {
+      GAME_NAME: '哈基米割草',
+      APP_ID: 'wx147656f24898abb2',
+      CLOUD_ENV_ID: 'hajimi-ge-cao-d7g9tjka182bcf3f8',
+      CLOUD_LEADERBOARD_ENABLED: false,
+      PAY_ENABLED: false
+    },
     // 局外轻继承：每首通 1 关永久增加基础攻击力比例（0.08 = +8%），叠加封顶 +24%（防满叠加开局碾压裸开局 >20%）
     PERMA_ATK_BONUS_PER_CLEAR: 0.08,
     META_ATTACK_CAP_PCT: 24, // 永久攻击 + 签到/每日攻击加成总上限 24%，超额奖励转为非输出向（额外刷新券/猫神碎片）
@@ -65,19 +74,23 @@
       }
     },
 
-    // 关卡开局缓冲、连环三选一弹窗节流、Lv.10+ 选卡合并与防宝箱/升级连弹参数（v2.14）
+    // 关卡开局缓冲、弹窗总预算(<=15)、Lv.5-9 >=12s、宝箱与升级共享冷却、复活后5秒禁弹（v2.15）
     UI_QUEUE: {
+      MAX_MODALS_PER_RUN: 15, // P0-1：单局三选一/宝箱弹窗硬预算 <= 15 次（超额自动转化智能强化防断流）
       STAGE_ENTRY_BUFFER_SECONDS: 1.0, // 重开或进入下一关时的 1 秒非阻塞开局缓冲
       CHAIN_INPUT_GUARD_SECONDS: 0.35, // 连续弹窗切入下一张选卡时前 0.35s 禁误触
       RESULT_INPUT_GUARD_SECONDS: 0.65, // 结算页弹出前 0.65s 禁误触，防连点跳过星级与复盘信息
-      LEVELUP_MIN_INTERVAL_SECONDS: 8.0, // Lv.5~9 相邻两次升级弹窗最小战斗间隔 8.0s
-      LEVELUP_PACING_START_LEVEL: 5, // Lv.1~4 立即弹出保前 30s 爽感，Lv.5 起生效节流
-      LATE_MERGE_START_LEVEL: 10, // v2.14：Lv.10+ 启用选卡延迟与多级合并，显著减少后期打断
-      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 18.0, // Lv.10+ 常规升级弹窗最小间隔拉长至 18s，稳定触发合并连升
-      LATE_MAX_MERGE_LEVELS: 3, // Lv.10+ 单次弹窗最多合并 3 级（手选 1 项 + 自动升主力武器）
-      NO_CHAIN_CHEST_AND_LEVELUP: true, // v2.14：宝箱与升级严禁连续连弹，中间必隔一段流畅战斗
-      POST_MODAL_COOLDOWN_SECONDS: 4.5, // 宝箱关闭后延后升级 4.5s、升级关闭后延后宝箱 4.5s
-      BOSS_PENDING_BURST_THRESHOLD: 4, // Boss 战期间积攒 >=4 级才提前打断冷却，避免掉豆秒弹打断走位
+      LEVELUP_MIN_INTERVAL_SECONDS: 12.0, // P0-1：Lv.5~9 相邻两次升级/宝箱弹窗最小战斗间隔 >= 12.0s
+      LEVELUP_PACING_START_LEVEL: 5, // Lv.1~4 立即弹出保前 30s 爽感，Lv.5 起生效节流与共享冷却
+      MID_MERGE_START_LEVEL: 5, // Lv.5+ 冷却期内累积多级自动合并为单次弹窗
+      LATE_MERGE_START_LEVEL: 10, // Lv.10+ 启用 18s 延迟与多级合并，显著减少后期打断
+      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 18.0, // Lv.10+ 常规升级与宝箱共享最小间隔 18s
+      LATE_MAX_MERGE_LEVELS: 3, // 单次弹窗最多合并 3 级（手选 1 项 + 自动升主力武器）
+      NO_CHAIN_CHEST_AND_LEVELUP: true, // 宝箱与升级严禁连续连弹
+      SHARED_CHEST_LEVELUP_COOLDOWN: true, // P0-1：宝箱与升级共享同一冷却通道
+      POST_MODAL_COOLDOWN_SECONDS: 6.0, // Lv.1~4 宝箱与升级共享最短 6.0s 冷却（Lv.5~9 为 12s，Lv.10+ 为 18s）
+      POST_REVIVE_MODAL_LOCK_SECONDS: 5.0, // P0-1：复活后 5.0 秒全局禁弹（根治复活后立即弹宝箱 bug）
+      BOSS_PENDING_BURST_THRESHOLD: 4, // Boss 战期间积攒 >=4 级才提前打断冷却（仍受复活 5s 锁与 15 次预算限制）
       RESUME_INVULN_SECONDS: 0.50 // 关闭升级/宝箱弹窗回归战斗时的 0.5s 短暂无敌保护
     },
 
@@ -141,29 +154,29 @@
     // 动态帧率保护与弱机防死亡螺旋兜底配置（v2.2：真机 55+ / p95<20ms + 降怪等效经验补偿 + 极端低帧输出保底）
     PERF_GUARD: {
       SLIDING_WINDOW_SIZE: 24,
-      LOW_FPS_THRESHOLD: 46,
-      LOW_FPS_TRIGGER_DURATION: 0.8,
-      RECOVER_FPS_THRESHOLD: 56,
+      LOW_FPS_THRESHOLD: 52, // v2.15 P1：低于 52 FPS 提前启 1 档降载，保真机决战 >= 50 FPS
+      LOW_FPS_TRIGGER_DURATION: 0.6,
+      RECOVER_FPS_THRESHOLD: 57,
       RECOVER_DURATION: 5.0,
-      DECOR_PARTICLE_KEEP_RATIO: 0.35,
+      DECOR_PARTICLE_KEEP_RATIO: 0.30,
       DISABLE_TRAILS: true,
       DISABLE_FOOTSTEP_DUST: true,
       SKIP_OUTER_GLOW_PASS: true,
       MOBILE_TARGET_ENEMY_CAP: 52, // v2.13：移动端稳保中后期同屏密度 40+（由 GPU 特效预算控帧而非阉割怪海）
       LOW_PERF_TARGET_ENEMY_CAP: 44, // 1 档降载仍保持 40+ 割草同屏密度，靠砍粒子/辉光/地面区稳帧
-      SEVERE_LOW_FPS_ENEMY_CAP: 28, // 仅真实低于 36 FPS 触发 2 档降载时才收紧至 28
+      SEVERE_LOW_FPS_ENEMY_CAP: 36, // v2.15 P0-3：极端 2 档仍保峰值 >= 35 可读怪潮
       ACTIVE_CULL_PER_FRAME: 4, // 低帧降载每帧最多裁剪最远端非精英普通怪数量（等额折算进经验补偿）
       DENSE_SWARM_SPARK_COUNT: 1, // 移动端/高密度/低帧下普通小怪阵亡精简为 1 颗火花，大幅降低 Skia 绘制峰值
       MOBILE_GEM_VACUUM_TRIGGER: 24, // v2.8 移动端经验豆超 24 颗即合并飞吸，省去满屏经验豆 drawImage 开销
-      MOBILE_BOSS_AUTO_TIER1: true, // 移动端进 Boss 战立即预启用 1 档降载，彻底杜绝 Boss 段 27~32 FPS 塌陷
+      MOBILE_BOSS_AUTO_TIER1: true, // 移动端进 Boss 战立即预启用 1 档降载，保真机 Boss 段 >= 50 FPS
       LOW_FPS_EXP_COMP_MAX_MULT: 2.8, // v2.9：降怪时单怪经验最高补偿 2.8x，保证进 Boss 仍稳达 Lv.12~14
-      SEVERE_LOW_FPS_THRESHOLD: 38, // v2.8：低于 38 FPS 即提前进入 2 档强力降载，防止真机掉下 35 FPS
+      SEVERE_LOW_FPS_THRESHOLD: 44, // v2.15：低于 44 FPS 即提前进入 2 档强力降载，防止真机掉下 50 FPS 门槛
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
-      // v2.5.1 真机帧时间门槛：更早介入保护，防止真机掉下 45 FPS
-      FRAME_TIME_BUDGET_MS: 19.0, // p95 单帧耗时 >= 19ms 即视为超预算，提前介入降载
-      FRAME_TIME_WARN_MS: 18.0, // 滑动平均单帧耗时 >= 18ms 提前计入降载触发
-      FRAME_TIME_TRIGGER_DURATION: 0.45, // 帧时间连续超标 0.45s 立即启降载
-      FRAME_TIME_RECOVER_MS: 17.5, // p95 稳定回落到 17.5ms 以内才恢复高档
+      // v2.15 真机帧时间门槛：更早介入保护，冲击真机决战 >= 50 FPS
+      FRAME_TIME_BUDGET_MS: 18.0, // p95 单帧耗时 >= 18ms 即视为超预算，提前介入降载
+      FRAME_TIME_WARN_MS: 17.2, // 滑动平均单帧耗时 >= 17.2ms 提前计入降载触发
+      FRAME_TIME_TRIGGER_DURATION: 0.35, // 帧时间连续超标 0.35s 立即启降载
+      FRAME_TIME_RECOVER_MS: 16.8, // p95 稳定回落到 16.8ms 以内才恢复高档
       FRAME_TIME_EMA_ALPHA: 0.18,
       LOW_PERF_SKIP_ENEMY_SHADOW_THRESHOLD: 36, // 低帧降质且同屏怪 > 36 时跳过普通怪脚底椭圆阴影批绘制
       // v2.4 真机 Skia 热点减负开关（砍掉普通飘字 strokeText、精简飞剑多边形与火星粒子 arc 遍数）
@@ -172,7 +185,7 @@
       COMPACT_SWORD_TRAIL_SEGS: 8
     },
 
-    // v2.1 后期与 Boss 段分级高密度战斗渲染保护（>40 怪或 Boss 在场启一级保护，>80 怪或降质叠高密度启极限保护）
+    // v2.15 后期与 Boss 段分级高密度战斗渲染保护（真机决战 >= 50 FPS + 严格粒子硬上限）
     HIGH_DENSITY_GUARD: {
       ENABLED: true,
       ENEMY_COUNT_THRESHOLD: 40, // 同屏存活怪物 > 40 即启动高密度渲染保护（兼容真机中段稳帧）
@@ -184,24 +197,25 @@
       ULTRA_NORMAL_TEXT_SOFT_CAP: 5, // 极限高密度普通小额飘字软上限 5
       SEVERE_FLOATING_TEXT_HARD_CAP: 6, // 2 档强降载飘字硬上限 6（优先保暴击/Boss/大招）
       SEVERE_NORMAL_TEXT_SOFT_CAP: 2, // 2 档强降载普通飘字软上限 2
-      MOBILE_FLOATING_TEXT_HARD_CAP: 6, // v2.9：移动端密怪/低帧飘字硬上限 6，优先保暴击/Boss/大招
-      MOBILE_NORMAL_TEXT_SOFT_CAP: 2, // v2.9：移动端密怪/低帧普通飘字软上限 2
+      MOBILE_FLOATING_TEXT_HARD_CAP: 6, // 移动端密怪/低帧飘字硬上限 6，优先保暴击/Boss/大招
+      MOBILE_NORMAL_TEXT_SOFT_CAP: 2, // 移动端密怪/低帧普通飘字软上限 2
       SAME_FRAME_MERGE_RADIUS: 64, // 相邻 64px 同帧同类型跳伤强力合并为 1 条
       SEVERE_MERGE_RADIUS: 88, // 2 档强降载扩大同帧合并半径至 88px
-      PARTICLE_HARD_CAP: 68, // 粒子硬上限动态收紧至 68
-      ULTRA_PARTICLE_HARD_CAP: 28, // 1 档/极限高密度粒子硬上限收紧至 28
-      SEVERE_PARTICLE_HARD_CAP: 12, // 2 档强降载粒子硬上限 12
-      MOBILE_PARTICLE_HARD_CAP: 14, // v2.9：移动端密怪/低帧粒子硬上限 14，冲击 55+ FPS
+      PARTICLE_HARD_CAP: 58, // v2.15：高密度粒子硬上限收紧至 58
+      ULTRA_PARTICLE_HARD_CAP: 24, // 1 档/极限高密度粒子硬上限收紧至 24
+      SEVERE_PARTICLE_HARD_CAP: 10, // 2 档强降载粒子硬上限 10
+      MOBILE_PARTICLE_HARD_CAP: 12, // v2.15：移动端密怪/低帧粒子硬上限 12
+      BOSS_MOBILE_PARTICLE_CAP: 10, // v2.15：移动端 Boss 决战期粒子硬上限 10，确保 >= 50 FPS
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
       MOBILE_SKIP_ZONE_LIGHTER: true, // 移动端/降载档地面 DoT 改走低透明 source-over，省下 Mali/华为 GPU 高开销 lighter 填充率
       MOBILE_MAX_LIGHTER_CALLS: 4, // v2.8 移动端单帧 lighter 上限 4 次，大幅降低 Android Skia 渲染通道刷新
       MAX_LIGHTER_CALLS_PER_FRAME: 16, // 单帧 globalCompositeOperation = 'lighter' 严格上限
       ULTRA_MAX_LIGHTER_CALLS: 8, // 1 档/极限高密度单帧 lighter 上限 8
-      SEVERE_MAX_LIGHTER_CALLS: 0, // v2.8 2 档强降载零 lighter 刷新，全走高亮 source-over 保真机 >=45 FPS
+      SEVERE_MAX_LIGHTER_CALLS: 0, // v2.8 2 档强降载零 lighter 刷新，全走高亮 source-over 保真机 >=50 FPS
       GROUND_ZONE_MAX_VISIBLE: 5, // 同屏地面 DoT 贴图硬上限 5 张
       ULTRA_GROUND_ZONE_MAX_VISIBLE: 4, // 1 档/移动高密度地面 DoT 上限 4 张
       SEVERE_GROUND_ZONE_MAX_VISIBLE: 2, // 2 档强降载地面 DoT 贴图硬上限 2 张
-      MOBILE_GROUND_ZONE_MAX_VISIBLE: 2, // v2.9：移动端密怪/低帧地面 DoT 上限 2 张，省去大图过绘
+      MOBILE_GROUND_ZONE_MAX_VISIBLE: 2, // 移动端密怪/低帧地面 DoT 上限 2 张，省去大图过绘
       GROUND_ZONE_NO_OVERLAP_RADIUS: 88 // 禁止原地叠绘的最小中心间距（px）
     },
 
@@ -277,7 +291,7 @@
         WIDTH: 540,
         HEIGHT: 720,
         TITLE: '橘猫割草 · 战绩战报',
-        TAGLINE: '3 分钟竖屏爽快割草 · 来挑战你的最高星级！'
+        TAGLINE: '约 3 分钟一局竖屏割草 · 来挑战你的最高星级！'
       },
       // v2.4 猫神殿 30 星级里程碑永久天赋（按全 10 关累计星级自动激活，给 1★/2★ 玩家明确复刷三星动力）
       STAR_MILESTONES: [
@@ -554,7 +568,7 @@
     ONBOARDING: {
       STORAGE_KEY: 'orange_cat_survivor_onboarding_v15',
       MOVE_TIP_DURATION: 4.0,
-      MOVE_TIP_TEXT: '拖动屏幕移动 · 活到 02:30 击败暗影猫王通关',
+      MOVE_TIP_TEXT: '拖动屏幕移动 · 02:30 迎战暗影猫王，击杀通关',
       ULT_READY_TIP_DURATION: 8.0, // 首次大招就绪弹出气泡后 8 秒自动淡出并永久关闭
       ULT_READY_TIP_TEXT: '点此释放激光 · 边走位边扫射击退！',
       LASER_SWEEP_TIP_TEXT: '边走位边扫射，推开周围怪群！'
@@ -593,7 +607,14 @@
       VIGNETTE_EDGE_COLOR: 'rgba(5, 10, 18, 0.30)',
       MAP_TILE_SIZE: 256,
       MAP_TILE_ALPHA: 1.0,
-      MAP_TILE_BLEED_PADDING: 32
+      MAP_TILE_BLEED_PADDING: 32,
+      // v2.15 P0-3 地面对比实测优选：柔和冷灰压纹幕（统一压低高频地砖纹理噪点，令亮边小怪与红线预警一目了然）
+      GROUND_CONTRAST: {
+        MODE: 'calm_dim_veil', // 'calm_dim_veil' | 'warm_subtle_grid'
+        VEIL_COLOR: 'rgba(6, 9, 16, 0.22)',
+        SUBTLE_GRID_COLOR: 'rgba(176, 214, 245, 0.045)',
+        SUBTLE_GRID_STEP: 96
+      }
     },
 
     // 第 5 层：主角（Q 版橘猫）基础属性、受击反馈与矢量绘制配置
@@ -792,47 +813,47 @@
             ringWidth: 2.2,
             accentColor: 'rgba(255, 234, 166, 0.65)'
           },
-          // 2阶：青金双圈
+          // 2阶：青金双圈（v2.15 随进化猫缩小 ~15% 同步收紧）
           {
-            radius: 40,
-            innerRadius: 29,
+            radius: 35,
+            innerRadius: 25,
             rotSpeed: 1.05,
             glowInner: 'rgba(110, 236, 255, 0.32)',
             glowOuter: 'rgba(72, 210, 245, 0)',
             ringColor: 'rgba(122, 242, 255, 0.86)',
             innerRingColor: 'rgba(255, 226, 134, 0.82)',
-            ringWidth: 2.3,
+            ringWidth: 2.2,
             accentColor: '#FFE58F'
           },
           // 3阶：暗金符文阵
           {
-            radius: 47,
-            innerRadius: 34,
+            radius: 40,
+            innerRadius: 29,
             rotSpeed: 1.25,
             glowInner: 'rgba(255, 164, 58, 0.34)',
             glowOuter: 'rgba(186, 52, 28, 0)',
             ringColor: 'rgba(255, 198, 92, 0.90)',
             innerRingColor: 'rgba(224, 92, 58, 0.78)',
             runeColor: 'rgba(255, 226, 142, 0.76)',
-            ringWidth: 2.6
+            ringWidth: 2.4
           },
           // 4阶：璀璨金色星阵
           {
-            radius: 54,
-            innerRadius: 39,
+            radius: 46,
+            innerRadius: 33,
             rotSpeed: 1.55,
             glowInner: 'rgba(255, 228, 118, 0.44)',
             glowOuter: 'rgba(255, 186, 48, 0)',
             ringColor: 'rgba(255, 242, 168, 0.96)',
             innerRingColor: 'rgba(255, 196, 66, 0.88)',
             starColor: 'rgba(255, 248, 206, 0.86)',
-            ringWidth: 2.8
+            ringWidth: 2.6
           }
         ]
       }
     },
 
-    // 4 阶橘猫形态进化配置（v1.6 接入 1×4 动漫赛璐璐横向序列帧；Hurtbox 始终锁死在 PLAYER.RADIUS = 22px）
+    // 4 阶橘猫形态进化配置（v2.15 P0-3：Lv.5/10/15 进化猫缩小约 15% 减少视野遮挡；Hurtbox 始终锁死 PLAYER.RADIUS = 22px）
     EVOLUTION_STAGES: [
       {
         stage: 1,
@@ -847,7 +868,7 @@
         level: 5,
         name: '剑侠猫',
         spriteKey: 'cat_lv5',
-        renderHeight: 80,
+        renderHeight: 68,
         bannerSubtitle: '形态跃升！红巾飘扬，拳剑生风'
       },
       {
@@ -855,7 +876,7 @@
         level: 10,
         name: '霸王猫',
         spriteKey: 'cat_lv10',
-        renderHeight: 102,
+        renderHeight: 87,
         bannerSubtitle: '王者觉醒！披风猎猎，横扫影潮'
       },
       {
@@ -863,12 +884,12 @@
         level: 15,
         name: '圣尊橘神',
         spriteKey: 'cat_lv15',
-        renderHeight: 126,
+        renderHeight: 107,
         bannerSubtitle: '终极形态降临！金翼神光震慑全场'
       }
     ],
 
-    // v1.7 8 张 1×4 压缩高清序列帧配置（首屏仅加载 cat_lv1 + 3 类小怪，其余入局后后台懒加载；onload 一次性预烘焙纯白/红光剪影）
+    // v1.7 8 张 1×4 压缩高清序列帧配置（首屏仅加载 cat_lv1 + 3 类小怪，其余入局后后台懒加载；onload 一次性预烘焙纯白/红光/亮边剪影）
     SPRITE_SHEETS: {
       FRAME_COUNT: 4,
       HERO_WALK_PHASE_TO_FRAME: 0.92, // walkPhase 驱动 0->1->2->3->0 平滑步频系数
@@ -878,6 +899,13 @@
       BOSS_LAZY_LOAD_DELAY_MS: 1200, // 进入战斗后后台异步加载当前关 Boss 贴图
       HERO_HIT_FLASH_TINT: 'rgba(255, 72, 92, 0.56)',
       MONSTER_HIT_FLASH_TINT: 'rgba(255, 255, 255, 0.90)',
+      // v2.15 P0-3：小怪 onload 一次性预烘焙亮色高对比描边（零每帧 ctx.filter / 零 shadowBlur）
+      ENEMY_OUTLINE_ENABLED: true,
+      ENEMY_OUTLINE_COLORS: {
+        swarm: '#E8B8FF',
+        charger: '#FF9E7A',
+        tank: '#FFE382'
+      },
       // 5 大生态敌人贴图套系（按关懒加载，严禁启动时全量加载）
       ENEMY_THEMES: {
         shadow: {
@@ -953,7 +981,7 @@
         },
         cat_lv5: {
           path: 'assets/sprites/cat_lv5.png',
-          drawSize: 94,
+          drawSize: 80, // v2.15 P0-3：进化猫缩小约 15%（94 -> 80），降低遮挡怪群与冲锋红线
           anchorY: 0.92,
           bakeFrameSize: 128,
           idleFrame: 3,
@@ -962,7 +990,7 @@
         },
         cat_lv10: {
           path: 'assets/sprites/cat_lv10.png',
-          drawSize: 118,
+          drawSize: 100, // v2.15 P0-3：进化猫缩小约 15%（118 -> 100）
           anchorY: 0.93,
           bakeFrameSize: 160,
           idleFrame: 0,
@@ -971,7 +999,7 @@
         },
         cat_lv15: {
           path: 'assets/sprites/cat_lv15.png',
-          drawSize: 144,
+          drawSize: 122, // v2.15 P0-3：进化猫缩小约 15%（144 -> 122）
           anchorY: 0.92,
           bakeFrameSize: 160,
           idleFrame: 0,
@@ -1742,6 +1770,8 @@
       PHASE2: {
         HP_RATIO_THRESHOLD: 0.5,
         DAMAGE_REDUCTION: 0.28,
+        HIGH_STAGE_DAMAGE_START: 6, // v2.15 P0-2：第 6 关起 Boss 二阶段接触伤害下调 10%
+        HIGH_STAGE_DAMAGE_MULT: 0.90,
         ROAR_ARMOR_DURATION: 2.6,
         ROAR_ARMOR_REDUCTION: 0.48,
         BURST_WINDOW: {
@@ -1824,7 +1854,8 @@
     RESULT_INCENTIVE: {
       STAR_3_MIN_HP_RATIO: 0.40, // 3 星条件：通关 + 未使用复活 + 终局血量 >= 40%
       MAX_BLESSING_PER_RUN: 1, // 结算页每局限领 1 次下局赐福（下局开局免费三选一）
-      BLESSING_AD_DURATION: 0.5
+      BLESSING_AD_DURATION: 0.5,
+      DOUBLE_REWARD_ENABLED: false // v2.15 P2：结算翻倍激励位预留开关，默认关闭零额外广告打扰
     },
 
     // v2.2 失败结算页针对性复盘提示配置（Boss 剩余 > 50% 禁用「仅剩/下次一定」并给出被动陷阱诊断）
@@ -1845,11 +1876,14 @@
       }
     },
 
-    // 死亡模拟看广告复活配置（每局限 1 次；v1.9.1 无敌延至 3.0s，复活清全屏冲锋预警与 Boss 影卫）
+    // 死亡模拟看广告复活配置（v2.15 P0-2：50%血 + 3秒无敌 + 清怪/预警/影卫，且复活后 5 秒禁弹）
     REVIVE: {
       MAX_USES: 1,
+      HP_RESTORE_RATIO: 0.50, // P0-2：复活恢复 50% 最大生命（选清怪+3s无敌，不做无脑满血重置）
+      CLEAR_MOBS_ENABLED: true,
+      POST_REVIVE_MODAL_LOCK_SECONDS: 5.0, // P0-1：复活后 5 秒内禁止弹出任何宝箱/升级窗
       AD_LOAD_DURATION: 0.5, // 点击后模拟 0.5 秒加载
-      INVULN_DURATION: 3.0, // v1.9.1：复活后无敌时间延长至 3.0 秒
+      INVULN_DURATION: 3.0, // 复活后 3.0 秒无敌保护
       CLEAR_RADIUS: 245, // 清空主角周围小怪范围
       BOSS_SAFE_DISTANCE: 220, // 复活时将贴身 Boss 推至安全距离外（不清空 Boss）
       CLEAR_ALL_CHARGER_TELEGRAPHS: true, // 复活瞬间彻底清除全屏敌方冲锋预警与冲锋态
@@ -2144,6 +2178,15 @@
       },
 
       SHADOW_COLOR: 'rgba(5, 7, 14, 0.46)',
+      // v2.15 P0-3：3 类普通怪脚底高对比亮色光圈配置（批量绘制零卡顿，暗色地面高可读）
+      FOOT_RING_COLORS: {
+        swarmFill: 'rgba(196, 108, 248, 0.24)',
+        swarmStroke: 'rgba(234, 174, 255, 0.74)',
+        chargerFill: 'rgba(255, 96, 68, 0.28)',
+        chargerStroke: 'rgba(255, 146, 102, 0.88)',
+        tankFill: 'rgba(255, 204, 78, 0.26)',
+        tankStroke: 'rgba(255, 224, 118, 0.88)'
+      },
 
       TYPES: {
         swarm: {
@@ -2394,7 +2437,7 @@
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv6.png',
         enemyHpMult: 1.70,
-        bossHpMult: 1.80,
+        bossHpMult: 1.62,
         spawnDensityMult: 1.24,
         theme: {
           bgColor: '#081018',
@@ -2416,7 +2459,7 @@
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv7.png',
         enemyHpMult: 1.84,
-        bossHpMult: 1.96,
+        bossHpMult: 1.76,
         spawnDensityMult: 1.28,
         theme: {
           bgColor: '#120B09',
@@ -2438,7 +2481,7 @@
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv8.png',
         enemyHpMult: 1.96,
-        bossHpMult: 2.10,
+        bossHpMult: 1.88,
         spawnDensityMult: 1.32,
         theme: {
           bgColor: '#110B0A',
@@ -2460,7 +2503,7 @@
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv9.png',
         enemyHpMult: 2.10,
-        bossHpMult: 2.28,
+        bossHpMult: 2.05,
         spawnDensityMult: 1.36,
         theme: {
           bgColor: '#0A0B18',
@@ -2482,7 +2525,7 @@
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv10.png',
         enemyHpMult: 2.25,
-        bossHpMult: 2.48,
+        bossHpMult: 2.22,
         spawnDensityMult: 1.40,
         theme: {
           bgColor: '#0E0A14',

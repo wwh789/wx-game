@@ -804,6 +804,13 @@
       c.fillRect(-pad - offX, -pad - offY, w + pad * 2, h + pad * 2);
       c.restore();
 
+      // v2.15 P0-3 地面对比实测优选：柔和冷灰压纹幕（单次 fillRect 极低开销，拉开亮边小怪与地砖明暗对比）
+      var gcCfg = arena.GROUND_CONTRAST;
+      if (gcCfg && gcCfg.MODE === 'calm_dim_veil' && gcCfg.VEIL_COLOR) {
+        c.fillStyle = gcCfg.VEIL_COLOR;
+        c.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+      }
+
       var skipVig = !!(
         state &&
         state.perf &&
@@ -2047,7 +2054,8 @@
       c.fill();
     }
 
-    // Pass 4a-2（v2.6.1 批处理优化）：按怪种合并全部可见普通怪脚底高对比识别色块为最多 3 次批绘制（砍掉每帧 80+ 逐怪 beginPath/fill/stroke，真机稳 45+ FPS）
+    // Pass 4a-2（v2.15 P0-3 批处理亮色光圈）：按怪种合并全部可见普通怪脚底高对比亮色光圈为最多 3 次批绘制（零卡顿 + 暗地清晰可读）
+    var footColors = (cfg.ENEMIES && cfg.ENEMIES.FOOT_RING_COLORS) || {};
     var drawSwarmPlates = !frameSevereLowPerf;
     var hasSwarmPlate = false;
     if (drawSwarmPlates) {
@@ -2061,17 +2069,15 @@
         if (pssx < -psr - cullPad || pssx > w + psr + cullPad || pssy < -psr - cullPad || pssy > h + psr + cullPad) continue;
         hasSwarmPlate = true;
         var psy = pssy + psr * 0.66;
-        c.moveTo(pssx + psr * 0.96, psy);
-        c.ellipse(pssx, psy, psr * 0.96, psr * 0.44, 0, 0, TWO_PI);
+        c.moveTo(pssx + psr * 1.02, psy);
+        c.ellipse(pssx, psy, psr * 1.02, psr * 0.46, 0, 0, TWO_PI);
       }
       if (hasSwarmPlate) {
-        c.fillStyle = 'rgba(182, 88, 224, 0.22)';
+        c.fillStyle = footColors.swarmFill || 'rgba(196, 108, 248, 0.24)';
         c.fill();
-        if (!frameIsMobile && !frameHighDensity) {
-          c.strokeStyle = 'rgba(218, 126, 255, 0.48)';
-          c.lineWidth = 1.2;
-          c.stroke();
-        }
+        c.strokeStyle = footColors.swarmStroke || 'rgba(234, 174, 255, 0.74)';
+        c.lineWidth = 1.35;
+        c.stroke();
       }
     }
     var hasChargerPlate = false;
@@ -2085,14 +2091,14 @@
       if (pcsx < -pcr - cullPad || pcsx > w + pcr + cullPad || pcsy < -pcr - cullPad || pcsy > h + pcr + cullPad) continue;
       hasChargerPlate = true;
       var pcy = pcsy + pcr * 0.66;
-      c.moveTo(pcsx + pcr * 0.96, pcy);
-      c.ellipse(pcsx, pcy, pcr * 0.96, pcr * 0.44, 0, 0, TWO_PI);
+      c.moveTo(pcsx + pcr * 1.02, pcy);
+      c.ellipse(pcsx, pcy, pcr * 1.02, pcr * 0.46, 0, 0, TWO_PI);
     }
     if (hasChargerPlate) {
-      c.fillStyle = 'rgba(255, 86, 62, 0.24)';
+      c.fillStyle = footColors.chargerFill || 'rgba(255, 96, 68, 0.28)';
       c.fill();
-      c.strokeStyle = 'rgba(255, 118, 86, 0.72)';
-      c.lineWidth = 1.6;
+      c.strokeStyle = footColors.chargerStroke || 'rgba(255, 146, 102, 0.88)';
+      c.lineWidth = 1.75;
       c.stroke();
     }
     var hasTankPlate = false;
@@ -2106,14 +2112,14 @@
       if (ptsx < -ptr - cullPad || ptsx > w + ptr + cullPad || ptsy < -ptr - cullPad || ptsy > h + ptr + cullPad) continue;
       hasTankPlate = true;
       var pty = ptsy + ptr * 0.66;
-      c.moveTo(ptsx + ptr * 0.96, pty);
-      c.ellipse(ptsx, pty, ptr * 0.96, ptr * 0.44, 0, 0, TWO_PI);
+      c.moveTo(ptsx + ptr * 1.02, pty);
+      c.ellipse(ptsx, pty, ptr * 1.02, ptr * 0.46, 0, 0, TWO_PI);
     }
     if (hasTankPlate) {
-      c.fillStyle = 'rgba(255, 194, 72, 0.22)';
+      c.fillStyle = footColors.tankFill || 'rgba(255, 204, 78, 0.26)';
       c.fill();
-      c.strokeStyle = 'rgba(255, 206, 98, 0.72)';
-      c.lineWidth = 1.7;
+      c.strokeStyle = footColors.tankStroke || 'rgba(255, 224, 118, 0.88)';
+      c.lineWidth = 1.8;
       c.stroke();
     }
 
