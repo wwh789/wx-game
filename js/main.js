@@ -306,9 +306,10 @@
 
   function loadSettings() {
     var sCfg = Game.CONFIG.SETTINGS || {};
-    var def = sCfg.DEFAULTS || { muted: false, showFps: true, screenShake: true, perfMode: 'auto' };
+    var def = sCfg.DEFAULTS || { muted: false, bgmEnabled: true, showFps: false, screenShake: true, perfMode: 'auto' };
     var out = {
       muted: !!def.muted,
+      bgmEnabled: def.bgmEnabled !== false,
       showFps: def.showFps !== false,
       screenShake: def.screenShake !== false,
       perfMode: def.perfMode === 'eco' ? 'eco' : 'auto'
@@ -321,6 +322,7 @@
           var parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
             if (typeof parsed.muted === 'boolean') out.muted = parsed.muted;
+            if (typeof parsed.bgmEnabled === 'boolean') out.bgmEnabled = parsed.bgmEnabled;
             if (typeof parsed.showFps === 'boolean') out.showFps = parsed.showFps;
             if (typeof parsed.screenShake === 'boolean') out.screenShake = parsed.screenShake;
             if (parsed.perfMode === 'eco' || parsed.perfMode === 'auto') out.perfMode = parsed.perfMode;
@@ -340,6 +342,7 @@
       if (key && window.localStorage) {
         window.localStorage.setItem(key, JSON.stringify({
           muted: !!settings.muted,
+          bgmEnabled: settings.bgmEnabled !== false,
           showFps: settings.showFps !== false,
           screenShake: settings.screenShake !== false,
           perfMode: settings.perfMode === 'eco' ? 'eco' : 'auto'
@@ -1052,6 +1055,38 @@
     state.meta.totalRuns = (state.meta.totalRuns || 0) + 1;
   }
 
+  function syncAudioBgmState() {
+    if (!Game.Audio || !Game.Audio.setBgmMode) {
+      return;
+    }
+    var reason = state.pauseReason;
+    if (state.paused) {
+      if (reason === 'ready') {
+        if (Game.Audio.setBgmPaused) Game.Audio.setBgmPaused(false);
+        if (Game.Audio.setBgmDucked) Game.Audio.setBgmDucked(false);
+        Game.Audio.setBgmMode('lobby');
+      } else if (reason === 'levelup' || reason === 'revive') {
+        if (Game.Audio.setBgmPaused) Game.Audio.setBgmPaused(false);
+        if (Game.Audio.setBgmDucked) Game.Audio.setBgmDucked(true);
+        Game.Audio.setBgmMode(state.boss && state.boss.active ? 'boss' : 'battle');
+      } else if (reason === 'result') {
+        if (Game.Audio.setBgmPaused) Game.Audio.setBgmPaused(true);
+        if (Game.Audio.setBgmDucked) Game.Audio.setBgmDucked(false);
+        Game.Audio.setBgmMode('none');
+      } else {
+        if (Game.Audio.setBgmPaused) Game.Audio.setBgmPaused(true);
+      }
+    } else {
+      if (Game.Audio.setBgmPaused) Game.Audio.setBgmPaused(false);
+      if (Game.Audio.setBgmDucked) Game.Audio.setBgmDucked(false);
+      if (state.boss && state.boss.defeated) {
+        Game.Audio.setBgmMode('none');
+      } else {
+        Game.Audio.setBgmMode(state.boss && state.boss.active ? 'boss' : 'battle');
+      }
+    }
+  }
+
   function setPauseState(isPaused, reason) {
     state.paused = isPaused;
     state.pauseReason = isPaused ? reason : '';
@@ -1059,6 +1094,7 @@
     if (Game.Input) {
       Game.Input.setPaused(isPaused);
     }
+    syncAudioBgmState();
     if (!isPaused) {
       // v2.9 恢复战斗时重置帧率窗口与轻量宽限期（默认 2 帧），迅速反映真实 FPS
       lastTimestamp = 0;
@@ -1181,6 +1217,13 @@
     state.result.newCodexEntries = newCodex || [];
 
     setPauseState(true, 'result');
+    if (Game.Audio) {
+      if (victory && Game.Audio.playVictory) {
+        Game.Audio.playVictory();
+      } else if (!victory && Game.Audio.playDefeat) {
+        Game.Audio.playDefeat();
+      }
+    }
     if (Game.UI) {
       Game.UI.hideUpgradeModal();
       Game.UI.hidePauseModal();
@@ -1675,6 +1718,12 @@
         Game.Audio.setMuted(patch.muted);
       } else if (Game.Audio && Game.Audio.isMuted && Game.Audio.isMuted() !== patch.muted) {
         Game.Audio.toggleMuted();
+      }
+    }
+    if (typeof patch.bgmEnabled === 'boolean') {
+      state.settings.bgmEnabled = patch.bgmEnabled;
+      if (Game.Audio && Game.Audio.setBgmEnabled) {
+        Game.Audio.setBgmEnabled(patch.bgmEnabled);
       }
     }
     if (typeof patch.showFps === 'boolean') {
@@ -2513,6 +2562,9 @@
   }
 
   function onVisibilityChange() {
+    if (Game.Audio && Game.Audio.setHidden) {
+      Game.Audio.setHidden(!!document.hidden);
+    }
     if (!document.hidden) {
       lastTimestamp = 0;
       renderFrameAccum = 0;
@@ -2529,6 +2581,10 @@
 
     if (Game.Audio) {
       Game.Audio.init();
+      if (state.settings) {
+        if (Game.Audio.setMuted) Game.Audio.setMuted(!!state.settings.muted);
+        if (Game.Audio.setBgmEnabled) Game.Audio.setBgmEnabled(state.settings.bgmEnabled !== false);
+      }
     }
     Game.Renderer.init(canvas, frameEl);
     Game.Input.init(canvas);
@@ -2609,6 +2665,9 @@
     if (watchdogTimerId && typeof window.clearInterval === 'function') {
       window.clearInterval(watchdogTimerId);
       watchdogTimerId = 0;
+    }
+    if (Game.Audio && Game.Audio.setBgmPaused) {
+      Game.Audio.setBgmPaused(true);
     }
   }
 
@@ -2769,8 +2828,9 @@
 
   Game.state = state;
   Game.Main = {
-    version: Game.VERSION || '2.16',
-    getVersion: function () { return Game.VERSION || '2.16'; },
+    version: Game.VERSION || '2.17',
+    getVersion: function () { return Game.VERSION || '2.17'; },
+    getAudioStats: function () { return Game.Audio && Game.Audio.getDebugStats ? Game.Audio.getDebugStats() : null; },
     start: start,
     stop: stop,
     restart: handleRestart,

@@ -99,6 +99,7 @@
 
   var settingsModalEl = null;
   var setAudioBtnEl = null;
+  var setBgmBtnEl = null;
   var setFpsBtnEl = null;
   var setShakeBtnEl = null;
   var setPerfBtnEl = null;
@@ -1207,6 +1208,7 @@
 
       settingsModalEl = document.getElementById('settings-modal');
       setAudioBtnEl = document.getElementById('btn-set-audio');
+      setBgmBtnEl = document.getElementById('btn-set-bgm');
       setFpsBtnEl = document.getElementById('btn-set-fps');
       setShakeBtnEl = document.getElementById('btn-set-shake');
       setPerfBtnEl = document.getElementById('btn-set-perf');
@@ -1741,11 +1743,16 @@
 
       function syncSettingsModal(st) {
         var s = st || lastUiStateRef || state;
-        var cfgS = (s && s.settings) || { muted: false, showFps: true, screenShake: true, perfMode: 'auto' };
+        var cfgS = (s && s.settings) || { muted: false, bgmEnabled: true, showFps: false, screenShake: true, perfMode: 'auto' };
         var isMutedNow = Game.Audio ? Game.Audio.isMuted() : !!cfgS.muted;
         if (setAudioBtnEl) {
           setAudioBtnEl.textContent = isMutedNow ? '已静音' : '开启';
           setAudioBtnEl.classList.toggle('is-on', !isMutedNow);
+        }
+        if (setBgmBtnEl) {
+          var bgmOn = Game.Audio && Game.Audio.isBgmEnabled ? Game.Audio.isBgmEnabled() : (cfgS.bgmEnabled !== false);
+          setBgmBtnEl.textContent = bgmOn ? '开启' : '关闭';
+          setBgmBtnEl.classList.toggle('is-on', !!bgmOn);
         }
         if (setFpsBtnEl) {
           setFpsBtnEl.textContent = showFps ? '开启' : '隐藏';
@@ -1909,6 +1916,19 @@
           var nextMuted = Game.Audio ? !Game.Audio.isMuted() : true;
           if (onUpdateSettingsCb) onUpdateSettingsCb({ muted: nextMuted });
           syncMuteButton();
+          syncSettingsModal(lastUiStateRef || state);
+        });
+      }
+      if (setBgmBtnEl) {
+        setBgmBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        setBgmBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var curBgm = Game.Audio && Game.Audio.isBgmEnabled ? Game.Audio.isBgmEnabled() : true;
+          if (onUpdateSettingsCb) {
+            onUpdateSettingsCb({ bgmEnabled: !curBgm });
+          } else if (Game.Audio && Game.Audio.setBgmEnabled) {
+            Game.Audio.setBgmEnabled(!curBgm);
+          }
           syncSettingsModal(lastUiStateRef || state);
         });
       }
@@ -2143,7 +2163,10 @@
         muteBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           muteBtnEl.blur();
-          if (Game.Audio) {
+          var nextMutedHud = Game.Audio ? !Game.Audio.isMuted() : true;
+          if (onUpdateSettingsCb) {
+            onUpdateSettingsCb({ muted: nextMutedHud });
+          } else if (Game.Audio) {
             Game.Audio.toggleMuted();
           }
           syncMuteButton();

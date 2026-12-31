@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.16';
+  Game.VERSION = '2.17';
   Game.CONFIG = {
-    VERSION: '2.16',
-    FULL_VERSION: 'v2.16.0',
+    VERSION: '2.17',
+    FULL_VERSION: 'v2.17.0',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -32,11 +32,12 @@
       DEFAULT_STAGE: 1
     },
 
-    // v2.16 P1-7 前台设置持久化配置（玩家版默认隐藏 FPS，可在设置中随时开启）
+    // v2.17 前台设置持久化配置（默认隐藏 FPS、默认开启总声音与背景 BGM，可在设置中随时切换）
     SETTINGS: {
       STORAGE_KEY: 'orange_cat_survivor_settings_v27',
       DEFAULTS: {
         muted: false,
+        bgmEnabled: true,
         showFps: false,
         screenShake: true,
         perfMode: 'auto' // 'auto' | 'eco'
@@ -2076,12 +2077,26 @@
       HEAL: { size: 19, color: '#6EFFA8', stroke: '#0C3B22', strokeWidth: 3.8 }
     },
 
-    // WebAudio 程序化音效合成与 50ms 并发节流配置
+    // WebAudio 程序化音效合成（v2.17：7 套主动技能 + 哈气清波专属三段式音效 + 战斗反馈 + 国风五声程序化 BGM；0 KB 外链）
     AUDIO: {
       DEFAULT_MUTED: false,
-      MASTER_GAIN: 0.34,
+      DEFAULT_BGM_ENABLED: true,
+      MASTER_GAIN: 0.38,
+      SFX_GAIN: 1.0,
+      BGM_GAIN: 0.30, // 背景音乐相对主音量比例，轻快耐听不盖技能打击音
+      BGM_DUCK_MULT: 0.32, // 升级选卡/复活弹窗期间 BGM 柔降比例
+      BGM_LOBBY_MULT: 0.56, // 大厅轻柔五声律动比例
+      BGM_BOSS_MULT: 1.12, // Boss 战高燃模式微提亮
+      BGM_FADE_SEC: 0.14,
       THROTTLE_MS: 50,
-      MAX_CONCURRENT_VOICES: 12,
+      MAX_CONCURRENT_VOICES: 18, // 独立追踪 SFX 声部上限（BGM 不与技能抢声道）
+      COMPRESSOR: {
+        threshold: -14,
+        knee: 16,
+        ratio: 4.5,
+        attack: 0.006,
+        release: 0.16
+      },
       KILL: {
         throttleMs: 50,
         duration: 0.068,
@@ -2121,20 +2136,61 @@
         noteDuration: 0.26,
         gain: 0.22
       },
+      VICTORY: {
+        throttleMs: 300,
+        notes: [587.33, 739.99, 880.0, 1174.66, 1479.98],
+        stepDelay: 0.085,
+        noteDuration: 0.36,
+        gain: 0.24
+      },
+      DEFEAT: {
+        throttleMs: 300,
+        notes: [440.0, 392.0, 329.63, 293.66],
+        stepDelay: 0.13,
+        noteDuration: 0.34,
+        gain: 0.20
+      },
+      // 「哈气清波」三段式专属音效：猫咪萌凶双共振峰哈气嘶鸣 -> 清波破空爆发 -> 2.0s 动态扫射激光
       ULTIMATE: {
         throttleMs: 150,
-        chargeDuration: 0.12,
+        chargeDuration: 0.14,
         beamDuration: 2.0,
-        chargeStartFreq: 320,
-        chargeEndFreq: 1180,
-        chargeGain: 0.24,
-        roarFreq: 78,
-        roarGain: 0.34,
-        shriekBaseFreq: 540,
-        shriekGain: 0.15,
-        noiseGain: 0.22,
-        noiseFilterFreq: 1050,
-        // 兼容旧版 Boss 死亡低频冲击音
+        // 阶段1：猫咪哈气双共振峰嘶鸣 + 喉底低呼 + 聚光星芒升频
+        hissDuration: 0.26,
+        hissFormant1Start: 2550,
+        hissFormant1End: 3550,
+        hissFormant1Q: 2.6,
+        hissFormant1Gain: 0.28,
+        hissFormant2Start: 4900,
+        hissFormant2End: 6500,
+        hissFormant2Q: 1.9,
+        hissFormant2Gain: 0.18,
+        growlStartFreq: 210,
+        growlEndFreq: 135,
+        growlDuration: 0.13,
+        growlGain: 0.16,
+        chargeStartFreq: 340,
+        chargeEndFreq: 1320,
+        chargeGain: 0.22,
+        // 阶段2：清波喷发爆心 + 仙侠金钟冲击
+        burstSubStart: 195,
+        burstSubEnd: 48,
+        burstSubDuration: 0.30,
+        burstSubGain: 0.38,
+        burstChimeFreq1: 783.99,
+        burstChimeFreq2: 1174.66,
+        burstChimeDuration: 0.24,
+        burstChimeGain: 0.14,
+        // 阶段3：2.0s 持续能量轰鸣 + 随摇杆角速度实时调制啸叫 + 喷流白噪
+        roarFreq: 76,
+        roarGain: 0.28,
+        shriekBaseFreq: 520,
+        shriekGain: 0.13,
+        shriekSweepBoostCap: 340,
+        shriekSweepFactor: 46,
+        noiseGain: 0.18,
+        noiseFilterFreq: 1150,
+        // 兼容旧版 Boss 死亡低频冲击音（playUltimate）
         duration: 0.52,
         subStartFreq: 135,
         subEndFreq: 34,
@@ -2142,6 +2198,245 @@
         noiseDuration: 0.38,
         noiseFilterStart: 620,
         noiseFilterEnd: 110
+      },
+      // 7 套主动技能专属 WebAudio 音效配置
+      SKILLS: {
+        orbitSword: {
+          throttleMs: 135,
+          duration: 0.082,
+          startFreq: 1380,
+          endFreq: 860,
+          overtoneMult: 1.98,
+          maxOvertoneMult: 2.5,
+          gain: 0.13,
+          overtoneGain: 0.075,
+          maxBonusGain: 0.06,
+          slashDuration: 0.048,
+          slashFilterFreq: 2900,
+          slashQ: 2.2,
+          slashGain: 0.075
+        },
+        chainLightning: {
+          throttleMs: 95,
+          arcDuration: 0.115,
+          arcFreqs: [1920, 740, 1580, 460],
+          arcGain: 0.15,
+          crackleDuration: 0.095,
+          crackleFilterFreq: 3600,
+          crackleQ: 1.5,
+          crackleGain: 0.14,
+          thunderDuration: 0.28,
+          thunderStartFreq: 150,
+          thunderEndFreq: 42,
+          thunderFilterStart: 540,
+          thunderFilterEnd: 110,
+          thunderGain: 0.28,
+          thunderNoiseDur: 0.24,
+          thunderNoiseGain: 0.20
+        },
+        frostNova: {
+          throttleMs: 160,
+          chimeNotes: [1567.98, 2093.0, 2637.02],
+          chimeStep: 0.022,
+          chimeDuration: 0.24,
+          chimeGain: 0.14,
+          shatterDuration: 0.20,
+          shatterFilterStart: 4200,
+          shatterFilterEnd: 1850,
+          shatterQ: 1.8,
+          shatterGain: 0.13,
+          spikeStartFreq: 420,
+          spikeEndFreq: 165,
+          spikeDuration: 0.14,
+          spikeGain: 0.16
+        },
+        fireball: {
+          castThrottleMs: 110,
+          castDuration: 0.095,
+          castStartFreq: 290,
+          castEndFreq: 540,
+          castGain: 0.12,
+          castNoiseFreqStart: 680,
+          castNoiseFreqEnd: 1520,
+          castNoiseGain: 0.11,
+          explodeThrottleMs: 95,
+          explodeDuration: 0.21,
+          explodeStartFreq: 175,
+          explodeEndFreq: 48,
+          explodeGain: 0.22,
+          explodeNoiseDur: 0.22,
+          explodeNoiseStart: 980,
+          explodeNoiseEnd: 210,
+          explodeNoiseGain: 0.17,
+          meteorThrottleMs: 110,
+          meteorDuration: 0.32,
+          meteorStartFreq: 132,
+          meteorEndFreq: 34,
+          meteorGain: 0.30,
+          meteorNoiseDur: 0.30,
+          meteorNoiseStart: 1200,
+          meteorNoiseEnd: 160,
+          meteorNoiseGain: 0.23
+        },
+        goldChakram: {
+          throttleMs: 140,
+          duration: 0.23,
+          startFreq: 490,
+          peakFreq: 860,
+          endFreq: 540,
+          gain: 0.15,
+          maxRingFreq: 1568,
+          maxRingGain: 0.08,
+          whooshFilterStart: 920,
+          whooshFilterPeak: 2350,
+          whooshFilterEnd: 1150,
+          whooshQ: 2.3,
+          whooshGain: 0.13
+        },
+        starTalisman: {
+          castThrottleMs: 120,
+          castNotes: [987.77, 1318.51, 1567.98],
+          castStep: 0.030,
+          castDuration: 0.12,
+          castGain: 0.13,
+          hitThrottleMs: 110,
+          hitDuration: 0.10,
+          hitStartFreq: 920,
+          hitEndFreq: 1480,
+          hitPopFreqStart: 390,
+          hitPopFreqEnd: 170,
+          hitGain: 0.12
+        },
+        jadeLotus: {
+          castThrottleMs: 160,
+          castNotes: [587.33, 880.0, 1174.66],
+          castStep: 0.036,
+          castDuration: 0.30,
+          castGain: 0.14,
+          bloomThrottleMs: 140,
+          bloomSubStart: 220,
+          bloomSubEnd: 74,
+          bloomSubDur: 0.23,
+          bloomSubGain: 0.20,
+          bloomNotes: [659.25, 987.77, 1318.51],
+          bloomStep: 0.026,
+          bloomNoteDur: 0.24,
+          bloomGain: 0.15
+        }
+      },
+      // 纯 WebAudio 国风五声程序化 BGM 调度器配置（大厅 / 战斗 / Boss 战三态自动无缝切换）
+      BGM: {
+        SCHEDULER_INTERVAL_MS: 55,
+        LOOKAHEAD_SEC: 0.14,
+        LEAD_LPF_FREQ: 2650,
+        BOSS_LEAD_LPF_FREQ: 2150,
+        BASS_LPF_FREQ: 460,
+        KICK_START_FREQ: 124,
+        KICK_END_FREQ: 44,
+        KICK_DUR: 0.085,
+        HAT_HPF_FREQ: 6400,
+        CLAP_BPF_FREQ: 1850,
+        LOBBY: {
+          bpm: 86,
+          leadGain: 0.15,
+          bassGain: 0.13,
+          arpGain: 0.06,
+          percGain: 0.0,
+          leadWave: 'triangle',
+          leadDecay: 0.34,
+          lead: [
+            74, 0, 0, 78, 81, 0, 78, 0,  76, 0, 74, 0, 69, 0, 0, 0,
+            71, 0, 74, 0, 76, 0, 78, 0,  81, 0, 78, 0, 74, 0, 0, 0
+          ],
+          bass: [
+            50, 0, 0, 0, 0, 0, 57, 0,    45, 0, 0, 0, 0, 0, 52, 0,
+            47, 0, 0, 0, 0, 0, 54, 0,    50, 0, 0, 0, 57, 0, 0, 0
+          ],
+          arp: [
+            62, 0, 66, 0, 69, 0, 66, 0,  57, 0, 64, 0, 69, 0, 64, 0,
+            59, 0, 62, 0, 66, 0, 62, 0,  62, 0, 66, 0, 69, 0, 66, 0
+          ],
+          kick: [],
+          hat: []
+        },
+        BATTLE: {
+          bpm: 124,
+          leadGain: 0.21,
+          bassGain: 0.22,
+          arpGain: 0.085,
+          percGain: 0.14,
+          leadWave: 'triangle',
+          leadDecay: 0.20,
+          lead: [
+            74, 0, 78, 0, 81, 0, 78, 76,  74, 0, 71, 0, 74, 0, 0, 0,
+            76, 0, 78, 0, 81, 0, 83, 0,   81, 0, 78, 76, 78, 0, 0, 0,
+            86, 0, 83, 0, 81, 0, 78, 0,   81, 0, 78, 76, 74, 0, 71, 0,
+            74, 0, 76, 0, 78, 0, 81, 0,   78, 0, 76, 0, 74, 0, 0, 0
+          ],
+          bass: [
+            50, 0, 0, 50, 57, 0, 50, 0,   50, 0, 0, 50, 57, 0, 50, 0,
+            43, 0, 0, 43, 50, 0, 43, 0,   45, 0, 0, 45, 52, 0, 45, 0,
+            47, 0, 0, 47, 54, 0, 47, 0,   42, 0, 0, 42, 49, 0, 42, 0,
+            43, 0, 45, 0, 47, 0, 45, 0,   50, 0, 57, 0, 50, 0, 0, 0
+          ],
+          arp: [
+            62, 0, 66, 0, 69, 0, 66, 0,   62, 0, 69, 0, 66, 0, 69, 0,
+            59, 0, 62, 0, 67, 0, 62, 0,   61, 0, 64, 0, 69, 0, 64, 0,
+            59, 0, 62, 0, 66, 0, 62, 0,   57, 0, 61, 0, 66, 0, 61, 0,
+            59, 0, 62, 0, 64, 0, 69, 0,   62, 0, 66, 0, 69, 0, 0, 0
+          ],
+          kick: [
+            1, 0, 0, 0, 0, 0, 1, 0,       1, 0, 0, 0, 0, 0, 0, 0,
+            1, 0, 0, 0, 0, 0, 1, 0,       1, 0, 0, 0, 0, 0, 1, 0,
+            1, 0, 0, 0, 0, 0, 1, 0,       1, 0, 0, 0, 0, 0, 0, 0,
+            1, 0, 0, 0, 1, 0, 0, 0,       1, 0, 0, 0, 1, 0, 1, 0
+          ],
+          hat: [
+            0, 0, 1, 0, 2, 0, 1, 0,       0, 0, 1, 0, 2, 0, 1, 1,
+            0, 0, 1, 0, 2, 0, 1, 0,       0, 0, 1, 0, 2, 0, 1, 0,
+            0, 0, 1, 0, 2, 0, 1, 0,       0, 0, 1, 0, 2, 0, 1, 1,
+            0, 0, 1, 0, 2, 0, 1, 0,       0, 0, 1, 0, 2, 1, 0, 1
+          ]
+        },
+        BOSS: {
+          bpm: 142,
+          leadGain: 0.23,
+          bassGain: 0.26,
+          arpGain: 0.095,
+          percGain: 0.19,
+          leadWave: 'sawtooth',
+          leadDecay: 0.16,
+          lead: [
+            74, 0, 77, 74, 81, 0, 79, 0,  77, 0, 74, 72, 74, 0, 0, 0,
+            70, 0, 74, 0, 77, 0, 79, 0,   81, 0, 79, 77, 79, 0, 0, 0,
+            86, 0, 84, 81, 86, 0, 84, 0,  81, 0, 79, 77, 81, 0, 0, 0,
+            79, 0, 77, 0, 76, 0, 79, 0,   81, 0, 76, 77, 74, 0, 0, 0
+          ],
+          bass: [
+            50, 50, 0, 50, 50, 0, 57, 0,  50, 50, 0, 50, 53, 0, 55, 0,
+            46, 46, 0, 46, 46, 0, 53, 0,  48, 48, 0, 48, 55, 0, 52, 0,
+            50, 50, 0, 50, 57, 0, 50, 0,  48, 48, 0, 48, 55, 0, 48, 0,
+            46, 46, 0, 46, 45, 45, 0, 45, 45, 0, 49, 0, 50, 0, 0, 0
+          ],
+          arp: [
+            62, 65, 69, 65, 62, 65, 69, 65, 62, 65, 69, 65, 62, 65, 69, 65,
+            58, 62, 65, 62, 58, 62, 65, 62, 60, 64, 67, 64, 60, 64, 67, 64,
+            62, 65, 69, 65, 62, 65, 69, 65, 60, 64, 67, 64, 60, 64, 67, 64,
+            58, 62, 65, 62, 57, 61, 64, 69, 57, 61, 64, 69, 62, 0, 0, 0
+          ],
+          kick: [
+            1, 0, 1, 0, 0, 0, 1, 0,       1, 0, 0, 1, 0, 0, 1, 0,
+            1, 0, 1, 0, 0, 0, 1, 0,       1, 0, 0, 1, 0, 0, 1, 0,
+            1, 0, 1, 0, 0, 0, 1, 0,       1, 0, 0, 1, 0, 0, 1, 0,
+            1, 0, 1, 0, 1, 0, 1, 0,       1, 0, 1, 0, 1, 0, 0, 0
+          ],
+          hat: [
+            1, 1, 2, 1, 1, 1, 2, 1,       1, 1, 2, 1, 1, 1, 2, 1,
+            1, 1, 2, 1, 1, 1, 2, 1,       1, 1, 2, 1, 1, 1, 2, 1,
+            1, 1, 2, 1, 1, 1, 2, 1,       1, 1, 2, 1, 1, 1, 2, 1,
+            1, 1, 2, 1, 1, 1, 2, 1,       2, 1, 2, 1, 2, 0, 0, 0
+          ]
+        }
       }
     },
 

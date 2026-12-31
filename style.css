@@ -450,9 +450,10 @@ body {
   padding: 0.5px 3.5px;
   border-radius: 4px;
   background: linear-gradient(90deg, #ffce42 0%, #fff1a6 100%);
-  color: #3b1c04;
+  color: #3a1a04;
   font-weight: 900;
   letter-spacing: 0.3px;
+  text-shadow: none;
 }
 
 /* ---- 右下角手动大招按钮「哈气清波」（v2.13：与左下技能栏同步上移至底部安全区，防手势条误触与裁切） ---- */
@@ -1369,7 +1370,7 @@ body {
   color: #fff4d2;
 }
 
-/* ---- v2.16 P1 瘦身形态进化金色胶囊（严格 <=40px，不挡 Boss 血条与上半屏） ---- */
+/* ---- v2.17 瘦身形态进化金色胶囊（严格 <=44px + 单行 9.5px 副标防底边裁切） ---- */
 #evolution-banner {
   position: absolute;
   top: 44px;
@@ -1378,9 +1379,9 @@ body {
   transform: translateX(-50%);
   width: max-content;
   max-width: calc(100% - 24px);
-  max-height: 40px;
+  max-height: 44px;
   overflow: hidden;
-  padding: 3px 10px 3.5px;
+  padding: 2.5px 10px 3px;
   border-radius: 999px;
   background: linear-gradient(90deg, rgba(46, 30, 8, 0.92) 0%, rgba(68, 44, 12, 0.95) 50%, rgba(46, 30, 8, 0.92) 100%);
   border: 1.5px solid rgba(255, 224, 118, 0.92);
@@ -1421,7 +1422,7 @@ body {
 
 .evo-banner-title {
   color: #fff4c2;
-  font: 800 12.5px/1.15 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 800 12px/1.15 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   letter-spacing: 0.4px;
   white-space: nowrap;
   overflow: hidden;
@@ -1430,9 +1431,9 @@ body {
 }
 
 .evo-banner-sub {
-  margin-top: 1px;
+  margin-top: 0.5px;
   color: rgba(255, 244, 212, 0.92);
-  font: 600 10px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 600 9.5px/1.15 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1689,6 +1690,11 @@ body {
     padding: 1px 4px;
     font-size: 10px;
     text-shadow: -1px -1px 0 rgba(0, 0, 0, 0.9), 1px -1px 0 rgba(0, 0, 0, 0.9), -1px 1px 0 rgba(0, 0, 0, 0.9), 1px 1px 0 rgba(0, 0, 0, 0.9);
+  }
+
+  .skill-lv.is-max {
+    text-shadow: none;
+    color: #3a1a04;
   }
 
   #btn-ultimate {
@@ -3645,13 +3651,20 @@ body {
   }
 
   #ready-modal .lobby-subtitle {
-    display: none;
+    display: inline-block;
+    padding: 1.5px 8px;
+    font-size: 10px;
+    line-height: 1.2;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   #ready-modal .lobby-cat-pedestal {
     width: 156px;
     height: 112px;
-    margin: auto 0 20px;
+    margin: auto 0 12px;
   }
 
   #ready-modal .lobby-cat-sprite {

@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame" data-version="2.16">
+    <div id="game-frame" data-version="2.17">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -181,9 +181,9 @@
 
           <div class="lobby-hero-stage">
             <div class="lobby-title-block">
-              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.16.0</span></span>
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.17.0</span></span>
               <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
-              <div class="lobby-subtitle">约 3 分钟一局 · 02:30 迎战关底 Boss</div>
+              <div id="lobby-subtitle" class="lobby-subtitle">约 3 分钟一局 · 02:30 迎战关底 Boss</div>
             </div>
             <div class="lobby-cat-pedestal" aria-hidden="true">
               <div class="lobby-cat-aura"></div>
@@ -322,17 +322,24 @@
           <div class="records-header">
             <h2 id="settings-title">⚙ 游戏设置</h2>
             <div class="modal-header-right">
-              <span id="settings-version-tag" class="records-total-stars">v2.16.0 · 本地保存</span>
+              <span id="settings-version-tag" class="records-total-stars">v2.17.0 · 本地保存</span>
               <button class="modal-x-close" type="button" data-close-modal="settings-modal" aria-label="关闭">×</button>
             </div>
           </div>
           <div class="settings-list">
             <div class="setting-row">
               <div class="setting-info">
-                <div class="setting-name">🔊 游戏音效</div>
-                <div class="setting-desc">击杀、升级与 Boss 战程序化音效</div>
+                <div class="setting-name">🔊 游戏总音效</div>
+                <div class="setting-desc">7 大技能、哈气清波与战斗打击音效</div>
               </div>
               <button id="btn-set-audio" class="setting-toggle-btn is-on" type="button">开启</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">🎵 背景音乐 (BGM)</div>
+                <div class="setting-desc">大厅、割草战斗与 Boss 战国风五声 BGM</div>
+              </div>
+              <button id="btn-set-bgm" class="setting-toggle-btn is-on" type="button">开启</button>
             </div>
             <div class="setting-row">
               <div class="setting-info">

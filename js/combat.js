@@ -2166,6 +2166,9 @@
       formatBossText(bossCfg.BANNER.SPAWN_SUBTITLE, bossName),
       'spawn'
     );
+    if (Game.Audio && Game.Audio.setBgmMode) {
+      Game.Audio.setBgmMode('boss');
+    }
     return bossEntity;
   }
 
@@ -2359,6 +2362,9 @@
         spawnStarSparkBurst(deathX, deathY, 8, bossCfg.DEATH_GOLD_SPARK_COLOR);
         if (Game.Audio) {
           Game.Audio.playUltimate();
+          if (Game.Audio.setBgmMode) {
+            Game.Audio.setBgmMode('none');
+          }
         }
         if (state.boss) {
           var slainName = state.boss.name || bossCfg.NAME;
@@ -3488,6 +3494,9 @@
           swordHitDmg *= (1 + (fbSyn.damageBonusMult || 0.22));
         }
         damageEnemy(e, swordHitDmg, outX, outY, kb, sparkColor, state);
+        if (Game.Audio && Game.Audio.playSkillOrbitSword) {
+          Game.Audio.playSkillOrbitSword(isMax);
+        }
       }
     }
   }
@@ -3760,6 +3769,9 @@
         state,
         false
       );
+      if (Game.Audio && Game.Audio.playSkillLightning) {
+        Game.Audio.playSkillLightning(false);
+      }
       return;
     }
 
@@ -3804,9 +3816,12 @@
     var lvSpec = lightCfg.levels[(ts.level || 3) - 1];
     var shakeCfg = cfg.CAMERA.SHAKE;
 
-    // 1. 轻震屏 + 爆散青紫雷花
+    // 1. 轻震屏 + 爆散青紫雷花 + 天雷落坑音效
     triggerScreenShake(state, shakeCfg.THUNDER_STRIKE_INTENSITY, shakeCfg.THUNDER_STRIKE_DURATION);
     spawnSparkBurst(ts.x, ts.y, 12, lightCfg.shockSparkColor, 110, 310);
+    if (Game.Audio && Game.Audio.playSkillLightning) {
+      Game.Audio.playSkillLightning(true);
+    }
 
     // 2. 落雷处地面砸出雷击焦黑凹坑 + 铺开持久感电雷纹电网（走 GroundZonePool，上限 28）
     if (groundZonePool) {
@@ -3901,6 +3916,9 @@
     var scaledDamage = lvSpec.damage * atkMult;
 
     ws.frostTimer = lvSpec.cooldown / player.attackSpeedMult;
+    if (Game.Audio && Game.Audio.playSkillFrostNova) {
+      Game.Audio.playSkillFrostNova(lv >= 3);
+    }
     spawnGroundEffect(
       'frostNova',
       player.x,
@@ -4064,6 +4082,9 @@
         proj.level = lv;
         proj.isMax = false;
       }
+      if (Game.Audio && Game.Audio.playSkillFireball) {
+        Game.Audio.playSkillFireball('cast');
+      }
       return;
     }
 
@@ -4123,6 +4144,9 @@
       shakeCfg.METEOR_IMPACT_DURATION
     );
     spawnGroundEffect('fireBlast', m.targetX, m.targetY, m.explosionRadius, fireCfg.maxBlastDuration, true);
+    if (Game.Audio && Game.Audio.playSkillFireball) {
+      Game.Audio.playSkillFireball('meteor');
+    }
     if (!(isMax && isDotSecondaryParticleSuppressed())) {
       spawnEmberBurst(m.targetX, m.targetY, fireCfg.maxExplosionSparkMax, fireCfg.maxSparkColor, 140, 395, 2.8, 5.2);
     }
@@ -4218,6 +4242,9 @@
       isMax ? fireCfg.maxBlastDuration : fireCfg.blastDuration,
       isMax
     );
+    if (Game.Audio && Game.Audio.playSkillFireball) {
+      Game.Audio.playSkillFireball('explode');
+    }
 
     // Lv.2：爆炸在地面留小幅微弱焦印，自然衔接 Lv.3 熔岩焦坑
     if (proj.level === 2) {
@@ -4317,6 +4344,9 @@
       p.level = lv;
       p.isMax = isMax;
     }
+    if (Game.Audio && Game.Audio.playSkillChakram) {
+      Game.Audio.playSkillChakram(isMax);
+    }
   }
 
   function updateStarTalisman(dt, state) {
@@ -4378,6 +4408,9 @@
       p.level = lv;
       p.isMax = isMax;
     }
+    if (Game.Audio && Game.Audio.playSkillTalisman) {
+      Game.Audio.playSkillTalisman('cast');
+    }
   }
 
   function updateJadeLotus(dt, state) {
@@ -4424,6 +4457,9 @@
       z.rot = Math.random() * TWO_PI;
       z.seed = Math.random() * 100;
       spawnGroundEffect('lotusBlast', tx, ty, spec.radius * 0.72, 0.34, isMax);
+    }
+    if (Game.Audio && Game.Audio.playSkillLotus) {
+      Game.Audio.playSkillLotus('cast');
     }
   }
 
@@ -4535,6 +4571,9 @@
             damageEnemy(be, bDmg, 0, 0, talCfg ? talCfg.knockbackSpeed : 72, talCfg ? talCfg.sparkColor : '#E2B8FF', state);
           }
           spawnSparkBurst(p.x, p.y, p.isMax ? 5 : 3, talCfg ? talCfg.sparkColor : '#E2B8FF', 65, 165);
+          if (Game.Audio && Game.Audio.playSkillTalisman) {
+            Game.Audio.playSkillTalisman('hit');
+          }
           projectilePool.release(p);
         }
         continue;
@@ -4585,6 +4624,9 @@
           var lotusCfg = wCfg.jadeLotus || {};
           spawnGroundEffect('lotusBlast', z.x, z.y, z.radius * 1.12, 0.42, !!z.isMax);
           spawnSparkBurst(z.x, z.y, z.isMax ? 10 : 6, lotusCfg.sparkColor || '#6EFFC4', 90, 220);
+          if (Game.Audio && Game.Audio.playSkillLotus) {
+            Game.Audio.playSkillLotus('bloom');
+          }
           var bloomHits = enemyGrid.queryRadius(z.x, z.y, z.radius * (wCfg.HITBOX_SCALE || 1.18), aoeQueryBuf);
           for (var bl = 0; bl < bloomHits.length; bl++) {
             var ble = bloomHits[bl];
