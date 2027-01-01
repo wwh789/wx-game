@@ -56,6 +56,7 @@
     defeat: 0,
     ultimate: 0,
     ultimateLaser: 0,
+    ultimateClearWave: 0,
     orbitSword: 0,
     chainLightning: 0,
     frostNova: 0,
@@ -1401,6 +1402,94 @@
     return true;
   }
 
+  // v2.19 大招「哈气清波」近全屏清屏波 + 6 款皮肤专属柔润音效变体（全 sine/triangle，零锯齿波）
+  function playUltimateClearWave(ultStyle) {
+    var uCfg = getAudioCfg().ULTIMATE;
+    if (!uCfg || !canTrigger('ultimate', uCfg.throttleMs)) {
+      return false;
+    }
+    incCount('ultimateLaser');
+    incCount('ultimateClearWave');
+
+    var styleKey = ultStyle || 'default';
+    var skinMap = uCfg.SKIN_AUDIO || {};
+    var vCfg = skinMap[styleKey] || skinMap.default || {
+      subStart: 175,
+      subEnd: 50,
+      chord: [587.33, 880.0, 1174.66],
+      chordStep: 0.022,
+      noiseFreq: 1850,
+      noiseGain: 0.12
+    };
+
+    var ctx = audioCtx;
+    var t0 = ctx.currentTime;
+
+    // 1. 瞬发清澈低频清波脉冲（饱满圆润不破音）
+    var subOsc = ctx.createOscillator();
+    var subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(vCfg.subStart || 175, t0);
+    subOsc.frequency.exponentialRampToValueAtTime(vCfg.subEnd || 48, t0 + 0.36);
+    subGain.gain.setValueAtTime(0.001, t0);
+    subGain.gain.linearRampToValueAtTime(0.32, t0 + 0.015);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.38);
+    subOsc.connect(subGain);
+    subGain.connect(sfxGain);
+    trackVoice(subOsc);
+    subOsc.start(t0);
+    subOsc.stop(t0 + 0.40);
+
+    // 2. 皮肤专属和声琶音（刺客寒刃 / 厨师锅鸣 / 财神金币 / 宇航星环 / 机甲电磁 / 剑仙道钟 / 经典五声）
+    var chord = vCfg.chord || [587.33, 880.0, 1174.66];
+    var step = vCfg.chordStep || 0.022;
+    var noteDur = styleKey === 'fortune' || styleKey === 'astro' ? 0.44 : 0.34;
+    for (var i = 0; i < chord.length; i++) {
+      var nt = t0 + 0.018 + i * step;
+      var osc = ctx.createOscillator();
+      var g = ctx.createGain();
+      osc.type = (i === chord.length - 1 || styleKey === 'mecha' || styleKey === 'assassin') ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(chord[i], nt);
+      if (styleKey === 'mecha') {
+        osc.frequency.exponentialRampToValueAtTime(chord[i] * 0.72, nt + noteDur);
+      } else if (styleKey === 'astro') {
+        osc.frequency.exponentialRampToValueAtTime(chord[i] * 1.06, nt + noteDur);
+      }
+      g.gain.setValueAtTime(0.001, nt);
+      g.gain.linearRampToValueAtTime(0.15 * (i === 0 ? 1.0 : 0.82), nt + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, nt + noteDur);
+      osc.connect(g);
+      g.connect(sfxGain);
+      trackVoice(osc);
+      osc.start(nt);
+      osc.stop(nt + noteDur + 0.02);
+    }
+
+    // 3. 柔和扩散气浪尾音（带通平滑滤波）
+    if (noiseBuffer) {
+      var nSrc = ctx.createBufferSource();
+      var nFilt = ctx.createBiquadFilter();
+      var nGain = ctx.createGain();
+      nSrc.buffer = noiseBuffer;
+      nFilt.type = 'bandpass';
+      var fStart = vCfg.noiseFreq || 1850;
+      nFilt.frequency.setValueAtTime(fStart, t0);
+      nFilt.frequency.exponentialRampToValueAtTime(Math.max(380, fStart * 0.36), t0 + 0.42);
+      nFilt.Q.value = styleKey === 'chef' ? 0.75 : 1.15;
+      nGain.gain.setValueAtTime(0.001, t0);
+      nGain.gain.linearRampToValueAtTime(vCfg.noiseGain || 0.12, t0 + 0.03);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.44);
+      nSrc.connect(nFilt);
+      nFilt.connect(nGain);
+      nGain.connect(sfxGain);
+      trackVoice(nSrc);
+      nSrc.start(t0);
+      nSrc.stop(t0 + 0.46);
+    }
+
+    return true;
+  }
+
   function modulateUltimateLaser(absAngularVel) {
     if (!audioCtx || !activeLaserShriekOsc || audioCtx.currentTime >= activeLaserEndTime) {
       return;
@@ -1560,6 +1649,7 @@
     playDefeat: playDefeat,
     playUltimate: playUltimate,
     playUltimateLaser: playUltimateLaser,
+    playUltimateClearWave: playUltimateClearWave,
     modulateUltimateLaser: modulateUltimateLaser,
     playSkillOrbitSword: playSkillOrbitSword,
     playSkillLightning: playSkillLightning,

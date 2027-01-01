@@ -1952,88 +1952,297 @@
           c.lineWidth = 1.4;
           c.stroke();
         } else {
-          // 「哈气清波」同步提亮：脚底展开旋转金色大法阵 + 双层极亮白金细边冲击环
-          setLighterWithBudget(c);
+          // v2.19 「哈气清波」近全屏清波 + 6 款皮肤专属特效变体（通透不遮挡 22px 受击圈与敌方预警，零 shadowBlur）
+          var uStyle = g.ultStyle || 'default';
+          var uVariants = ultCfg.SKIN_VARIANTS || {};
+          var vSpec = uVariants[uStyle] || uVariants.default || {
+            glow: ultCfg.WAVE_GLOW_COLOR,
+            outer: ultCfg.WAVE_OUTER_COLOR,
+            inner: ultCfg.WAVE_INNER_COLOR,
+            core: ultCfg.WAVE_WHITE_EDGE_COLOR,
+            fill: 'rgba(255, 208, 86, 0.10)'
+          };
           var waveR = g.maxRadius * ease;
 
-          // 1. 主角脚底旋转金色大法阵（快速展开并高速旋转后渐隐）
-          var arrayExpand = t < 0.25 ? t / 0.25 : 1;
-          var arrEase = 1 - (1 - arrayExpand) * (1 - arrayExpand);
-          var arrR = ultCfg.ARRAY_MAX_RADIUS * (0.28 + 0.72 * arrEase);
-          var arrRot = t * ultCfg.ARRAY_ROT_SPEED;
+          // 0. 极通透范围底晕（清晰反馈近全屏清屏覆盖面，绝不糊屏挡走位）
+          if (!frameSevereLowPerf && vSpec.fill) {
+            c.save();
+            c.globalCompositeOperation = 'source-over';
+            c.globalAlpha = invT * 0.72;
+            c.fillStyle = vSpec.fill;
+            c.beginPath();
+            c.arc(sx, sy, waveR, 0, TWO_PI);
+            c.fill();
+            c.restore();
+          }
 
-          c.save();
-          c.translate(sx, sy);
-          c.globalAlpha = invT * 0.96;
-          c.beginPath();
-          // 双层同心金环
-          c.arc(0, 0, arrR, 0, TWO_PI);
-          c.moveTo(arrR * 0.72, 0);
-          c.arc(0, 0, arrR * 0.72, 0, TWO_PI);
-          // 双交错旋转四角星芒（八芒星大法阵）
-          for (var uPass = 0; uPass < 2; uPass++) {
-            var uBaseA = uPass === 0 ? arrRot : -arrRot * 0.85 + Math.PI * 0.25;
-            for (var up = 0; up < 8; up++) {
-              var ua = uBaseA + (TWO_PI * up) / 8;
-              var ur = (up & 1) === 0 ? arrR * 0.98 : arrR * 0.44;
-              var ux = Math.cos(ua) * ur;
-              var uy = Math.sin(ua) * ur;
-              if (up === 0) c.moveTo(ux, uy);
-              else c.lineTo(ux, uy);
+          setLighterWithBudget(c);
+
+          // 1. 中心/扩散皮肤专属阵图与飞旋意象（2档强降载仅保留清波主环稳帧）
+          if (!frameSevereLowPerf) {
+            var arrayExpand = t < 0.25 ? t / 0.25 : 1;
+            var arrEase = 1 - (1 - arrayExpand) * (1 - arrayExpand);
+            var arrR = (ultCfg.ARRAY_MAX_RADIUS || 165) * (0.28 + 0.72 * arrEase);
+            var arrRot = t * (ultCfg.ARRAY_ROT_SPEED || 3.1);
+
+            c.save();
+            c.translate(sx, sy);
+            c.globalAlpha = invT * 0.92;
+
+            if (uStyle === 'assassin') {
+              // 黑猫刺客：暗红血月法环 + 8 枚飞镖/苦无残影沿波前疾射
+              c.strokeStyle = vSpec.outer;
+              c.lineWidth = 2.8;
+              c.beginPath();
+              c.arc(0, 0, arrR * 0.92, 0, TWO_PI);
+              c.stroke();
+              var shurikenR = Math.max(36, waveR * 0.86);
+              for (var ak = 0; ak < 8; ak++) {
+                var aAng = arrRot * 0.65 + (TWO_PI * ak) / 8;
+                var kx = Math.cos(aAng) * shurikenR;
+                var ky = Math.sin(aAng) * shurikenR;
+                c.save();
+                c.translate(kx, ky);
+                c.rotate(aAng);
+                c.fillStyle = vSpec.outer;
+                c.beginPath();
+                c.moveTo(18, 0);
+                c.lineTo(2, 6);
+                c.lineTo(-12, 0);
+                c.lineTo(2, -6);
+                c.closePath();
+                c.fill();
+                c.fillStyle = vSpec.core;
+                c.beginPath();
+                c.moveTo(14, 0);
+                c.lineTo(2, 2.5);
+                c.lineTo(-6, 0);
+                c.lineTo(2, -2.5);
+                c.closePath();
+                c.fill();
+                c.restore();
+              }
+            } else if (uStyle === 'chef') {
+              // 奶牛猫厨师：通透蒸汽白雾团 + 6 只飞旋锅盖
+              c.globalCompositeOperation = 'source-over';
+              c.fillStyle = 'rgba(240, 248, 255, 0.18)';
+              var puffR = Math.max(30, waveR * 0.72);
+              for (var cp = 0; cp < 10; cp++) {
+                var cpA = arrRot * 0.35 + (TWO_PI * cp) / 10;
+                c.beginPath();
+                c.arc(Math.cos(cpA) * puffR, Math.sin(cpA) * puffR, 26 + (cp % 3) * 8, 0, TWO_PI);
+                c.fill();
+              }
+              var lidR = Math.max(40, waveR * 0.84);
+              for (var cl = 0; cl < 6; cl++) {
+                var clA = -arrRot * 1.15 + (TWO_PI * cl) / 6;
+                var lx = Math.cos(clA) * lidR;
+                var ly = Math.sin(clA) * lidR;
+                c.save();
+                c.translate(lx, ly);
+                c.rotate(clA + t * 9);
+                c.fillStyle = 'rgba(226, 236, 248, 0.76)';
+                c.strokeStyle = '#6B7D92';
+                c.lineWidth = 1.8;
+                c.beginPath();
+                c.ellipse(0, 0, 14, 11, 0, 0, TWO_PI);
+                c.fill();
+                c.stroke();
+                c.fillStyle = '#FFCE5C';
+                c.beginPath();
+                c.arc(0, 0, 3.6, 0, TWO_PI);
+                c.fill();
+                c.restore();
+              }
+            } else if (uStyle === 'fortune') {
+              // 财神橘猫：祥云金光圈 + 14 枚金灿灿方孔铜钱金币雨
+              c.strokeStyle = vSpec.outer;
+              c.lineWidth = 3.0;
+              c.beginPath();
+              c.arc(0, 0, arrR, 0, TWO_PI);
+              c.stroke();
+              for (var fc = 0; fc < 14; fc++) {
+                var fRing = fc % 2 === 0 ? waveR * 0.84 : waveR * 0.56;
+                var fcA = arrRot * (fc % 2 === 0 ? 0.55 : -0.75) + (TWO_PI * fc) / 14;
+                var fx = Math.cos(fcA) * fRing;
+                var fy = Math.sin(fcA) * fRing;
+                c.save();
+                c.translate(fx, fy);
+                c.rotate(fcA + t * 6);
+                c.fillStyle = '#FFD84D';
+                c.strokeStyle = '#FFF7C2';
+                c.lineWidth = 1.6;
+                c.beginPath();
+                c.arc(0, 0, 8.5, 0, TWO_PI);
+                c.fill();
+                c.stroke();
+                c.fillStyle = '#8C4308';
+                c.fillRect(-2.6, -2.6, 5.2, 5.2);
+                c.restore();
+              }
+            } else if (uStyle === 'astro') {
+              // 宇航员猫：双倾角璀璨星环扩散 + 绕行小星球光点
+              c.strokeStyle = vSpec.outer;
+              c.lineWidth = 3.2;
+              for (var ar = 0; ar < 2; ar++) {
+                c.save();
+                c.rotate(ar === 0 ? 0.42 + arrRot * 0.25 : -0.48 - arrRot * 0.22);
+                c.beginPath();
+                c.ellipse(0, 0, waveR * 0.94, waveR * 0.42, 0, 0, TWO_PI);
+                c.stroke();
+                c.restore();
+              }
+              c.fillStyle = vSpec.core;
+              for (var as = 0; as < 10; as++) {
+                var asA = arrRot * 0.6 + (TWO_PI * as) / 10;
+                var sr = as % 2 === 0 ? waveR * 0.86 : waveR * 0.60;
+                var sxp = Math.cos(asA) * sr;
+                var syp = Math.sin(asA) * sr;
+                c.beginPath();
+                c.moveTo(sxp, syp - 7);
+                c.lineTo(sxp + 2.5, syp - 2.5);
+                c.lineTo(sxp + 7, syp);
+                c.lineTo(sxp + 2.5, syp + 2.5);
+                c.lineTo(sxp, syp + 7);
+                c.lineTo(sxp - 2.5, syp + 2.5);
+                c.lineTo(sxp - 7, syp);
+                c.lineTo(sxp - 2.5, syp - 2.5);
+                c.closePath();
+                c.fill();
+              }
+            } else if (uStyle === 'mecha') {
+              // 机甲猫：青色电磁脉冲六边形网格 + 8 道高压电路脉冲射线
+              c.strokeStyle = vSpec.outer;
+              c.lineWidth = 2.6;
+              c.beginPath();
+              for (var mh = 0; mh < 6; mh++) {
+                var mha = arrRot * 0.4 + (TWO_PI * mh) / 6;
+                var mhx = Math.cos(mha) * waveR * 0.86;
+                var mhy = Math.sin(mha) * waveR * 0.86;
+                if (mh === 0) c.moveTo(mhx, mhy);
+                else c.lineTo(mhx, mhy);
+              }
+              c.closePath();
+              c.stroke();
+              c.strokeStyle = vSpec.core;
+              c.lineWidth = 2.0;
+              c.beginPath();
+              for (var ms = 0; ms < 8; ms++) {
+                var msa = -arrRot * 0.35 + (TWO_PI * ms) / 8;
+                var mc = Math.cos(msa);
+                var msn = Math.sin(msa);
+                var midR = waveR * 0.56;
+                c.moveTo(mc * arrR * 0.35, msn * arrR * 0.35);
+                c.lineTo(mc * midR - msn * 12, msn * midR + mc * 12);
+                c.lineTo(mc * waveR * 0.94, msn * waveR * 0.94);
+              }
+              c.stroke();
+            } else if (uStyle === 'taoist') {
+              // 道袍剑仙猫：旋转阴阳太极阵图 + 8 道青白弧形剑气外斩
+              var taijiR = arrR * 0.98;
+              c.save();
+              c.rotate(arrRot * 0.85);
+              c.strokeStyle = vSpec.outer;
+              c.lineWidth = 3.4;
+              c.beginPath();
+              c.arc(0, 0, taijiR, 0, TWO_PI);
+              c.stroke();
+              // 太极 S 曲线与双鱼眼
+              c.strokeStyle = vSpec.core;
+              c.lineWidth = 2.4;
+              c.beginPath();
+              c.arc(0, -taijiR * 0.5, taijiR * 0.5, -Math.PI * 0.5, Math.PI * 0.5, false);
+              c.arc(0, taijiR * 0.5, taijiR * 0.5, -Math.PI * 0.5, Math.PI * 0.5, true);
+              c.stroke();
+              c.fillStyle = vSpec.outer;
+              c.beginPath();
+              c.arc(0, -taijiR * 0.5, taijiR * 0.13, 0, TWO_PI);
+              c.fill();
+              c.fillStyle = vSpec.inner;
+              c.beginPath();
+              c.arc(0, taijiR * 0.5, taijiR * 0.13, 0, TWO_PI);
+              c.fill();
+              c.restore();
+              // 8 道外斩青白剑气弧
+              var qiR = Math.max(44, waveR * 0.90);
+              c.strokeStyle = vSpec.outer;
+              c.lineWidth = 4.2;
+              for (var tq = 0; tq < 8; tq++) {
+                var tqa = arrRot * 0.5 + (TWO_PI * tq) / 8;
+                c.beginPath();
+                c.arc(0, 0, qiR, tqa - 0.16, tqa + 0.16);
+                c.stroke();
+              }
+            } else {
+              // 默认经典橘猫：原版旋转金色八芒星大法阵
+              c.beginPath();
+              c.arc(0, 0, arrR, 0, TWO_PI);
+              c.moveTo(arrR * 0.72, 0);
+              c.arc(0, 0, arrR * 0.72, 0, TWO_PI);
+              for (var uPass = 0; uPass < 2; uPass++) {
+                var uBaseA = uPass === 0 ? arrRot : -arrRot * 0.85 + Math.PI * 0.25;
+                for (var up = 0; up < 8; up++) {
+                  var ua = uBaseA + (TWO_PI * up) / 8;
+                  var ur = (up & 1) === 0 ? arrR * 0.98 : arrR * 0.44;
+                  var ux = Math.cos(ua) * ur;
+                  var uy = Math.sin(ua) * ur;
+                  if (up === 0) c.moveTo(ux, uy);
+                  else c.lineTo(ux, uy);
+                }
+                c.closePath();
+              }
+              for (var us = 0; us < 8; us++) {
+                var usa = arrRot * 0.5 + (TWO_PI * us) / 8;
+                var uc = Math.cos(usa);
+                var usn = Math.sin(usa);
+                c.moveTo(uc * arrR * 0.72, usn * arrR * 0.72);
+                c.lineTo(uc * arrR * 1.12, usn * arrR * 1.12);
+              }
+
+              c.strokeStyle = ultCfg.ARRAY_GLOW_COLOR;
+              c.lineWidth = 9.0 * (0.4 + 0.6 * invT);
+              c.stroke();
+
+              c.strokeStyle = ultCfg.ARRAY_MID_COLOR;
+              c.lineWidth = 3.0;
+              c.stroke();
+
+              c.strokeStyle = ultCfg.ARRAY_CORE_COLOR;
+              c.lineWidth = 1.25;
+              c.stroke();
             }
-            c.closePath();
-          }
-          // 8 道外放射符文线
-          for (var us = 0; us < 8; us++) {
-            var usa = arrRot * 0.5 + (TWO_PI * us) / 8;
-            var uc = Math.cos(usa);
-            var usn = Math.sin(usa);
-            c.moveTo(uc * arrR * 0.72, usn * arrR * 0.72);
-            c.lineTo(uc * arrR * 1.12, usn * arrR * 1.12);
+            c.restore();
           }
 
-          c.strokeStyle = ultCfg.ARRAY_GLOW_COLOR;
-          c.lineWidth = 9.0 * (0.4 + 0.6 * invT);
-          c.stroke();
-
-          c.strokeStyle = ultCfg.ARRAY_MID_COLOR;
-          c.lineWidth = 3.0;
-          c.stroke();
-
-          c.strokeStyle = ultCfg.ARRAY_CORE_COLOR;
-          c.lineWidth = 1.25;
-          c.stroke();
-          c.restore();
-
-          // 2. 外层极亮白金细边冲击环（外金晕 -> 中亮金 -> 极亮纯白细边）
+          // 2. 外层极亮清波冲击环（跟随皮肤配色）
           c.globalAlpha = invT;
           c.beginPath();
           c.arc(sx, sy, waveR, 0, TWO_PI);
-          c.strokeStyle = ultCfg.WAVE_GLOW_COLOR;
+          c.strokeStyle = vSpec.glow;
           c.lineWidth = ultCfg.WAVE_OUTER_WIDTH * 1.35 * (0.4 + 0.6 * invT);
           c.stroke();
 
-          c.strokeStyle = ultCfg.WAVE_OUTER_COLOR;
+          c.strokeStyle = vSpec.outer;
           c.lineWidth = 5.2 * (0.45 + 0.55 * invT);
           c.stroke();
 
-          c.strokeStyle = ultCfg.WAVE_WHITE_EDGE_COLOR;
+          c.strokeStyle = vSpec.core;
           c.lineWidth = 2.0 * (0.5 + 0.5 * invT);
           c.stroke();
 
-          // 3. 内层跟随白金细边冲击环
+          // 3. 内层跟随细边冲击环
           if (waveR > 28) {
             c.beginPath();
             c.arc(sx, sy, waveR * 0.78, 0, TWO_PI);
-            c.strokeStyle = ultCfg.WAVE_GLOW_COLOR;
+            c.strokeStyle = vSpec.glow;
             c.lineWidth = ultCfg.WAVE_INNER_WIDTH * 1.25 * (0.4 + 0.6 * invT);
             c.stroke();
 
-            c.strokeStyle = ultCfg.WAVE_INNER_COLOR;
+            c.strokeStyle = vSpec.inner;
             c.lineWidth = 3.2 * (0.45 + 0.55 * invT);
             c.stroke();
 
-            c.strokeStyle = ultCfg.WAVE_WHITE_EDGE_COLOR;
+            c.strokeStyle = vSpec.core;
             c.lineWidth = 1.25;
             c.stroke();
           }
@@ -2476,8 +2685,20 @@
     c.restore();
   }
 
-  // ---- 辅助：绘制 4 阶脚底光圈 / 旋转法阵（1阶白金单圈 → 2阶青金双圈 → 3阶暗金符文阵 → 4阶璀璨金色星阵） ----
-  function renderFootMagicCircle(c, stageIdx, idleTime, isHurtFlash) {
+  function getEquippedSkinSpec(state) {
+    var skins = (Game.CONFIG && Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKINS) || [];
+    var skinId = (state && state.meta && state.meta.equippedSkin) || 'default';
+    var fallback = skins[0] || null;
+    for (var i = 0; i < skins.length; i++) {
+      if (skins[i] && skins[i].id === skinId) {
+        return skins[i];
+      }
+    }
+    return fallback;
+  }
+
+  // ---- 辅助：绘制 4 阶脚底光圈 / 旋转法阵（支持 6 款猫尊皮肤专属脚底进化光环，零 shadowBlur） ----
+  function renderFootMagicCircle(c, stageIdx, idleTime, isHurtFlash, skinSpec) {
     var cfg = Game.CONFIG;
     var pCfg = cfg.PLAYER;
     var sa = pCfg.SPRITE_ANIM;
@@ -2488,9 +2709,137 @@
     var pulse = 1 + Math.sin(idleTime * 3.8) * 0.045;
     var r = tier.radius * pulse;
     var rot = idleTime * tier.rotSpeed;
+    var auraStyle = (skinSpec && !skinSpec.isDefault && skinSpec.auraStyle) ? skinSpec.auraStyle : 'default';
 
     c.save();
     c.scale(1, sa.AURA_TILT_Y);
+
+    if (auraStyle !== 'default') {
+      var skinColor = isHurtFlash ? pCfg.HURT_RING_COLOR : (skinSpec.auraColor || tier.ringColor);
+      var skinGlow = skinSpec.auraGlow || 'rgba(255, 210, 80, 0.28)';
+      var innerR = (tier.innerRadius || (r * 0.72)) * pulse;
+
+      // 柔和皮肤光晕底盘
+      c.fillStyle = skinGlow;
+      c.beginPath();
+      c.arc(0, 0, r * 1.12, 0, TWO_PI);
+      c.fill();
+
+      // 主光环
+      c.strokeStyle = skinColor;
+      c.lineWidth = isHurtFlash ? tier.ringWidth + 1.4 : tier.ringWidth + 0.4;
+      c.beginPath();
+      c.arc(0, 0, r, 0, TWO_PI);
+      c.stroke();
+
+      if (idx >= 1) {
+        c.strokeStyle = skinColor;
+        c.globalAlpha = 0.72;
+        c.lineWidth = 1.8;
+        c.beginPath();
+        c.arc(0, 0, innerR, 0, TWO_PI);
+        c.stroke();
+        c.globalAlpha = 1;
+      }
+
+      if (auraStyle === 'assassin') {
+        // 黑猫刺客：暗红光环 + 旋转暗红尖刺节点
+        var spCount = 4 + idx * 2;
+        c.fillStyle = skinColor;
+        for (var asI = 0; asI < spCount; asI++) {
+          var asA = rot * 1.2 + (TWO_PI * asI) / spCount;
+          var ax = Math.cos(asA) * r;
+          var ay = Math.sin(asA) * r;
+          c.beginPath();
+          c.moveTo(Math.cos(asA) * (r + 6.5), Math.sin(asA) * (r + 6.5));
+          c.lineTo(ax - Math.sin(asA) * 3.2, ay + Math.cos(asA) * 3.2);
+          c.lineTo(ax + Math.sin(asA) * 3.2, ay - Math.cos(asA) * 3.2);
+          c.closePath();
+          c.fill();
+        }
+      } else if (auraStyle === 'chef') {
+        // 奶牛猫厨师：柔和蒸汽白雾光环 + 绕转小蒸汽珠
+        var stCount = 4 + idx;
+        c.fillStyle = 'rgba(242, 248, 255, 0.62)';
+        for (var chI = 0; chI < stCount; chI++) {
+          var chA = rot * 0.85 + (TWO_PI * chI) / stCount;
+          var pr = 3.2 + Math.sin(idleTime * 4 + chI) * 1.0;
+          c.beginPath();
+          c.arc(Math.cos(chA) * r, Math.sin(chA) * r, pr, 0, TWO_PI);
+          c.fill();
+        }
+      } else if (auraStyle === 'fortune') {
+        // 财神橘猫：金色光环 + 绕转方孔金币
+        var cnCount = 4 + idx * 2;
+        for (var foI = 0; foI < cnCount; foI++) {
+          var foA = rot + (TWO_PI * foI) / cnCount;
+          var fx = Math.cos(foA) * r;
+          var fy = Math.sin(foA) * r;
+          c.fillStyle = '#FFD84D';
+          c.beginPath();
+          c.arc(fx, fy, 4.2, 0, TWO_PI);
+          c.fill();
+          c.fillStyle = '#7A3806';
+          c.fillRect(fx - 1.4, fy - 1.4, 2.8, 2.8);
+        }
+      } else if (auraStyle === 'astro') {
+        // 宇航员猫：双倾角星环 + 绕行小星球
+        c.strokeStyle = '#C9ECFF';
+        c.lineWidth = 1.6;
+        c.beginPath();
+        c.ellipse(0, 0, r * 1.15, r * 0.56, rot * 0.4, 0, TWO_PI);
+        c.stroke();
+        var plCount = 2 + idx;
+        c.fillStyle = '#FFF5B8';
+        for (var astI = 0; astI < plCount; astI++) {
+          var astA = -rot * 1.1 + (TWO_PI * astI) / plCount;
+          c.beginPath();
+          c.arc(Math.cos(astA) * r, Math.sin(astA) * r, 3.0, 0, TWO_PI);
+          c.fill();
+        }
+      } else if (auraStyle === 'mecha') {
+        // 机甲猫：青色电路六边形节点 + 分段霓虹弧
+        c.strokeStyle = '#9BF9FF';
+        c.lineWidth = 1.8;
+        c.beginPath();
+        for (var mhI = 0; mhI < 6; mhI++) {
+          var mhA = rot * 0.9 + (TWO_PI * mhI) / 6;
+          var mx = Math.cos(mhA) * r * 0.90;
+          var my = Math.sin(mhA) * r * 0.90;
+          if (mhI === 0) c.moveTo(mx, my);
+          else c.lineTo(mx, my);
+        }
+        c.closePath();
+        c.stroke();
+        c.fillStyle = '#E8FFFF';
+        for (var mdI = 0; mdI < 6; mdI++) {
+          var mdA = rot * 0.9 + (TWO_PI * mdI) / 6;
+          c.fillRect(Math.cos(mdA) * r - 2.2, Math.sin(mdA) * r - 2.2, 4.4, 4.4);
+        }
+      } else if (auraStyle === 'taoist') {
+        // 道袍剑仙猫：旋转太极阴阳纹 + 八卦短刻
+        c.save();
+        c.rotate(rot * 0.9);
+        c.strokeStyle = '#E8FFF8';
+        c.lineWidth = 1.8;
+        var tr = r * 0.72;
+        c.beginPath();
+        c.arc(0, -tr * 0.5, tr * 0.5, -Math.PI * 0.5, Math.PI * 0.5, false);
+        c.arc(0, tr * 0.5, tr * 0.5, -Math.PI * 0.5, Math.PI * 0.5, true);
+        c.stroke();
+        c.fillStyle = '#E8FFF8';
+        c.beginPath();
+        c.arc(0, -tr * 0.5, 2.5, 0, TWO_PI);
+        c.fill();
+        c.fillStyle = '#155D50';
+        c.beginPath();
+        c.arc(0, tr * 0.5, 2.5, 0, TWO_PI);
+        c.fill();
+        c.restore();
+      }
+      c.restore();
+      return;
+    }
 
     // 柔和中心光晕底盘
     if (tierAuraGradients && tierAuraGradients[idx]) {
@@ -2655,8 +3004,10 @@
     var walkSin = Math.sin(p.walkPhase);
     var walkBounce = Math.abs(walkSin);
 
+    var skinSpec = getEquippedSkinSpec(state);
+    var isCustomSkin = !!(skinSpec && !skinSpec.isDefault);
     // 5a. 脚底 4 阶旋转法阵 + 动态接地阴影（随跳跃高度动态缩放，把角色牢牢“踩”在地面上）
-    var maxHop = sa.WALK_HOP_Y;
+    var maxHop = sa.WALK_HOP_Y * (isCustomSkin ? (sa.SKIN_WALK_HOP_MULT || 1.38) : 1.0);
     var hopY = walkBounce * maxHop * blend;
     var hopRatio = maxHop > 0.001 ? hopY / maxHop : 0;
     var shadowScale = 1 - hopRatio * sa.SHADOW_HOP_SHRINK;
@@ -2665,7 +3016,7 @@
 
     c.save();
     c.translate(screenX - hurtShakeX, footY);
-    renderFootMagicCircle(c, stageIdx, p.idleTime, isHurtFlash);
+    renderFootMagicCircle(c, stageIdx, p.idleTime, isHurtFlash, skinSpec);
 
     if (!frameCriticalLowPerf) {
       c.globalAlpha = 1 - hopRatio * 0.22;
@@ -2783,9 +3134,9 @@
     }
 
     // 弹性跑动步态 + 起跳微拉伸 / 落地微压扁 + 水平前倾错切 + 0.25s 弹性回弹
-    var tilt = walkSin * sa.MAX_TILT_RAD * 0.55 * blend;
+    var tilt = walkSin * sa.MAX_TILT_RAD * 0.55 * (isCustomSkin ? (sa.SKIN_WALK_TILT_MULT || 1.45) : 1.0) * blend;
     var breathe = Math.sin(p.idleTime * sa.BREATHE_FREQ) * sa.BREATHE_AMP * 0.55 * (1 - blend);
-    var squash = (walkBounce - 0.42) * 1.2 * sa.SQUASH_AMP * blend;
+    var squash = (walkBounce - 0.42) * 1.2 * sa.SQUASH_AMP * (isCustomSkin ? (sa.SKIN_WALK_SQUASH_MULT || 1.28) : 1.0) * blend;
     var actionPopScale = 1;
     if (p.actionPopTimer > 0 && p.actionPopDuration > 0) {
       var popProgress = 1 - p.actionPopTimer / p.actionPopDuration;
@@ -2910,6 +3261,10 @@
     var lenMult = swordCfg.bladeVisualLengthMult || 1.20;
     var maxGlowMult = swordCfg.maxGlowWidthMult || 0.85;
     var skipOuterGlow = isOuterGlowSkipped(state);
+    var skinSpec = getEquippedSkinSpec(state);
+    var orbitStyle = (skinSpec && skinSpec.orbitStyle) || 'default';
+    var skinAccent = (skinSpec && skinSpec.accentColor) || '#74E0FF';
+    var skinAuraGlow = (skinSpec && skinSpec.auraGlow) || 'rgba(116, 224, 255, 0.36)';
 
     c.save();
     c.lineCap = 'round';
@@ -2961,7 +3316,9 @@
       c.save();
       if (fastArcTrail) {
         c.globalCompositeOperation = 'source-over';
-        c.strokeStyle = isMax ? 'rgba(255, 214, 92, 0.52)' : 'rgba(116, 224, 255, 0.48)';
+        c.strokeStyle = orbitStyle !== 'default'
+          ? (isMax ? skinAccent : skinAuraGlow)
+          : (isMax ? 'rgba(255, 214, 92, 0.52)' : 'rgba(116, 224, 255, 0.48)');
         c.lineWidth = isMax ? 7.5 : 5.5;
         c.lineCap = 'round';
         c.beginPath();
@@ -2992,7 +3349,7 @@
           trailHeadAngle,
           trailArc,
           effTrailSegs,
-          isMax ? swordCfg.maxTrailGlowColor : swordCfg.trailGlowColor
+          orbitStyle !== 'default' ? skinAuraGlow : (isMax ? swordCfg.maxTrailGlowColor : swordCfg.trailGlowColor)
         );
       }
       drawCometArcRibbon(
@@ -3002,7 +3359,7 @@
         trailHeadAngle,
         trailArc * 0.80,
         effTrailSegs,
-        isMax ? swordCfg.maxTrailMidColor : swordCfg.trailMidColor
+        orbitStyle !== 'default' ? skinAccent : (isMax ? swordCfg.maxTrailMidColor : swordCfg.trailMidColor)
       );
       drawCometArcRibbon(
         c, pScreenX, pScreenY,
@@ -3017,20 +3374,317 @@
       c.restore();
       }
 
-      // 2. 径向放射状飞剑本体：
-      //    先平移到轨道点 (player.x + cos(angle)*r, player.y + sin(angle)*r)，
-      //    旋转角严格只写 c.rotate(angle)（严禁再加减 Math.PI/2），
-      //    局部 -X 为剑柄（永远指向主角中心），局部 +X 为剑身与剑尖（永远垂直圆周朝外刺出）
+      // 2. 径向放射状环绕武器本体（默认仙侠飞剑 + 6 款皮肤专属环绕武器，严格只换外观、零数值与判定改动）
+      c.save();
+      c.translate(sx, sy);
+      c.rotate(angle);
+
+      if (orbitStyle === 'kunai') {
+        // 黑猫刺客：暗红苦无 / 飞镖（径向朝外刺出）
+        c.globalCompositeOperation = 'source-over';
+        c.beginPath();
+        c.moveTo(bladeTipX, 0);
+        c.lineTo(bladeMidX * 0.65, bladeHalfW * 1.45);
+        c.lineTo(guardX, baseHalfW * 0.55);
+        c.lineTo(guardX, -baseHalfW * 0.55);
+        c.lineTo(bladeMidX * 0.65, -bladeHalfW * 1.45);
+        c.closePath();
+        c.strokeStyle = '#2B070D';
+        c.lineWidth = isMax ? 4.2 : 3.6;
+        c.stroke();
+        c.fillStyle = isMax ? '#54121E' : '#2C1820';
+        c.fill();
+        c.strokeStyle = isMax ? '#FF7080' : '#FF3B4E';
+        c.lineWidth = isMax ? 2.2 : 1.7;
+        c.stroke();
+        // 暗红刃心高光
+        c.fillStyle = '#FFD1D7';
+        c.beginPath();
+        c.moveTo(bladeTipX * 0.88, 0);
+        c.lineTo(bladeMidX * 0.6, bladeHalfW * 0.48);
+        c.lineTo(guardX + 2, 0);
+        c.lineTo(bladeMidX * 0.6, -bladeHalfW * 0.48);
+        c.closePath();
+        c.fill();
+        // 苦无红绳柄与尾环
+        c.strokeStyle = '#D92638';
+        c.lineWidth = 2.6;
+        c.beginPath();
+        c.moveTo(guardX, 0);
+        c.lineTo(hiltEndX + 3, 0);
+        c.stroke();
+        c.strokeStyle = '#FFB8C0';
+        c.lineWidth = 1.9;
+        c.beginPath();
+        c.arc(hiltEndX, 0, 3.6 * sc, 0, TWO_PI);
+        c.stroke();
+        c.restore();
+        continue;
+      } else if (orbitStyle === 'chef') {
+        // 奶牛猫厨师：菜刀与平底锅交替环绕
+        c.globalCompositeOperation = 'source-over';
+        if ((s & 1) === 0) {
+          // 亮银中华菜刀
+          c.fillStyle = isMax ? '#FFF6DB' : '#E4EEF8';
+          c.strokeStyle = '#253140';
+          c.lineWidth = 2.6;
+          c.beginPath();
+          c.moveTo(guardX, -bladeHalfW * 1.15);
+          c.lineTo(bladeTipX * 0.88, -bladeHalfW * 1.25);
+          c.lineTo(bladeTipX * 0.94, bladeHalfW * 1.75);
+          c.lineTo(guardX, bladeHalfW * 1.65);
+          c.closePath();
+          c.fill();
+          c.stroke();
+          // 锋利刀口高光与挂孔
+          c.strokeStyle = '#FFFFFF';
+          c.lineWidth = 1.6;
+          c.beginPath();
+          c.moveTo(guardX + 2, bladeHalfW * 1.45);
+          c.lineTo(bladeTipX * 0.90, bladeHalfW * 1.55);
+          c.stroke();
+          c.fillStyle = '#334255';
+          c.beginPath();
+          c.arc(bladeTipX * 0.72, -bladeHalfW * 0.6, 1.8 * sc, 0, TWO_PI);
+          c.fill();
+          // 木质刀柄
+          c.strokeStyle = '#5E3214';
+          c.lineWidth = 4.6;
+          c.beginPath();
+          c.moveTo(guardX, -bladeHalfW * 0.55);
+          c.lineTo(hiltEndX, -bladeHalfW * 0.55);
+          c.stroke();
+          c.strokeStyle = '#C67B3E';
+          c.lineWidth = 2.2;
+          c.stroke();
+        } else {
+          // 铁艺平底锅（锅柄指向主角，锅面朝外）
+          var panCx = bladeMidX * 0.78;
+          var panR = 9.2 * sc;
+          c.strokeStyle = '#3A2112';
+          c.lineWidth = 4.4;
+          c.beginPath();
+          c.moveTo(panCx - panR + 1, 0);
+          c.lineTo(hiltEndX, 0);
+          c.stroke();
+          c.strokeStyle = '#B86E35';
+          c.lineWidth = 2.0;
+          c.stroke();
+          c.fillStyle = '#3A4250';
+          c.strokeStyle = isMax ? '#FFD666' : '#DCE7F5';
+          c.lineWidth = 2.2;
+          c.beginPath();
+          c.arc(panCx, 0, panR, 0, TWO_PI);
+          c.fill();
+          c.stroke();
+          // 煎蛋暖金高光小点
+          c.fillStyle = '#FFFDF5';
+          c.beginPath();
+          c.arc(panCx + 1, 0, panR * 0.52, 0, TWO_PI);
+          c.fill();
+          c.fillStyle = '#FFB82E';
+          c.beginPath();
+          c.arc(panCx + 1.5, 0, panR * 0.28, 0, TWO_PI);
+          c.fill();
+        }
+        c.restore();
+        continue;
+      } else if (orbitStyle === 'fortune') {
+        // 财神橘猫：金元宝与方孔铜钱交替环绕
+        c.globalCompositeOperation = 'source-over';
+        if ((s & 1) === 0) {
+          // 金元宝
+          var igX = bladeMidX * 0.45;
+          c.fillStyle = '#FFD43B';
+          c.strokeStyle = '#6E3204';
+          c.lineWidth = 2.4;
+          c.beginPath();
+          c.arc(igX, 0, 6.2 * sc, -Math.PI * 0.5, Math.PI * 0.5);
+          c.fill();
+          c.stroke();
+          c.beginPath();
+          c.moveTo(igX + 4.5 * sc, -11 * sc);
+          c.quadraticCurveTo(igX + 1.5 * sc, 0, igX + 4.5 * sc, 11 * sc);
+          c.lineTo(igX - 5.5 * sc, 7.5 * sc);
+          c.lineTo(igX - 5.5 * sc, -7.5 * sc);
+          c.closePath();
+          c.fillStyle = isMax ? '#FFE875' : '#FFCA28';
+          c.fill();
+          c.stroke();
+          c.fillStyle = '#FFF9D4';
+          c.beginPath();
+          c.ellipse(igX + 2.5 * sc, 0, 2.0 * sc, 4.8 * sc, 0, 0, TWO_PI);
+          c.fill();
+        } else {
+          // 方孔铜钱 + 红穗
+          var cnX = bladeMidX * 0.55;
+          var cnR = 8.4 * sc;
+          c.strokeStyle = '#E63946';
+          c.lineWidth = 2.2;
+          c.beginPath();
+          c.moveTo(cnX - cnR, 0);
+          c.lineTo(hiltEndX, -2.5 * sc);
+          c.moveTo(cnX - cnR, 0);
+          c.lineTo(hiltEndX, 2.5 * sc);
+          c.stroke();
+          c.fillStyle = isMax ? '#FFE36E' : '#F6BD2E';
+          c.strokeStyle = '#6E3204';
+          c.lineWidth = 2.2;
+          c.beginPath();
+          c.arc(cnX, 0, cnR, 0, TWO_PI);
+          c.fill();
+          c.stroke();
+          c.fillStyle = '#6E3204';
+          c.fillRect(cnX - 2.6 * sc, -2.6 * sc, 5.2 * sc, 5.2 * sc);
+        }
+        c.restore();
+        continue;
+      } else if (orbitStyle === 'astro') {
+        // 宇航员猫：小卫星与光环星球交替环绕
+        c.globalCompositeOperation = 'source-over';
+        var ax = bladeMidX * 0.52;
+        if ((s & 1) === 0) {
+          // 宇航小卫星（太阳翼+白银舱体+青光天线）
+          c.fillStyle = '#2B7DE9';
+          c.strokeStyle = '#D6F3FF';
+          c.lineWidth = 1.4;
+          c.fillRect(ax - 3.6 * sc, -13 * sc, 7.2 * sc, 26 * sc);
+          c.strokeRect(ax - 3.6 * sc, -13 * sc, 7.2 * sc, 26 * sc);
+          c.fillStyle = '#F2F7FF';
+          c.strokeStyle = '#1E3A5F';
+          c.lineWidth = 2.0;
+          c.fillRect(ax - 5.2 * sc, -4.8 * sc, 10.4 * sc, 9.6 * sc);
+          c.strokeRect(ax - 5.2 * sc, -4.8 * sc, 10.4 * sc, 9.6 * sc);
+          c.strokeStyle = '#8CE8FF';
+          c.lineWidth = 2.0;
+          c.beginPath();
+          c.moveTo(ax + 5.2 * sc, 0);
+          c.lineTo(bladeTipX * 0.88, 0);
+          c.stroke();
+          c.fillStyle = isMax ? '#FFF29C' : '#7BF5FF';
+          c.beginPath();
+          c.arc(bladeTipX * 0.88, 0, 2.5 * sc, 0, TWO_PI);
+          c.fill();
+        } else {
+          // 环状小星球
+          var plR = 7.4 * sc;
+          c.fillStyle = isMax ? '#8A7CFF' : '#4CC9F0';
+          c.strokeStyle = '#17294D';
+          c.lineWidth = 2.0;
+          c.beginPath();
+          c.arc(ax, 0, plR, 0, TWO_PI);
+          c.fill();
+          c.stroke();
+          c.strokeStyle = '#FFE48F';
+          c.lineWidth = 2.2;
+          c.beginPath();
+          c.ellipse(ax, 0, plR * 1.65, plR * 0.55, 0.35, 0, TWO_PI);
+          c.stroke();
+          c.fillStyle = '#FFFFFF';
+          c.beginPath();
+          c.arc(ax + 2.2 * sc, -2.2 * sc, 2.0 * sc, 0, TWO_PI);
+          c.fill();
+        }
+        c.restore();
+        continue;
+      } else if (orbitStyle === 'mecha') {
+        // 机甲猫：浮游炮本体 + 青色高频激光刃
+        c.globalCompositeOperation = 'source-over';
+        // 浮游炮银灰尾舱
+        c.fillStyle = '#9AA9BE';
+        c.strokeStyle = '#132638';
+        c.lineWidth = 2.2;
+        c.beginPath();
+        c.moveTo(guardX + 4 * sc, -guardHalfW * 0.95);
+        c.lineTo(hiltEndX, -baseHalfW * 1.25);
+        c.lineTo(hiltEndX - 3 * sc, 0);
+        c.lineTo(hiltEndX, baseHalfW * 1.25);
+        c.lineTo(guardX + 4 * sc, guardHalfW * 0.95);
+        c.closePath();
+        c.fill();
+        c.stroke();
+        // 高能青色光刃（外青晕 + 亮青刃 + 纯白芯）
+        c.beginPath();
+        c.moveTo(bladeTipX * 1.02, 0);
+        c.lineTo(bladeMidX, bladeHalfW * 1.15);
+        c.lineTo(guardX + 2 * sc, baseHalfW * 0.95);
+        c.lineTo(guardX + 2 * sc, -baseHalfW * 0.95);
+        c.lineTo(bladeMidX, -bladeHalfW * 1.15);
+        c.closePath();
+        c.strokeStyle = '#0D4659';
+        c.lineWidth = 3.4;
+        c.stroke();
+        if (!skipOuterGlow) {
+          setLighterWithBudget(c);
+          c.strokeStyle = isMax ? 'rgba(136, 255, 255, 0.72)' : 'rgba(42, 232, 255, 0.62)';
+          c.lineWidth = isMax ? 7.6 : 6.0;
+          c.stroke();
+        }
+        c.fillStyle = isMax ? '#78FFFF' : '#3DF5FF';
+        c.fill();
+        c.fillStyle = '#FFFFFF';
+        c.beginPath();
+        c.moveTo(bladeTipX * 0.94, 0);
+        c.lineTo(bladeMidX, bladeHalfW * 0.45);
+        c.lineTo(guardX + 3 * sc, 0);
+        c.lineTo(bladeMidX, -bladeHalfW * 0.45);
+        c.closePath();
+        c.fill();
+        c.restore();
+        continue;
+      } else if (orbitStyle === 'taoist') {
+        // 道袍剑仙猫：青白小飞剑（莲纹剑格 + 青玉剑身 + 飘逸剑穗）
+        c.globalCompositeOperation = 'source-over';
+        c.beginPath();
+        c.moveTo(bladeTipX * 1.02, 0);
+        c.lineTo(bladeMidX, bladeHalfW * 0.92);
+        c.lineTo(guardX, baseHalfW * 0.88);
+        c.lineTo(guardX, -baseHalfW * 0.88);
+        c.lineTo(bladeMidX, -bladeHalfW * 0.92);
+        c.closePath();
+        c.strokeStyle = '#0E4239';
+        c.lineWidth = 3.6;
+        c.stroke();
+        if (!skipOuterGlow) {
+          setLighterWithBudget(c);
+          c.strokeStyle = isMax ? 'rgba(148, 255, 224, 0.72)' : 'rgba(84, 240, 206, 0.56)';
+          c.lineWidth = isMax ? 7.4 : 5.8;
+          c.stroke();
+        }
+        c.fillStyle = isMax ? '#A8FFE8' : '#7BF2D6';
+        c.strokeStyle = '#EFFFFB';
+        c.lineWidth = 1.6;
+        c.fill();
+        c.stroke();
+        c.fillStyle = '#FFFFFF';
+        c.beginPath();
+        c.moveTo(bladeTipX * 0.92, 0);
+        c.lineTo(bladeMidX, bladeHalfW * 0.34);
+        c.lineTo(guardX + 2, 0);
+        c.lineTo(bladeMidX, -bladeHalfW * 0.34);
+        c.closePath();
+        c.fill();
+        // 金玉剑格与青白剑柄
+        c.globalCompositeOperation = 'source-over';
+        c.strokeStyle = '#FFD970';
+        c.lineWidth = 2.8;
+        c.beginPath();
+        c.moveTo(guardX + 1.5 * sc, -guardHalfW * 0.95);
+        c.lineTo(guardX - 1.5 * sc, 0);
+        c.lineTo(guardX + 1.5 * sc, guardHalfW * 0.95);
+        c.moveTo(guardX, 0);
+        c.lineTo(hiltEndX, 0);
+        c.stroke();
+        c.restore();
+        continue;
+      }
+
       var glowCol = isMax ? swordCfg.maxBladeGlowColor : swordCfg.bladeGlowColor;
       var outlineCol = isMax ? swordCfg.maxBladeOutlineColor : swordCfg.bladeOutlineColor;
       var bladeFill = isMax ? swordCfg.maxBladeColor : swordCfg.bladeColor;
       var bladeEdge = isMax ? swordCfg.maxBladeEdgeColor : swordCfg.bladeEdgeColor;
       var bladeCore = isMax ? swordCfg.maxBladeCoreColor : swordCfg.bladeCoreColor;
       var hiltCol = isMax ? swordCfg.maxHiltColor : swordCfg.hiltColor;
-
-      c.save();
-      c.translate(sx, sy);
-      c.rotate(angle);
 
       // 2a. 深色赛璐璐外描边垫底（压在冰环/亮光效上依然层次分明）
       c.globalCompositeOperation = 'source-over';

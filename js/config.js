@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.18';
+  Game.VERSION = '2.19';
   Game.CONFIG = {
-    VERSION: '2.18',
-    FULL_VERSION: 'v2.18.2',
+    VERSION: '2.19',
+    FULL_VERSION: 'v2.19.0',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -517,6 +517,172 @@
           blessing: 1,
           accentColor: '#7CF5BD'
         }
+      ],
+      // v2.19 猫尊皮肤商城配置（纯免费喵币 180/360/600 三档，纯外观零数值，随等级变身切换 4 阶形态 + 专属环绕武器 + 大招特效音效变体）
+      SKINS: [
+        {
+          id: 'default',
+          name: '经典橘猫',
+          price: 0,
+          tierLabel: '初始经典',
+          isDefault: true,
+          accentColor: '#FFD670',
+          auraStyle: 'default',
+          auraColor: '#FFCE45',
+          auraGlow: 'rgba(255, 206, 72, 0.34)',
+          orbitStyle: 'default',
+          orbitLabel: '仙侠光剑',
+          ultStyle: 'default',
+          ultLabel: '金色哈气清波',
+          desc: '原版仙侠橘猫，4 阶形态随等级觉醒，配经典光剑与金色哈气清波',
+          previewPath: 'assets/sprites/cat_lv1.png',
+          stagePaths: [
+            'assets/sprites/cat_lv1.png',
+            'assets/sprites/cat_lv5.png',
+            'assets/sprites/cat_lv10.png',
+            'assets/sprites/cat_lv15.png'
+          ],
+          tierNames: ['灵猫', '剑侠猫', '霸王猫', '圣尊橘神']
+        },
+        {
+          id: 'skin_shadow_assassin',
+          name: '黑猫刺客',
+          price: 180,
+          tierLabel: '精品 · 180',
+          accentColor: '#FF4D5E',
+          auraStyle: 'assassin',
+          auraColor: '#E63946',
+          auraGlow: 'rgba(230, 57, 70, 0.36)',
+          orbitStyle: 'kunai',
+          orbitLabel: '暗红飞镖/苦无',
+          ultStyle: 'assassin',
+          ultLabel: '暗红冲击波+飞镖残影',
+          desc: '纯黑短毛配红围巾与背刃；环绕苦无暗红刃光、脚底暗红光环、暗红清波',
+          previewPath: 'assets/sprites/skin_shadow_assassin_lv1.png',
+          stagePaths: [
+            'assets/sprites/skin_shadow_assassin_lv1.png',
+            'assets/sprites/skin_shadow_assassin_lv5.png',
+            'assets/sprites/skin_shadow_assassin_lv10.png',
+            'assets/sprites/skin_shadow_assassin_lv15.png'
+          ],
+          tierNames: ['黑猫刺客', '暗影忍猫', '血月影皇', '幽冥暗尊']
+        },
+        {
+          id: 'skin_cow_chef',
+          name: '奶牛猫厨师',
+          price: 180,
+          tierLabel: '精品 · 180',
+          accentColor: '#FFE8B6',
+          auraStyle: 'chef',
+          auraColor: '#E8F2FF',
+          auraGlow: 'rgba(226, 240, 255, 0.34)',
+          orbitStyle: 'chef',
+          orbitLabel: '菜刀/平底锅',
+          ultStyle: 'chef',
+          ultLabel: '蒸汽白雾+锅盖飞旋',
+          desc: '黑白奶牛纹配厨师帽与围裙；环绕菜刀与平底锅、脚底蒸汽环、蒸汽锅盖清波',
+          previewPath: 'assets/sprites/skin_cow_chef_lv1.png',
+          stagePaths: [
+            'assets/sprites/skin_cow_chef_lv1.png',
+            'assets/sprites/skin_cow_chef_lv5.png',
+            'assets/sprites/skin_cow_chef_lv10.png',
+            'assets/sprites/skin_cow_chef_lv15.png'
+          ],
+          tierNames: ['奶牛猫厨师', '中华小厨猫', '御膳大厨猫', '食神喵大帝']
+        },
+        {
+          id: 'skin_fortune_cat',
+          name: '财神橘猫',
+          price: 360,
+          tierLabel: '典藏 · 360',
+          accentColor: '#FFD84D',
+          auraStyle: 'fortune',
+          auraColor: '#FFD23F',
+          auraGlow: 'rgba(255, 210, 63, 0.38)',
+          orbitStyle: 'fortune',
+          orbitLabel: '金元宝/铜钱',
+          ultStyle: 'fortune',
+          ultLabel: '金币雨+金色光圈',
+          desc: '橘猫戴财神帽抱金元宝；环绕金元宝与铜钱、脚底金币光环、金币雨清波',
+          previewPath: 'assets/sprites/skin_fortune_cat_lv1.png',
+          stagePaths: [
+            'assets/sprites/skin_fortune_cat_lv1.png',
+            'assets/sprites/skin_fortune_cat_lv5.png',
+            'assets/sprites/skin_fortune_cat_lv10.png',
+            'assets/sprites/skin_fortune_cat_lv15.png'
+          ],
+          tierNames: ['财神橘猫', '招财橘掌柜', '金玉财王猫', '圣尊大财神']
+        },
+        {
+          id: 'skin_astronaut_cat',
+          name: '宇航员猫',
+          price: 360,
+          tierLabel: '典藏 · 360',
+          accentColor: '#8ED4FF',
+          auraStyle: 'astro',
+          auraColor: '#7CC6FF',
+          auraGlow: 'rgba(124, 198, 255, 0.36)',
+          orbitStyle: 'astro',
+          orbitLabel: '小卫星/星球',
+          ultStyle: 'astro',
+          ultLabel: '星环扩散',
+          desc: '橘猫透明头盔配白色宇航服；环绕小卫星与星球、脚底星环光环、星环扩散清波',
+          previewPath: 'assets/sprites/skin_astronaut_cat_lv1.png',
+          stagePaths: [
+            'assets/sprites/skin_astronaut_cat_lv1.png',
+            'assets/sprites/skin_astronaut_cat_lv5.png',
+            'assets/sprites/skin_astronaut_cat_lv10.png',
+            'assets/sprites/skin_astronaut_cat_lv15.png'
+          ],
+          tierNames: ['宇航员猫', '星际探险猫', '星舰指挥猫', '银河星神猫']
+        },
+        {
+          id: 'skin_mecha_cat',
+          name: '机甲猫',
+          price: 600,
+          tierLabel: '传说 · 600',
+          accentColor: '#56F4FF',
+          auraStyle: 'mecha',
+          auraColor: '#3DF5FF',
+          auraGlow: 'rgba(61, 245, 255, 0.38)',
+          orbitStyle: 'mecha',
+          orbitLabel: '青色激光刃/浮游炮',
+          ultStyle: 'mecha',
+          ultLabel: '青色电磁脉冲',
+          desc: '银灰机甲外壳配青色发光眼与机械尾；环绕激光刃与浮游炮、电路光环、电磁脉冲',
+          previewPath: 'assets/sprites/skin_mecha_cat_lv1.png',
+          stagePaths: [
+            'assets/sprites/skin_mecha_cat_lv1.png',
+            'assets/sprites/skin_mecha_cat_lv5.png',
+            'assets/sprites/skin_mecha_cat_lv10.png',
+            'assets/sprites/skin_mecha_cat_lv15.png'
+          ],
+          tierNames: ['机甲猫', '脉冲机甲猫', '钛金重装猫', '量子机神猫']
+        },
+        {
+          id: 'skin_taoist_sword',
+          name: '道袍剑仙猫',
+          price: 600,
+          tierLabel: '传说 · 600',
+          accentColor: '#72F7D6',
+          auraStyle: 'taoist',
+          auraColor: '#5EF0CC',
+          auraGlow: 'rgba(94, 240, 204, 0.38)',
+          orbitStyle: 'taoist',
+          orbitLabel: '青白小飞剑',
+          ultStyle: 'taoist',
+          ultLabel: '太极阵图+剑气',
+          desc: '雪白仙猫青色道袍背小飞剑；环绕青白小飞剑、脚底太极光环、太极剑气清波',
+          previewPath: 'assets/sprites/skin_taoist_sword_lv1.png',
+          stagePaths: [
+            'assets/sprites/skin_taoist_sword_lv1.png',
+            'assets/sprites/skin_taoist_sword_lv5.png',
+            'assets/sprites/skin_taoist_sword_lv10.png',
+            'assets/sprites/skin_taoist_sword_lv15.png'
+          ],
+          stageDrawSizes: [80, 78, 108, 120],
+          tierNames: ['道袍剑仙猫', '青袍剑道猫', '太极剑尊猫', '九霄剑圣猫']
+        }
       ]
     },
 
@@ -817,6 +983,9 @@
         BREATHE_FREQ: 3.1, // 待机柔和呼吸频率
         BREATHE_AMP: 0.032, // 待机呼吸幅度
         WALK_HOP_Y: 7.5, // 明快的弹跳起伏高度（hop = |sin(walkPhase)|）
+        SKIN_WALK_HOP_MULT: 1.38, // v2.19 皮肤帧间腿幅偏小，用更灵动的上下浮动与摇摆补足动感（不改受击半径 22）
+        SKIN_WALK_TILT_MULT: 1.45,
+        SKIN_WALK_SQUASH_MULT: 1.28,
         HURT_TINT_ALPHA: 0.45,
         HURT_FLASH_RING_RADIUS: 34,
         // 动态接地阴影（随跳跃高度动态缩放，把角色牢牢“踩”在地面上）
@@ -956,6 +1125,7 @@
     SPRITE_SHEETS: {
       FRAME_COUNT: 4,
       HERO_WALK_PHASE_TO_FRAME: 0.92, // walkPhase 驱动 0->1->2->3->0 平滑步频系数
+      SKIN_WALK_PHASE_MULT: 1.32, // v2.19 皮肤 4 帧步频微提速，补足腿部摆动观感
       HERO_FLY_IDLE_FPS: 5.2, // Lv.15 圣尊橘神待机羽翼扇动帧率
       LAZY_LOAD_START_DELAY_MS: 800, // 进入战斗后延迟启动高阶主角后台懒加载
       LAZY_LOAD_STAGGER_MS: 450, // 每张懒加载资产错峰间隔
@@ -1741,20 +1911,91 @@
       PARTICLE_SPEED_MAX: 620,
       // 保留旧波纹配色供兼容
       SCREEN_HIT_PADDING: 32,
-      WAVE_DURATION: 0.56,
-      WAVE_MAX_RADIUS: 420,
-      ARRAY_MAX_RADIUS: 150,
-      ARRAY_ROT_SPEED: 2.8,
-      ARRAY_GLOW_COLOR: 'rgba(255, 178, 42, 0.36)',
+      // v2.19 大招「哈气清波」定位升级：近全屏大范围清屏 AOE（秒前期小怪、Boss 受限占比防秒杀、强击退+1.85s无敌保命、通透不挡 22px 走位判定）
+      MODE: 'clear_wave',
+      CLEAR_RADIUS: 495, // 覆盖 540×960 可视屏绝大部分面积（>=94% 视野清屏）
+      CLEAR_BASE_DAMAGE: 138, // 乘以 atkMult，足以一发清掉第 1~3 关前期怪潮小怪与冲锋怪
+      CLEAR_ELITE_MULT: 0.52, // 精英怪承受 52% 清波伤害
+      CLEAR_BOSS_MULT: 0.42, // Boss 仅受部分伤害
+      CLEAR_BOSS_MAX_HP_CAP_RATIO: 0.055, // 单发对 Boss 上限 <= 5.5% 最大血量，严防秒 Boss
+      CLEAR_INVULN_DURATION: 1.85, // 释放附带 1.85s 无敌保命窗口
+      CLEAR_KNOCKBACK_SPEED: 340, // 全方向强力击退保命
+      CLEAR_KNOCKBACK_PUSH_DIST: 54,
+      CLEAR_KNOCKBACK_TANK_MULT: 0.55,
+      CLEAR_KNOCKBACK_BOSS_MULT: 0.14,
+      WAVE_DURATION: 0.72,
+      WAVE_MAX_RADIUS: 495,
+      ARRAY_MAX_RADIUS: 165,
+      ARRAY_ROT_SPEED: 3.1,
+      ARRAY_GLOW_COLOR: 'rgba(255, 178, 42, 0.34)',
       ARRAY_MID_COLOR: 'rgba(255, 224, 112, 0.88)',
-      ARRAY_CORE_COLOR: 'rgba(255, 253, 236, 0.96)',
-      WAVE_GLOW_COLOR: 'rgba(255, 168, 38, 0.36)',
-      WAVE_OUTER_COLOR: 'rgba(255, 226, 122, 0.94)',
+      ARRAY_CORE_COLOR: 'rgba(255, 253, 236, 0.94)',
+      WAVE_GLOW_COLOR: 'rgba(255, 168, 38, 0.34)',
+      WAVE_OUTER_COLOR: 'rgba(255, 226, 122, 0.92)',
       WAVE_WHITE_EDGE_COLOR: '#FFFFFF',
-      WAVE_INNER_COLOR: 'rgba(255, 206, 94, 0.84)',
+      WAVE_INNER_COLOR: 'rgba(255, 206, 94, 0.82)',
       WAVE_OUTER_WIDTH: 14,
       WAVE_INNER_WIDTH: 7.5,
-      BURST_PARTICLE_COUNT: 32
+      BURST_PARTICLE_COUNT: 26,
+      // 6 款皮肤大招清波特效变体配色（只换视觉与音色，绝不改变任何数值/半径/冷却）
+      SKIN_VARIANTS: {
+        default: {
+          glow: 'rgba(255, 168, 38, 0.32)',
+          outer: 'rgba(255, 226, 122, 0.92)',
+          inner: 'rgba(255, 206, 94, 0.82)',
+          core: '#FFFCE6',
+          fill: 'rgba(255, 208, 86, 0.10)',
+          spark: '#FFE684'
+        },
+        assassin: {
+          glow: 'rgba(208, 28, 48, 0.34)',
+          outer: 'rgba(255, 76, 98, 0.94)',
+          inner: 'rgba(182, 24, 48, 0.86)',
+          core: '#FFD6DC',
+          fill: 'rgba(180, 22, 46, 0.12)',
+          spark: '#FF5468'
+        },
+        chef: {
+          glow: 'rgba(218, 236, 255, 0.30)',
+          outer: 'rgba(244, 250, 255, 0.92)',
+          inner: 'rgba(255, 220, 164, 0.82)',
+          core: '#FFFFFF',
+          fill: 'rgba(232, 244, 255, 0.13)',
+          spark: '#FFF4DE'
+        },
+        fortune: {
+          glow: 'rgba(255, 188, 32, 0.36)',
+          outer: 'rgba(255, 224, 72, 0.96)',
+          inner: 'rgba(255, 124, 48, 0.84)',
+          core: '#FFFBE0',
+          fill: 'rgba(255, 212, 64, 0.12)',
+          spark: '#FFD84D'
+        },
+        astro: {
+          glow: 'rgba(84, 158, 255, 0.34)',
+          outer: 'rgba(142, 216, 255, 0.94)',
+          inner: 'rgba(182, 138, 255, 0.86)',
+          core: '#EFF8FF',
+          fill: 'rgba(98, 164, 255, 0.11)',
+          spark: '#9EE4FF'
+        },
+        mecha: {
+          glow: 'rgba(32, 226, 255, 0.34)',
+          outer: 'rgba(86, 248, 255, 0.96)',
+          inner: 'rgba(42, 168, 255, 0.88)',
+          core: '#E8FFFF',
+          fill: 'rgba(48, 232, 255, 0.11)',
+          spark: '#66F7FF'
+        },
+        taoist: {
+          glow: 'rgba(64, 232, 192, 0.34)',
+          outer: 'rgba(136, 252, 222, 0.94)',
+          inner: 'rgba(255, 232, 148, 0.84)',
+          core: '#F4FFFC',
+          fill: 'rgba(72, 234, 196, 0.11)',
+          spark: '#94FFE4'
+        }
+      }
     },
 
     // 关底 Boss 基础配置（v2.4.1：按玩家总武器等级动态缩放 + 每秒承伤软封顶 + 二阶段护盾，确保全 MAX 构筑下 Boss 存活 30~42s 且完整放出二阶段技能，单局仍 <= 3 分钟）
@@ -2199,7 +2440,17 @@
         noiseDuration: 0.38,
         noiseFilterStart: 620,
         noiseFilterEnd: 110,
-        noiseGain: 0.20
+        noiseGain: 0.20,
+        // v2.19 6 款皮肤大招清波音色变体（全纯 sine/triangle 柔和合成，零刺耳锯齿波）
+        SKIN_AUDIO: {
+          default: { subStart: 175, subEnd: 50, chord: [587.33, 880.0, 1174.66], chordStep: 0.022, noiseFreq: 1850, noiseGain: 0.12 },
+          assassin: { subStart: 155, subEnd: 42, chord: [440.0, 659.25, 1318.51], chordStep: 0.015, noiseFreq: 2650, noiseGain: 0.14 },
+          chef: { subStart: 165, subEnd: 56, chord: [523.25, 783.99, 1046.5], chordStep: 0.028, noiseFreq: 2100, noiseGain: 0.17 },
+          fortune: { subStart: 185, subEnd: 54, chord: [659.25, 880.0, 1174.66, 1567.98], chordStep: 0.020, noiseFreq: 1600, noiseGain: 0.09 },
+          astro: { subStart: 145, subEnd: 46, chord: [493.88, 739.99, 1108.73, 1479.98], chordStep: 0.024, noiseFreq: 1350, noiseGain: 0.10 },
+          mecha: { subStart: 190, subEnd: 38, chord: [392.0, 783.99, 1174.66], chordStep: 0.014, noiseFreq: 2400, noiseGain: 0.13 },
+          taoist: { subStart: 160, subEnd: 48, chord: [587.33, 739.99, 880.0, 1318.51], chordStep: 0.024, noiseFreq: 1750, noiseGain: 0.10 }
+        }
       },
       // 7 套主动技能专属 WebAudio 音效配置
       SKILLS: {

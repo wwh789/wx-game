@@ -723,7 +723,8 @@
       timer: 0,
       duration: 0.5,
       shardsSpawned: false,
-      isMax: false
+      isMax: false,
+      ultStyle: 'default'
     };
   }
 
@@ -731,6 +732,7 @@
     g.timer = 0;
     g.shardsSpawned = false;
     g.isMax = false;
+    g.ultStyle = 'default';
   }
 
   function createMeteor() {
@@ -1260,7 +1262,7 @@
     }
   }
 
-  function spawnGroundEffect(kind, x, y, maxRadius, duration, isMax) {
+  function spawnGroundEffect(kind, x, y, maxRadius, duration, isMax, ultStyle) {
     if (groundEffectPool.activeCount >= Game.CONFIG.POOL.GROUND_EFFECT_INITIAL_CAPACITY) {
       return null;
     }
@@ -1272,6 +1274,7 @@
     g.duration = duration;
     g.timer = 0;
     g.isMax = !!isMax;
+    g.ultStyle = ultStyle || 'default';
     return g;
   }
 
@@ -1438,6 +1441,18 @@
     return bestIdx;
   }
 
+  function getEquippedSkinSpec(state) {
+    var skins = (Game.CONFIG && Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKINS) || [];
+    var skinId = (state && state.meta && state.meta.equippedSkin) || 'default';
+    var fallback = skins[0] || null;
+    for (var i = 0; i < skins.length; i++) {
+      if (skins[i] && skins[i].id === skinId) {
+        return skins[i];
+      }
+    }
+    return fallback;
+  }
+
   function checkAndTriggerEvolution(state) {
     if (!state || !state.evolution || !state.progression) {
       return false;
@@ -1451,13 +1466,19 @@
     var evoCfg = cfg.EVOLUTION;
     var sa = cfg.PLAYER.SPRITE_ANIM;
     var stageSpec = cfg.EVOLUTION_STAGES[targetIdx];
+    var skinSpec = getEquippedSkinSpec(state);
+    var formTitle = (skinSpec && skinSpec.tierNames && skinSpec.tierNames[targetIdx]) || stageSpec.name;
     var player = state.player;
 
     state.evolution.stageIndex = targetIdx;
-    state.evolution.stageName = stageSpec.name;
-    state.evolution.bannerTitle = '形态进化 · ' + stageSpec.name;
+    state.evolution.stageName = formTitle;
+    state.evolution.bannerTitle = '形态进化 · ' + formTitle;
     state.evolution.bannerSubtitle = stageSpec.bannerSubtitle || ('已达到 Lv.' + state.progression.level);
     state.evolution.bannerTimer = evoCfg.BANNER_DURATION;
+
+    if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded && skinSpec && !skinSpec.isDefault) {
+      Game.CharacterRig.ensureSkinTierLoaded(skinSpec.id, targetIdx);
+    }
 
     // 锁死受击盒：绝不随贴图变大而修改 player.radius
     player.radius = cfg.PLAYER.RADIUS;
@@ -4845,6 +4866,26 @@
     return delta;
   }
 
+  function computeClearWaveScreenCoverage(radius) {
+    var canvasCfg = Game.CONFIG && Game.CONFIG.CANVAS;
+    var halfW = ((canvasCfg && canvasCfg.DESIGN_WIDTH) || 540) * 0.5;
+    var halfH = ((canvasCfg && canvasCfg.DESIGN_HEIGHT) || 960) * 0.5;
+    var rSq = radius * radius;
+    var grid = 20;
+    var inside = 0;
+    var total = grid * grid;
+    for (var gy = 0; gy < grid; gy++) {
+      var ny = ((gy + 0.5) / grid) * halfH;
+      for (var gx = 0; gx < grid; gx++) {
+        var nx = ((gx + 0.5) / grid) * halfW;
+        if (nx * nx + ny * ny <= rSq) {
+          inside += 1;
+        }
+      }
+    }
+    return Math.round((inside / total) * 1000) / 10;
+  }
+
   function triggerUltimate(state) {
     if (state.paused) {
       return false;
@@ -4857,11 +4898,122 @@
     var cfg = Game.CONFIG;
     var ultCfg = cfg.ULTIMATE;
     var sa = cfg.PLAYER.SPRITE_ANIM;
+    var shakeCfg = cfg.CAMERA.SHAKE;
     var player = state.player;
     var starBonuses = getStarMilestoneBonuses(state);
     var cdMult = 1 - Math.min(0.4, (starBonuses.ultCdPct || 0) / 100);
 
     ult.cooldownTimer = Math.round(ultCfg.COOLDOWN * cdMult * 10) / 10;
+
+    // v2.19 大招「哈气清波」近全屏清屏 AOE 模式（秒前期怪潮、Boss 限伤防秒、强击退+无敌保命 + 皮肤特效音效变体）
+    if (ultCfg.MODE === 'clear_wave') {
+      var skinSpec = getEquippedSkinSpec(state);
+      var ultStyle = (skinSpec && skinSpec.ultStyle) || 'default';
+      var variantMap = ultCfg.SKIN_VARIANTS || {};
+      var variantCfg = variantMap[ultStyle] || variantMap.default || {};
+      var sparkColor = variantCfg.spark || ultCfg.PARTICLE_COLOR;
+
+      ult.phase = 'idle';
+      ult.timer = 0;
+      ult.duration = 0;
+      ult.historyCount = 0;
+
+      // 释放附带短暂无敌保命 + 弹性回弹 + 轻震屏
+      player.invulnTimer = Math.max(player.invulnTimer, ultCfg.CLEAR_INVULN_DURATION || 1.85);
+      if (sa) {
+        player.actionPopDuration = sa.ACTION_POP_DURATION;
+        player.actionPopTimer = sa.ACTION_POP_DURATION;
+      }
+      triggerScreenShake(state, shakeCfg.ULTIMATE_INTENSITY * 0.85, 0.24);
+
+      var clearR = ultCfg.CLEAR_RADIUS || 495;
+      var baseDmg = (ultCfg.CLEAR_BASE_DAMAGE || 138) * (player.atkMult || 1);
+      var eliteMult = ultCfg.CLEAR_ELITE_MULT !== undefined ? ultCfg.CLEAR_ELITE_MULT : 0.52;
+      var bossMult = ultCfg.CLEAR_BOSS_MULT !== undefined ? ultCfg.CLEAR_BOSS_MULT : 0.42;
+      var bossCapRatio = ultCfg.CLEAR_BOSS_MAX_HP_CAP_RATIO !== undefined ? ultCfg.CLEAR_BOSS_MAX_HP_CAP_RATIO : 0.055;
+      var kbSpeed = ultCfg.CLEAR_KNOCKBACK_SPEED || 340;
+      var kbPush = ultCfg.CLEAR_KNOCKBACK_PUSH_DIST || 54;
+      var kbTankMult = ultCfg.CLEAR_KNOCKBACK_TANK_MULT !== undefined ? ultCfg.CLEAR_KNOCKBACK_TANK_MULT : 0.55;
+      var kbBossMult = ultCfg.CLEAR_KNOCKBACK_BOSS_MULT !== undefined ? ultCfg.CLEAR_KNOCKBACK_BOSS_MULT : 0.14;
+
+      var items = enemyPool.items;
+      var targetsHit = 0;
+      var normalHit = 0;
+      var normalKilled = 0;
+      var bossHit = false;
+      var bossDamagePct = 0;
+      var maxTexts = 8;
+      var textShown = 0;
+
+      for (var ci = enemyPool.activeCount - 1; ci >= 0; ci--) {
+        var ce = items[ci];
+        if (!ce || !ce.active) continue;
+        var dx = ce.x - player.x;
+        var dy = ce.y - player.y;
+        var maxDist = clearR + ce.radius;
+        var dSq = dx * dx + dy * dy;
+        if (dSq > maxDist * maxDist) continue;
+
+        targetsHit += 1;
+        if (ce.type === 'charger') {
+          ce.aiState = AI_STATE.CHASE;
+          ce.aiTimer = 0;
+          ce.telegraphProgress = 0;
+        }
+
+        var dist = dSq > 0.0001 ? Math.sqrt(dSq) : 0;
+        var outX = dist > 0 ? dx / dist : Math.cos(ce.id * GOLDEN_ANGLE);
+        var outY = dist > 0 ? dy / dist : Math.sin(ce.id * GOLDEN_ANGLE);
+        var typeKbMult = ce.type === 'boss' ? kbBossMult : (ce.type === 'tank' ? kbTankMult : 1.0);
+        ce.x += outX * kbPush * typeKbMult;
+        ce.y += outY * kbPush * typeKbMult;
+
+        var hitStyle = (ce.type === 'boss' || textShown < maxTexts) ? 'ultimate' : 'silent_text';
+        if (hitStyle === 'ultimate') textShown += 1;
+
+        if (ce.type === 'boss') {
+          bossHit = true;
+          var bossHpBefore = ce.hp;
+          var bossRaw = baseDmg * bossMult;
+          var bossCap = Math.max(1, Math.round((ce.maxHp || cfg.BOSS.MAX_HP) * bossCapRatio));
+          var bossFinalDmg = bossRaw > bossCap ? bossCap : bossRaw;
+          damageEnemy(ce, bossFinalDmg, outX, outY, kbSpeed * typeKbMult, sparkColor, state, hitStyle);
+          var dealt = Math.max(0, bossHpBefore - (ce.active ? ce.hp : 0));
+          bossDamagePct = Math.round((dealt / Math.max(1, ce.maxHp)) * 1000) / 10;
+        } else {
+          normalHit += 1;
+          var mobDmg = ce.isElite ? (baseDmg * eliteMult) : baseDmg;
+          damageEnemy(ce, mobDmg, outX, outY, kbSpeed * typeKbMult, sparkColor, state, hitStyle);
+          if (!ce.active) {
+            normalKilled += 1;
+          }
+        }
+      }
+
+      spawnGroundEffect('ultimateWave', player.x, player.y, clearR, ultCfg.WAVE_DURATION || 0.72, true, ultStyle);
+      spawnSparkBurst(player.x, player.y, Math.min(26, ultCfg.BURST_PARTICLE_COUNT || 26), sparkColor, 170, 460);
+
+      ult.lastClearMetrics = {
+        style: ultStyle,
+        radius: clearR,
+        screenCoveragePct: computeClearWaveScreenCoverage(clearR),
+        targetsHit: targetsHit,
+        normalHit: normalHit,
+        normalKilled: normalKilled,
+        normalClearRatioPct: normalHit > 0 ? Math.round((normalKilled / normalHit) * 1000) / 10 : 100,
+        bossHit: bossHit,
+        bossDamagePct: bossDamagePct,
+        invulnDuration: ultCfg.CLEAR_INVULN_DURATION || 1.85
+      };
+
+      if (Game.Audio && Game.Audio.playUltimateClearWave) {
+        Game.Audio.playUltimateClearWave(ultStyle);
+      } else if (Game.Audio) {
+        Game.Audio.playUltimate();
+      }
+      return true;
+    }
+
     ult.phase = 'charge';
     ult.timer = 0;
     ult.duration = ultCfg.CHARGE_DURATION;

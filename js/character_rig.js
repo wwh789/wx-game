@@ -17,6 +17,9 @@
 
   var heroSlots = null;
   var enemySlots = null;
+  var skinSlots = {};
+  var skinLazyScheduled = {};
+  var equippedSkinId = 'default';
   var initialized = false;
   var heroLazyScheduled = false;
   var activeStageNum = 0;
@@ -29,6 +32,85 @@
 
   function getSheetCfg() {
     return Game.CONFIG.SPRITE_SHEETS;
+  }
+
+  function getSkinSpecById(skinId) {
+    if (!skinId || skinId === 'default') {
+      return null;
+    }
+    var skins = (Game.CONFIG && Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKINS) || [];
+    for (var i = 0; i < skins.length; i++) {
+      if (skins[i] && skins[i].id === skinId && !skins[i].isDefault) {
+        return skins[i];
+      }
+    }
+    return null;
+  }
+
+  function ensureSkinSlots(skinId) {
+    var skinSpec = getSkinSpecById(skinId);
+    if (!skinSpec) {
+      return null;
+    }
+    if (skinSlots[skinId]) {
+      return skinSlots[skinId];
+    }
+    var cfg = getSheetCfg();
+    var assets = (cfg && cfg.ASSETS) || {};
+    var paths = skinSpec.stagePaths || [];
+    var arr = [];
+    for (var i = 0; i < HERO_KEYS.length; i++) {
+      var baseSpec = assets[HERO_KEYS[i]] || assets.cat_lv1;
+      var tierPath = paths[i] || paths[0] || skinSpec.previewPath || (baseSpec ? baseSpec.path : '');
+      arr.push({
+        key: skinId + '_lv' + i,
+        skinId: skinId,
+        tierIdx: i,
+        isSkinSlot: true,
+        path: tierPath,
+        spec: baseSpec,
+        variantKey: null,
+        lazy: i > 0,
+        img: null,
+        loading: false,
+        loaded: false,
+        failed: false,
+        flashCanvas: null,
+        tintedCanvas: null,
+        outlineCanvas: null,
+        frameW: 0,
+        frameH: 0,
+        flashBytes: 0,
+        tintedBytes: 0,
+        outlineBytes: 0
+      });
+    }
+    skinSlots[skinId] = arr;
+    return arr;
+  }
+
+  function ensureSkinTierLoaded(skinId, stageIdx) {
+    var arr = ensureSkinSlots(skinId);
+    if (!arr) {
+      return null;
+    }
+    var idx = stageIdx < 0 ? 0 : (stageIdx >= arr.length ? arr.length - 1 : stageIdx);
+    var slot = arr[idx];
+    if (slot && !slot.loaded && !slot.loading && !slot.failed) {
+      startLoadSlot(slot);
+    }
+    return slot;
+  }
+
+  function setEquippedSkin(skinId) {
+    var resolved = getSkinSpecById(skinId) ? skinId : 'default';
+    equippedSkinId = resolved;
+    if (resolved !== 'default') {
+      // 未穿戴皮肤零预加载；仅穿戴后懒加载该皮肤 1 阶（高阶在开战/变身时再加载）
+      ensureSkinTierLoaded(resolved, 0);
+    }
+    notifyRedraw();
+    return equippedSkinId;
   }
 
   function getStageEntry(stageNum) {
@@ -280,7 +362,7 @@
         }
         slot.loaded = true;
         slot.loading = false;
-        if (slot.key === 'cat_lv1') {
+        if (slot.key === 'cat_lv1' || (slot.isSkinSlot && slot.tierIdx === 0)) {
           notifyRedraw();
         }
       }
@@ -424,20 +506,43 @@
   }
 
   /**
-   * 正式进入战斗后后台错峰加载主角高阶形态（cat_lv5 / cat_lv10 / cat_lv15）
+   * 正式进入战斗后后台错峰加载主角高阶形态（默认 cat_lv5/10/15，或已穿戴皮肤的 2~4 阶变身图）
    */
   function scheduleHeroLazyLoads() {
     if (!heroSlots) {
       initSpriteRegistry();
     }
+    var cfg = getSheetCfg();
+    var baseDelay = cfg.LAZY_LOAD_START_DELAY_MS !== undefined ? cfg.LAZY_LOAD_START_DELAY_MS : 800;
+    var stagger = cfg.LAZY_LOAD_STAGGER_MS !== undefined ? cfg.LAZY_LOAD_STAGGER_MS : 450;
+
+    if (equippedSkinId && equippedSkinId !== 'default') {
+      if (!skinLazyScheduled[equippedSkinId]) {
+        skinLazyScheduled[equippedSkinId] = true;
+        var activeSkin = equippedSkinId;
+        ensureSkinSlots(activeSkin);
+        for (var si = 1; si < HERO_KEYS.length; si++) {
+          (function (sId, tIdx, delayMs) {
+            var triggerSkin = function () {
+              ensureSkinTierLoaded(sId, tIdx);
+            };
+            window.setTimeout(function () {
+              if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(triggerSkin, { timeout: 1000 });
+              } else {
+                triggerSkin();
+              }
+            }, delayMs);
+          })(activeSkin, si, baseDelay + (si - 1) * stagger);
+        }
+      }
+      return;
+    }
+
     if (heroLazyScheduled) {
       return;
     }
     heroLazyScheduled = true;
-
-    var cfg = getSheetCfg();
-    var baseDelay = cfg.LAZY_LOAD_START_DELAY_MS !== undefined ? cfg.LAZY_LOAD_START_DELAY_MS : 800;
-    var stagger = cfg.LAZY_LOAD_STAGGER_MS !== undefined ? cfg.LAZY_LOAD_STAGGER_MS : 450;
 
     for (var i = 0; i < HERO_LAZY_ORDER.length; i++) {
       (function (assetKey, delayMs) {
@@ -543,23 +648,48 @@
   }
 
   /**
-   * 主角 4 阶橘猫序列帧绘制（若高阶贴图仍在后台解码则平滑回退至最近已加载低阶，杜绝隐身帧）
+   * 主角 4 阶橘猫（或穿戴皮肤 4 阶形态）序列帧绘制：
+   * 若高阶贴图仍在后台解码或尚未部署，平滑回退至同款皮肤最近已加载低阶并按目标阶体型尺寸绘制，杜绝隐身帧或串皮
    */
   function drawHero(c, stageIdx, animState) {
     if (!heroSlots) {
       initSpriteRegistry();
     }
+    var cfg = getSheetCfg();
     var idx = stageIdx < 0 ? 0 : (stageIdx >= HERO_KEYS.length ? HERO_KEYS.length - 1 : stageIdx);
-    var slot = ensureHeroSlotLoading(HERO_KEYS[idx]);
-    if (!slot || !slot.loaded) {
-      for (var fb = idx - 1; fb >= 0; fb--) {
-        var fallbackSlot = heroSlots[HERO_KEYS[fb]];
-        if (fallbackSlot && fallbackSlot.loaded) {
-          slot = fallbackSlot;
-          break;
+    var targetSpec = (cfg && cfg.ASSETS && cfg.ASSETS[HERO_KEYS[idx]]) || (cfg && cfg.ASSETS && cfg.ASSETS.cat_lv1);
+    var slot = null;
+
+    if (equippedSkinId && equippedSkinId !== 'default') {
+      var sArr = ensureSkinSlots(equippedSkinId);
+      if (sArr) {
+        slot = ensureSkinTierLoaded(equippedSkinId, idx);
+        if (!slot || !slot.loaded) {
+          for (var sfb = idx - 1; sfb >= 0; sfb--) {
+            var skinFallback = sArr[sfb];
+            if (skinFallback && skinFallback.loaded) {
+              slot = skinFallback;
+              break;
+            }
+          }
         }
       }
+    }
+
+    if (!slot || !slot.loaded) {
+      slot = ensureHeroSlotLoading(HERO_KEYS[idx]);
       if (!slot || !slot.loaded) {
+        for (var fb = idx - 1; fb >= 0; fb--) {
+          var fallbackSlot = heroSlots[HERO_KEYS[fb]];
+          if (fallbackSlot && fallbackSlot.loaded) {
+            slot = fallbackSlot;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!slot || !slot.loaded) {
         // v2.8 缺图矢量兜底：即使贴图首屏未加载完或弱网失败，也必须绘出清晰粗描边橘猫轮廓，绝不出现「只剩光圈」
         var fbScale = 1 + idx * 0.14;
         var fbHurt = !!(animState && animState.isHurtFlash);
@@ -601,23 +731,26 @@
         c.fill();
         c.restore();
         return;
-      }
     }
 
-    var cfg = getSheetCfg();
-    var spec = slot.spec;
+    var spec = targetSpec || slot.spec;
     var frameCount = cfg.FRAME_COUNT || 4;
     var frameIdx;
+    var isCustomSkin = !!(equippedSkinId && equippedSkinId !== 'default');
+    var skinSpecCur = isCustomSkin ? getSkinSpecById(equippedSkinId) : null;
 
     if (animState && animState.moveBlend > 0.08) {
-      frameIdx = Math.floor(Math.abs(animState.walkPhase) * (cfg.HERO_WALK_PHASE_TO_FRAME || 0.92)) % frameCount;
+      var phaseFactor = (cfg.HERO_WALK_PHASE_TO_FRAME || 0.92) * (isCustomSkin ? (cfg.SKIN_WALK_PHASE_MULT || 1.32) : 1.0);
+      frameIdx = Math.floor(Math.abs(animState.walkPhase) * phaseFactor) % frameCount;
     } else if (spec.alwaysAnimate && animState) {
       frameIdx = Math.floor(Math.abs(animState.idleTime) * (cfg.HERO_FLY_IDLE_FPS || 5.2)) % frameCount;
     } else {
       frameIdx = spec.idleFrame !== undefined ? spec.idleFrame : 0;
     }
 
-    var drawSize = spec.drawSize;
+    var drawSize = (skinSpecCur && skinSpecCur.stageDrawSizes && skinSpecCur.stageDrawSizes[idx])
+      ? skinSpecCur.stageDrawSizes[idx]
+      : spec.drawSize;
     var isHurt = !!(animState && animState.isHurtFlash);
     drawSpriteFrame(c, slot, frameIdx, drawSize, drawSize, isHurt);
   }
@@ -914,6 +1047,9 @@
     },
 
     prepareStage: prepareStage,
+    setEquippedSkin: setEquippedSkin,
+    getEquippedSkin: function () { return equippedSkinId; },
+    ensureSkinTierLoaded: ensureSkinTierLoaded,
     releaseEnemyStageCache: releaseEnemyStageCache,
     scheduleStageBossLazyLoad: scheduleStageBossLazyLoad,
     scheduleLazyLoads: function () {
@@ -993,11 +1129,39 @@
         }
       }
 
+      var skinRequested = 0;
+      var skinLoaded = 0;
+      var skinStats = {};
+      var skinIds = Object.keys(skinSlots);
+      for (var skI = 0; skI < skinIds.length; skI++) {
+        var sKey = skinIds[skI];
+        var sArr = skinSlots[sKey] || [];
+        var sMeta = [];
+        for (var st = 0; st < sArr.length; st++) {
+          var sItem = sArr[st];
+          if (!sItem) continue;
+          if (sItem.loading || sItem.loaded || sItem.failed) skinRequested += 1;
+          if (sItem.loaded) skinLoaded += 1;
+          sMeta.push({
+            tier: st,
+            path: sItem.path,
+            loading: sItem.loading,
+            loaded: sItem.loaded,
+            failed: sItem.failed
+          });
+        }
+        skinStats[sKey] = sMeta;
+      }
+
       var bossSlot = enemySlots && enemySlots.boss;
       return {
         activeStage: activeStageNum,
         activeTheme: activeThemeKey,
         activeVariant: activeVariantKey,
+        equippedSkin: equippedSkinId,
+        skinRequested: skinRequested,
+        skinLoaded: skinLoaded,
+        skins: skinStats,
         totalSheets: Object.keys(details).length,
         loadedSheets: loadedCount,
         eagerLoaded: eagerLoaded,

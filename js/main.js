@@ -192,7 +192,9 @@
       catShards: 0,
       talentCoins: 0,
       gold: 0,
-      unlockedSkills: []
+      unlockedSkills: [],
+      unlockedSkins: [],
+      equippedSkin: 'default'
     };
 
     try {
@@ -255,6 +257,27 @@
               }
               result.unlockedSkills = cleanSkills;
             }
+            var validSkinsCfg = (cfg.SHOP && cfg.SHOP.SKINS) || [];
+            var validSkinIds = [];
+            for (var vsk = 0; vsk < validSkinsCfg.length; vsk++) {
+              if (validSkinsCfg[vsk] && !validSkinsCfg[vsk].isDefault) {
+                validSkinIds.push(validSkinsCfg[vsk].id);
+              }
+            }
+            if (Array.isArray(parsed.unlockedSkins)) {
+              var cleanSkins = [];
+              for (var usk = 0; usk < parsed.unlockedSkins.length; usk++) {
+                var sId = String(parsed.unlockedSkins[usk]);
+                if (validSkinIds.indexOf(sId) !== -1 && cleanSkins.indexOf(sId) === -1) {
+                  cleanSkins.push(sId);
+                }
+              }
+              result.unlockedSkins = cleanSkins;
+            }
+            if (typeof parsed.equippedSkin === 'string') {
+              var eq = parsed.equippedSkin;
+              result.equippedSkin = (eq === 'default' || result.unlockedSkins.indexOf(eq) !== -1) ? eq : 'default';
+            }
           }
         }
       }
@@ -295,7 +318,9 @@
             catShards: Math.max(0, parseInt(meta.catShards, 10) || 0),
             talentCoins: Math.max(0, parseInt(meta.talentCoins, 10) || 0),
             gold: Math.max(0, parseInt(meta.gold, 10) || 0),
-            unlockedSkills: Array.isArray(meta.unlockedSkills) ? meta.unlockedSkills.slice() : []
+            unlockedSkills: Array.isArray(meta.unlockedSkills) ? meta.unlockedSkills.slice() : [],
+            unlockedSkins: Array.isArray(meta.unlockedSkins) ? meta.unlockedSkins.slice() : [],
+            equippedSkin: typeof meta.equippedSkin === 'string' ? meta.equippedSkin : 'default'
           })
         );
       }
@@ -461,7 +486,9 @@
         catShards: Math.max(0, parseInt(loaded.catShards, 10) || 0),
         talentCoins: Math.max(0, parseInt(loaded.talentCoins, 10) || 0),
         gold: Math.max(0, parseInt(loaded.gold, 10) || 0),
-        unlockedSkills: Array.isArray(loaded.unlockedSkills) ? loaded.unlockedSkills.slice() : []
+        unlockedSkills: Array.isArray(loaded.unlockedSkills) ? loaded.unlockedSkills.slice() : [],
+        unlockedSkins: Array.isArray(loaded.unlockedSkins) ? loaded.unlockedSkins.slice() : [],
+        equippedSkin: typeof loaded.equippedSkin === 'string' ? loaded.equippedSkin : 'default'
       },
       onboarding: {
         moveDone: !!onbSaved.moveDone,
@@ -642,7 +669,8 @@
         tickTimer: 0,
         sparkAccum: 0,
         historyAngles: new Float32Array((cfg.ULTIMATE.TRAIL_HISTORY_SIZE || 10) + 2),
-        historyCount: 0
+        historyCount: 0,
+        lastClearMetrics: null
       },
       evolution: {
         stageIndex: 0,
@@ -727,7 +755,9 @@
       catShards: target.meta.catShards || 0,
       talentCoins: target.meta.talentCoins || 0,
       gold: target.meta.gold || 0,
-      unlockedSkills: Array.isArray(target.meta.unlockedSkills) ? target.meta.unlockedSkills.slice() : []
+      unlockedSkills: Array.isArray(target.meta.unlockedSkills) ? target.meta.unlockedSkills.slice() : [],
+      unlockedSkins: Array.isArray(target.meta.unlockedSkins) ? target.meta.unlockedSkins.slice() : [],
+      equippedSkin: typeof target.meta.equippedSkin === 'string' ? target.meta.equippedSkin : 'default'
     };
     var keepOnb = target.onboarding
       ? { moveDone: target.onboarding.moveDone, ultDone: target.onboarding.ultDone }
@@ -1633,6 +1663,9 @@
 
   function prepareStageAssets(stageNum) {
     var targetStage = stageNum || (state.meta ? state.meta.currentStage : 1);
+    if (Game.CharacterRig && Game.CharacterRig.setEquippedSkin && state && state.meta) {
+      Game.CharacterRig.setEquippedSkin(state.meta.equippedSkin || 'default');
+    }
     if (Game.Renderer && Game.Renderer.prepareStage) {
       Game.Renderer.prepareStage(targetStage);
     }
@@ -2626,6 +2659,8 @@
         onClaimDailyQuest: handleClaimDailyQuest,
         onBuyShopSkill: handleBuyShopSkill,
         onBuyShopItem: handleBuyShopItem,
+        onBuyShopSkin: handleBuyShopSkin,
+        onEquipShopSkin: handleEquipShopSkin,
         onReadyStart: handleReadyStart,
         onReadySwitchStage: handleReadySwitchStage,
         onReadySelectStage: handleReadySelectStage,
@@ -2742,6 +2777,85 @@
     return { ok: true, item: spec };
   }
 
+  function findShopSkinSpec(skinId) {
+    var list = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKINS) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === skinId) {
+        return list[i];
+      }
+    }
+    return null;
+  }
+
+  function handleBuyShopSkin(skinId) {
+    if (!state.meta || !skinId) return { ok: false, reason: 'invalid' };
+    var spec = findShopSkinSpec(skinId);
+    if (!spec) return { ok: false, reason: 'not_found' };
+    if (spec.isDefault) {
+      return handleEquipShopSkin('default');
+    }
+    if (!Array.isArray(state.meta.unlockedSkins)) state.meta.unlockedSkins = [];
+    if (state.meta.unlockedSkins.indexOf(skinId) !== -1) {
+      return handleEquipShopSkin(skinId);
+    }
+    var curGold = state.meta.gold || 0;
+    if (curGold < spec.price) return { ok: false, reason: 'insufficient_gold' };
+    state.meta.gold = curGold - spec.price;
+    state.meta.unlockedSkins.push(skinId);
+    state.meta.equippedSkin = skinId;
+    saveMetaProgress(state.meta);
+    if (Game.CharacterRig && Game.CharacterRig.setEquippedSkin) {
+      Game.CharacterRig.setEquippedSkin(skinId);
+    }
+    if (state.evolution && spec.tierNames && spec.tierNames[state.evolution.stageIndex || 0]) {
+      state.evolution.stageName = spec.tierNames[state.evolution.stageIndex || 0];
+    }
+    if (Game.Audio && Game.Audio.playLevelUp) {
+      Game.Audio.playLevelUp();
+    }
+    canvasNeedsRedraw = true;
+    if (Game.Renderer) {
+      Game.Renderer.render(state);
+      canvasNeedsRedraw = false;
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+      if (state.pauseReason === 'ready') Game.UI.showReadyModal(state);
+    }
+    return { ok: true, skin: spec, action: 'bought_and_equipped' };
+  }
+
+  function handleEquipShopSkin(skinId) {
+    if (!state.meta || !skinId) return { ok: false, reason: 'invalid' };
+    var spec = findShopSkinSpec(skinId);
+    if (!spec) return { ok: false, reason: 'not_found' };
+    var unlocked = Array.isArray(state.meta.unlockedSkins) ? state.meta.unlockedSkins : [];
+    if (!spec.isDefault && unlocked.indexOf(skinId) === -1) {
+      return { ok: false, reason: 'not_owned' };
+    }
+    state.meta.equippedSkin = spec.isDefault ? 'default' : skinId;
+    saveMetaProgress(state.meta);
+    if (Game.CharacterRig && Game.CharacterRig.setEquippedSkin) {
+      Game.CharacterRig.setEquippedSkin(state.meta.equippedSkin);
+    }
+    if (state.evolution && spec.tierNames && spec.tierNames[state.evolution.stageIndex || 0]) {
+      state.evolution.stageName = spec.tierNames[state.evolution.stageIndex || 0];
+    }
+    if (Game.Audio && Game.Audio.playExpPickup) {
+      Game.Audio.playExpPickup();
+    }
+    canvasNeedsRedraw = true;
+    if (Game.Renderer) {
+      Game.Renderer.render(state);
+      canvasNeedsRedraw = false;
+    }
+    if (Game.UI) {
+      Game.UI.forceRefresh(state);
+      if (state.pauseReason === 'ready') Game.UI.showReadyModal(state);
+    }
+    return { ok: true, skin: spec, action: 'equipped' };
+  }
+
   function getFpsMetrics() {
     var fpsVal = (state && state.debug && state.debug.fps !== undefined) ? state.debug.fps : 60;
     var p95Val = (state && state.debug && state.debug.p95FrameMs !== undefined)
@@ -2841,8 +2955,8 @@
 
   Game.state = state;
   Game.Main = {
-    version: Game.VERSION || '2.18',
-    getVersion: function () { return Game.VERSION || '2.18'; },
+    version: Game.VERSION || '2.19',
+    getVersion: function () { return Game.VERSION || '2.19'; },
     getAudioStats: function () { return Game.Audio && Game.Audio.getDebugStats ? Game.Audio.getDebugStats() : null; },
     start: start,
     stop: stop,
@@ -2858,6 +2972,10 @@
     claimDailyQuest: handleClaimDailyQuest,
     buyShopSkill: handleBuyShopSkill,
     buyShopItem: handleBuyShopItem,
+    buyShopSkin: handleBuyShopSkin,
+    equipShopSkin: handleEquipShopSkin,
+    getEquippedSkin: function () { return (state && state.meta && state.meta.equippedSkin) || 'default'; },
+    getUltimateTelemetry: function () { return (state && state.ultimate && state.ultimate.lastClearMetrics) || null; },
     getRetentionSummary: getRetentionSummary,
     getFpsMetrics: getFpsMetrics,
     getSpawnTelemetry: getSpawnTelemetry,
@@ -2895,6 +3013,13 @@
         state.meta.bonusRerolls = reloaded.bonusRerolls || 0;
         state.meta.catShards = reloaded.catShards || 0;
         state.meta.talentCoins = reloaded.talentCoins || 0;
+        state.meta.gold = reloaded.gold || 0;
+        state.meta.unlockedSkills = Array.isArray(reloaded.unlockedSkills) ? reloaded.unlockedSkills.slice() : [];
+        state.meta.unlockedSkins = Array.isArray(reloaded.unlockedSkins) ? reloaded.unlockedSkins.slice() : [];
+        state.meta.equippedSkin = reloaded.equippedSkin || 'default';
+        if (Game.CharacterRig && Game.CharacterRig.setEquippedSkin) {
+          Game.CharacterRig.setEquippedSkin(state.meta.equippedSkin);
+        }
         if (Game.Combat && Game.Combat.recalcPlayerStats) {
           Game.Combat.recalcPlayerStats(state, 0);
         }

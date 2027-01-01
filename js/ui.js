@@ -82,12 +82,21 @@
   var lobbyVersionTagEl = null;
   var settingsVersionTagEl = null;
 
+  var lobbyCatAuraEl = null;
+  var lobbyCatSpriteEl = null;
+  var lobbyOrbitPreviewEl = null;
   var shopModalEl = null;
   var shopGoldBalanceEl = null;
+  var shopTabSkillsEl = null;
+  var shopTabSkinsEl = null;
+  var shopPaneSkillsEl = null;
+  var shopPaneSkinsEl = null;
   var shopSkillsListEl = null;
   var shopItemsListEl = null;
+  var shopSkinsListEl = null;
   var shopFeedbackEl = null;
   var shopCloseBtnEl = null;
+  var activeShopTab = 'skills';
 
   var stageSelectModalEl = null;
   var stageSelectProgressEl = null;
@@ -186,6 +195,8 @@
   var onClaimDailyQuestCb = null;
   var onBuyShopSkillCb = null;
   var onBuyShopItemCb = null;
+  var onBuyShopSkinCb = null;
+  var onEquipShopSkinCb = null;
   var onReadyStartCb = null;
   var onReadySwitchStageCb = null;
   var onReadySelectStageCb = null;
@@ -1053,6 +1064,83 @@
     }
   }
 
+  function getEquippedSkinSpecUi(st) {
+    var skins = (Game.CONFIG && Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKINS) || [];
+    var skinId = (st && st.meta && st.meta.equippedSkin) || 'default';
+    var fallback = skins[0] || {
+      id: 'default',
+      name: '经典橘猫',
+      isDefault: true,
+      previewPath: 'assets/sprites/cat_lv1.png',
+      auraGlow: 'rgba(255, 206, 86, 0.34)',
+      auraColor: '#FFCE45',
+      orbitStyle: 'default'
+    };
+    for (var i = 0; i < skins.length; i++) {
+      if (skins[i] && skins[i].id === skinId) return skins[i];
+    }
+    return fallback;
+  }
+
+  function buildOrbitWeaponSvg(orbitStyle, idx) {
+    if (orbitStyle === 'kunai') {
+      return '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M24 14 13 8 9 14l4 6 11-6Z" fill="#321820" stroke="#ff465a" stroke-width="2"/><path d="M21 14 13 11l-1 3 1 3 8-3Z" fill="#ffd4da"/><path d="M9 14H5" stroke="#e63946" stroke-width="2.4"/><circle cx="3.5" cy="14" r="2.2" fill="none" stroke="#ffc0c8" stroke-width="1.6"/></svg>';
+    }
+    if (orbitStyle === 'chef') {
+      return (idx & 1) === 0
+        ? '<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="10" y="7" width="14" height="12" rx="1.5" fill="#e8f1fb" stroke="#253140" stroke-width="1.8"/><circle cx="20" cy="10" r="1.4" fill="#253140"/><rect x="3" y="9" width="7" height="3.6" rx="1" fill="#c67b3e" stroke="#4a260d" stroke-width="1.3"/></svg>'
+        : '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 14h8" stroke="#c67b3e" stroke-width="3.2" stroke-linecap="round"/><circle cx="17" cy="14" r="7.5" fill="#3b4352" stroke="#e2edf8" stroke-width="1.8"/><circle cx="17.5" cy="14" r="3.8" fill="#fffdf5"/><circle cx="18" cy="14" r="2" fill="#ffb82e"/></svg>';
+    }
+    if (orbitStyle === 'fortune') {
+      return (idx & 1) === 0
+        ? '<svg viewBox="0 0 28 28" aria-hidden="true"><ellipse cx="14" cy="11.5" rx="5.5" ry="4" fill="#ffe066" stroke="#6e3204" stroke-width="1.6"/><path d="M4 12.5c3 6.5 17 6.5 20 0l-3 7.5H7l-3-7.5Z" fill="#ffd23f" stroke="#6e3204" stroke-width="1.8" stroke-linejoin="round"/></svg>'
+        : '<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="8.5" fill="#ffd447" stroke="#6e3204" stroke-width="1.8"/><rect x="11.2" y="11.2" width="5.6" height="5.6" fill="#6e3204"/></svg>';
+    }
+    if (orbitStyle === 'astro') {
+      return (idx & 1) === 0
+        ? '<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="11" y="3" width="6" height="22" rx="1" fill="#2b7de9" stroke="#d8f4ff" stroke-width="1.3"/><rect x="9" y="10" width="10" height="8" rx="1.6" fill="#f2f8ff" stroke="#1e3a5f" stroke-width="1.6"/><path d="M19 14h5" stroke="#8ce8ff" stroke-width="2"/><circle cx="24.5" cy="14" r="1.8" fill="#7bf5ff"/></svg>'
+        : '<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="6.2" fill="#4cc9f0" stroke="#17294d" stroke-width="1.7"/><ellipse cx="14" cy="14" rx="11.2" ry="4" transform="rotate(-18 14 14)" fill="none" stroke="#ffe48f" stroke-width="2"/></svg>';
+    }
+    if (orbitStyle === 'mecha') {
+      return '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 10l7 1.5v5L3 18l2-4-2-4Z" fill="#9aa9be" stroke="#132638" stroke-width="1.5"/><path d="M26 14 13 9.5l-3 2v5l3 2L26 14Z" fill="#3df5ff" stroke="#0d4659" stroke-width="1.6"/><path d="M23 14 13 12v4l10-2Z" fill="#ffffff"/></svg>';
+    }
+    if (orbitStyle === 'taoist') {
+      return '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M25 14 13 10.5l-3 1.5v4l3 1.5L25 14Z" fill="#7bf2d6" stroke="#0e4239" stroke-width="1.6"/><path d="M22 14 13 12.6v2.8L22 14Z" fill="#ffffff"/><path d="M10 9.5v9M10 14H4" stroke="#ffd970" stroke-width="2.2" stroke-linecap="round"/></svg>';
+    }
+    return '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M25 14 13 10l-3 2v4l3 2 12-4Z" fill="#63e0ff" stroke="#0d3559" stroke-width="1.6"/><path d="M22 14 13 12.4v3.2L22 14Z" fill="#ffffff"/><path d="M10 9v10M10 14H4" stroke="#ffd452" stroke-width="2.2" stroke-linecap="round"/></svg>';
+  }
+
+  function syncLobbySkinPedestal(st) {
+    var skin = getEquippedSkinSpecUi(st);
+    if (lobbyCatSpriteEl && skin.previewPath) {
+      if (lobbyCatSpriteEl.style) {
+        lobbyCatSpriteEl.style.backgroundImage = 'url("' + skin.previewPath + '")';
+      }
+      if (lobbyCatSpriteEl.setAttribute) {
+        lobbyCatSpriteEl.setAttribute('data-skin-id', skin.id);
+      }
+    }
+    if (lobbyCatAuraEl && skin.auraGlow && lobbyCatAuraEl.style) {
+      lobbyCatAuraEl.style.background =
+        'radial-gradient(circle, ' + skin.auraGlow + ' 0%, rgba(255, 255, 255, 0.08) 54%, rgba(0, 0, 0, 0) 74%)';
+    }
+    if (lobbyOrbitPreviewEl) {
+      var orbStyle = skin.orbitStyle || 'default';
+      var prevStyle = lobbyOrbitPreviewEl.getAttribute
+        ? lobbyOrbitPreviewEl.getAttribute('data-orbit-style')
+        : lobbyOrbitPreviewEl._orbitStyle;
+      if (prevStyle !== orbStyle) {
+        lobbyOrbitPreviewEl._orbitStyle = orbStyle;
+        if (lobbyOrbitPreviewEl.setAttribute) {
+          lobbyOrbitPreviewEl.setAttribute('data-orbit-style', orbStyle);
+        }
+        lobbyOrbitPreviewEl.innerHTML =
+          '<span class="lobby-orbit-node is-node-a">' + buildOrbitWeaponSvg(orbStyle, 0) + '</span>' +
+          '<span class="lobby-orbit-node is-node-b">' + buildOrbitWeaponSvg(orbStyle, 1) + '</span>';
+      }
+    }
+  }
+
   Game.UI = {
     init: function (state, callbacks) {
       var cbs = callbacks || {};
@@ -1063,6 +1151,8 @@
       onClaimDailyQuestCb = cbs.onClaimDailyQuest || null;
       onBuyShopSkillCb = cbs.onBuyShopSkill || null;
       onBuyShopItemCb = cbs.onBuyShopItem || null;
+      onBuyShopSkinCb = cbs.onBuyShopSkin || null;
+      onEquipShopSkinCb = cbs.onEquipShopSkin || null;
       onReadyStartCb = cbs.onReadyStart || null;
       onReadySwitchStageCb = cbs.onReadySwitchStage || null;
       onReadySelectStageCb = cbs.onReadySelectStage || null;
@@ -1145,6 +1235,9 @@
       readyBlessingBadgeEl = document.getElementById('ready-blessing-badge');
       readyStartBtnEl = document.getElementById('btn-ready-start');
       lobbyHeroFormTagEl = document.getElementById('lobby-hero-form-tag');
+      lobbyCatAuraEl = document.getElementById('lobby-cat-aura');
+      lobbyCatSpriteEl = document.getElementById('lobby-cat-sprite');
+      lobbyOrbitPreviewEl = document.getElementById('lobby-orbit-preview');
       lobbyStageThumbEl = document.getElementById('lobby-stage-thumb');
       lobbyStageBossEl = document.getElementById('lobby-stage-boss');
       lobbyStageProgressEl = document.getElementById('lobby-stage-progress');
@@ -1193,8 +1286,13 @@
 
       shopModalEl = document.getElementById('shop-modal');
       shopGoldBalanceEl = document.getElementById('shop-gold-balance');
+      shopTabSkillsEl = document.getElementById('shop-tab-skills');
+      shopTabSkinsEl = document.getElementById('shop-tab-skins');
+      shopPaneSkillsEl = document.getElementById('shop-pane-skills');
+      shopPaneSkinsEl = document.getElementById('shop-pane-skins');
       shopSkillsListEl = document.getElementById('shop-skills-list');
       shopItemsListEl = document.getElementById('shop-items-list');
+      shopSkinsListEl = document.getElementById('shop-skins-list');
       shopFeedbackEl = document.getElementById('shop-feedback');
       shopCloseBtnEl = document.getElementById('btn-shop-close');
 
@@ -1630,14 +1728,34 @@
         return false;
       }
 
+      function setShopTab(tabName, st) {
+        activeShopTab = tabName === 'skins' ? 'skins' : 'skills';
+        if (shopTabSkillsEl) {
+          var isSk = activeShopTab === 'skills';
+          shopTabSkillsEl.classList.toggle('is-active', isSk);
+          shopTabSkillsEl.setAttribute('aria-selected', isSk ? 'true' : 'false');
+        }
+        if (shopTabSkinsEl) {
+          var isSn = activeShopTab === 'skins';
+          shopTabSkinsEl.classList.toggle('is-active', isSn);
+          shopTabSkinsEl.setAttribute('aria-selected', isSn ? 'true' : 'false');
+        }
+        if (shopPaneSkillsEl) shopPaneSkillsEl.classList.toggle('is-hidden', activeShopTab !== 'skills');
+        if (shopPaneSkinsEl) shopPaneSkinsEl.classList.toggle('is-hidden', activeShopTab !== 'skins');
+        renderShopModal(st || lastUiStateRef || state, '');
+      }
+
       function renderShopModal(st, feedbackMsg) {
         var s = st || lastUiStateRef || state;
         var meta = (s && s.meta) || {};
         var goldNow = meta.gold || 0;
         var ownedList = Array.isArray(meta.unlockedSkills) ? meta.unlockedSkills : [];
+        var ownedSkins = Array.isArray(meta.unlockedSkins) ? meta.unlockedSkins : [];
+        var equippedSkin = meta.equippedSkin || 'default';
         var shopCfg = Game.CONFIG.SHOP || {};
         var skills = shopCfg.SKILLS || [];
         var items = shopCfg.ITEMS || [];
+        var skins = shopCfg.SKINS || [];
         var maxBless = (Game.CONFIG && Game.CONFIG.MAX_OPENING_BLESSINGS) || 1;
         var hasBless = !!(meta.pendingNextRunBlessing || (meta.pendingBlessingCount || 0) >= maxBless);
 
@@ -1652,48 +1770,83 @@
             shopFeedbackEl.classList.add('is-hidden');
           }
         }
-        if (shopSkillsListEl) {
-          var sHtml = '';
-          for (var i = 0; i < skills.length; i++) {
-            var sk = skills[i];
-            var owned = ownedList.indexOf(sk.key) !== -1;
-            var canBuy = !owned && goldNow >= sk.price;
-            var iconSvg = ICONS[sk.key] || ICONS.orbitSword;
-            var tierCls = sk.styleClass || 'is-style-chakram';
-            var btnHtml = owned
-              ? '<button class="shop-buy-btn is-owned" type="button" disabled>已解锁 · 已入卡池</button>'
-              : ('<button class="shop-buy-btn' + (canBuy ? ' is-ready' : '') + '" type="button" data-buy-skill="' + sk.key + '"' + (canBuy ? '' : ' disabled') + '>🪙 ' + sk.price + ' 解锁</button>');
-            sHtml +=
-              '<div class="shop-skill-card' + (owned ? ' is-owned' : '') + '" style="border-color:' + (owned ? 'rgba(116,245,180,0.62)' : sk.accentColor) + '">' +
-                '<div class="shop-skill-head">' +
-                  '<span class="shop-skill-icon" style="color:' + sk.accentColor + '">' + iconSvg + '</span>' +
-                  '<div class="shop-skill-meta">' +
-                    '<div class="shop-skill-title-row"><strong>' + sk.name + '</strong><span class="shop-tier-badge ' + tierCls + '">' + sk.tier + '</span></div>' +
-                    '<div class="shop-skill-role">' + sk.roleTag + '</div>' +
+        if (activeShopTab === 'skills') {
+          if (shopSkillsListEl) {
+            var sHtml = '';
+            for (var i = 0; i < skills.length; i++) {
+              var sk = skills[i];
+              var owned = ownedList.indexOf(sk.key) !== -1;
+              var canBuy = !owned && goldNow >= sk.price;
+              var iconSvg = ICONS[sk.key] || ICONS.orbitSword;
+              var tierCls = sk.styleClass || 'is-style-chakram';
+              var btnHtml = owned
+                ? '<button class="shop-buy-btn is-owned" type="button" disabled>已解锁 · 已入卡池</button>'
+                : ('<button class="shop-buy-btn' + (canBuy ? ' is-ready' : '') + '" type="button" data-buy-skill="' + sk.key + '"' + (canBuy ? '' : ' disabled') + '>🪙 ' + sk.price + ' 解锁</button>');
+              sHtml +=
+                '<div class="shop-skill-card' + (owned ? ' is-owned' : '') + '" style="border-color:' + (owned ? 'rgba(116,245,180,0.62)' : sk.accentColor) + '">' +
+                  '<div class="shop-skill-head">' +
+                    '<span class="shop-skill-icon" style="color:' + sk.accentColor + '">' + iconSvg + '</span>' +
+                    '<div class="shop-skill-meta">' +
+                      '<div class="shop-skill-title-row"><strong>' + sk.name + '</strong><span class="shop-tier-badge ' + tierCls + '">' + sk.tier + '</span></div>' +
+                      '<div class="shop-skill-role">' + sk.roleTag + '</div>' +
+                    '</div>' +
+                    btnHtml +
                   '</div>' +
-                  btnHtml +
+                  '<div class="shop-skill-compare">' + sk.compareNote + '</div>' +
+                  '<div class="shop-skill-awake">' + sk.awakeningNote + '</div>' +
+                '</div>';
+            }
+            shopSkillsListEl.innerHTML = sHtml;
+          }
+          if (shopItemsListEl) {
+            var iHtml = '';
+            for (var j = 0; j < items.length; j++) {
+              var it = items[j];
+              var blockedBless = !!(it.blessing > 0 && hasBless);
+              var canBuyIt = !blockedBless && goldNow >= it.price;
+              var btnLabel = blockedBless ? '已激活' : ('🪙 ' + it.price);
+              iHtml +=
+                '<div class="shop-item-card">' +
+                  '<div class="shop-item-name" style="color:' + it.accentColor + '">' + it.name + '</div>' +
+                  '<div class="shop-item-desc">' + it.desc + '</div>' +
+                  '<button class="shop-buy-btn shop-item-btn' + (canBuyIt ? ' is-ready' : '') + (blockedBless ? ' is-owned' : '') + '" type="button" data-buy-item="' + it.id + '"' + (canBuyIt ? '' : ' disabled') + '>' + btnLabel + '</button>' +
+                '</div>';
+            }
+            shopItemsListEl.innerHTML = iHtml;
+          }
+        } else if (shopSkinsListEl) {
+          // 仅切换至「猫尊皮肤」页签时按需渲染皮肤预览（未穿戴皮肤在大厅与局内零预加载）
+          var skHtml = '';
+          for (var k = 0; k < skins.length; k++) {
+            var skin = skins[k];
+            var isOwnedSkin = !!skin.isDefault || ownedSkins.indexOf(skin.id) !== -1;
+            var isEq = equippedSkin === skin.id;
+            var canBuySkin = !isOwnedSkin && goldNow >= skin.price;
+            var skinBtnHtml = '';
+            if (isEq) {
+              skinBtnHtml = '<button class="shop-buy-btn is-owned is-equipped" type="button" disabled>已穿戴</button>';
+            } else if (isOwnedSkin) {
+              skinBtnHtml = '<button class="shop-buy-btn is-equip" type="button" data-equip-skin="' + skin.id + '">立即穿戴</button>';
+            } else {
+              skinBtnHtml = '<button class="shop-buy-btn' + (canBuySkin ? ' is-ready' : '') + '" type="button" data-buy-skin="' + skin.id + '"' + (canBuySkin ? '' : ' disabled') + '>🪙 ' + skin.price + ' 解锁</button>';
+            }
+            skHtml +=
+              '<div class="shop-skin-card' + (isEq ? ' is-equipped' : (isOwnedSkin ? ' is-owned' : '')) + '" style="border-color:' + (isEq ? '#7cf5bd' : skin.accentColor) + '">' +
+                '<div class="shop-skin-head">' +
+                  '<span class="shop-skin-thumb" style="background-image:url(\'' + skin.previewPath + '\');border-color:' + skin.accentColor + '" aria-hidden="true"></span>' +
+                  '<div class="shop-skin-meta">' +
+                    '<div class="shop-skill-title-row"><strong>' + skin.name + '</strong><span class="shop-skin-tier" style="color:' + skin.accentColor + '">' + (skin.tierLabel || '外观') + '</span></div>' +
+                    '<div class="shop-skin-badges">' +
+                      '<span class="shop-skin-tag">纯外观</span>' +
+                      '<span class="shop-skin-tag">环绕:' + (skin.orbitLabel || '光剑') + '</span>' +
+                    '</div>' +
+                  '</div>' +
+                  skinBtnHtml +
                 '</div>' +
-                '<div class="shop-skill-compare">' + sk.compareNote + '</div>' +
-                '<div class="shop-skill-awake">' + sk.awakeningNote + '</div>' +
+                '<div class="shop-skin-ult-line">✨ 清波变体：' + (skin.ultLabel || '金色哈气清波') + ' · 随等级 4 阶形态变身</div>' +
               '</div>';
           }
-          shopSkillsListEl.innerHTML = sHtml;
-        }
-        if (shopItemsListEl) {
-          var iHtml = '';
-          for (var j = 0; j < items.length; j++) {
-            var it = items[j];
-            var blockedBless = !!(it.blessing > 0 && hasBless);
-            var canBuyIt = !blockedBless && goldNow >= it.price;
-            var btnLabel = blockedBless ? '已激活' : ('🪙 ' + it.price);
-            iHtml +=
-              '<div class="shop-item-card">' +
-                '<div class="shop-item-name" style="color:' + it.accentColor + '">' + it.name + '</div>' +
-                '<div class="shop-item-desc">' + it.desc + '</div>' +
-                '<button class="shop-buy-btn shop-item-btn' + (canBuyIt ? ' is-ready' : '') + (blockedBless ? ' is-owned' : '') + '" type="button" data-buy-item="' + it.id + '"' + (canBuyIt ? '' : ' disabled') + '>' + btnLabel + '</button>' +
-              '</div>';
-          }
-          shopItemsListEl.innerHTML = iHtml;
+          shopSkinsListEl.innerHTML = skHtml;
         }
       }
 
@@ -1805,6 +1958,20 @@
           if (shopModalEl) shopModalEl.classList.add('is-hidden');
         });
       }
+      if (shopTabSkillsEl) {
+        shopTabSkillsEl.addEventListener('pointerdown', stopPointerPropagation);
+        shopTabSkillsEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          setShopTab('skills', lastUiStateRef || state);
+        });
+      }
+      if (shopTabSkinsEl) {
+        shopTabSkinsEl.addEventListener('pointerdown', stopPointerPropagation);
+        shopTabSkinsEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          setShopTab('skins', lastUiStateRef || state);
+        });
+      }
       if (shopModalEl) {
         shopModalEl.addEventListener('click', function (e) {
           if (e.target === shopModalEl) {
@@ -1829,6 +1996,26 @@
                 if (onBuyShopItemCb) {
                   var resI = onBuyShopItemCb(bItem);
                   renderShopModal(lastUiStateRef || state, resI && resI.ok ? ('✨ 已购买【' + resI.item.name + '】！') : '');
+                }
+                return;
+              }
+              var bSkin = t.getAttribute('data-buy-skin');
+              if (bSkin) {
+                e.stopPropagation();
+                if (onBuyShopSkinCb) {
+                  var resSk = onBuyShopSkinCb(bSkin);
+                  syncLobbySkinPedestal(lastUiStateRef || state);
+                  renderShopModal(lastUiStateRef || state, resSk && resSk.ok ? ('✨ 已解锁并穿戴【' + resSk.skin.name + '】！环绕武器与清波特效已同步切换！') : '');
+                }
+                return;
+              }
+              var eSkin = t.getAttribute('data-equip-skin');
+              if (eSkin) {
+                e.stopPropagation();
+                if (onEquipShopSkinCb) {
+                  var resEq = onEquipShopSkinCb(eSkin);
+                  syncLobbySkinPedestal(lastUiStateRef || state);
+                  renderShopModal(lastUiStateRef || state, resEq && resEq.ok ? ('🐱 已穿戴【' + resEq.skin.name + '】！大厅神坛与局内外观已同步！') : '');
                 }
                 return;
               }
@@ -2525,7 +2712,9 @@
         lobbyStageProgressEl.textContent = maxUnlocked + '/' + totalStages;
       }
       var shopSkillsCfg = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKILLS) || [];
+      var shopSkinsCfg = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKINS) || [];
       var ownedSkillsArr = Array.isArray(meta.unlockedSkills) ? meta.unlockedSkills : [];
+      var ownedSkinsArr = Array.isArray(meta.unlockedSkins) ? meta.unlockedSkins : [];
       var goldBal = meta.gold || 0;
       var canAffordNewSkill = false;
       for (var asIdx = 0; asIdx < shopSkillsCfg.length; asIdx++) {
@@ -2534,8 +2723,16 @@
           break;
         }
       }
-      // v2.13 首关未通前不强弹商城红点与促销强提示，通关第 1 关后再温和展示可选新流派
-      var allowShopNudge = clears >= 1 && canAffordNewSkill;
+      var canAffordNewSkin = false;
+      for (var askIdx = 0; askIdx < shopSkinsCfg.length; askIdx++) {
+        var sck = shopSkinsCfg[askIdx];
+        if (sck && !sck.isDefault && ownedSkinsArr.indexOf(sck.id) === -1 && goldBal >= sck.price) {
+          canAffordNewSkin = true;
+          break;
+        }
+      }
+      // v2.13 首关未通前不强弹商城红点与促销强提示，通关第 1 关后再温和展示可选新流派/皮肤
+      var allowShopNudge = clears >= 1 && (canAffordNewSkill || canAffordNewSkin);
       if (lobbyShopDotEl) {
         lobbyShopDotEl.classList.toggle('is-hidden', !allowShopNudge);
       }
@@ -2544,20 +2741,25 @@
       }
       if (lobbyShopSubEl) {
         lobbyShopSubEl.textContent = allowShopNudge
-          ? '新流派'
-          : (ownedSkillsArr.length + '/' + shopSkillsCfg.length + '流派');
+          ? (canAffordNewSkin ? '新皮肤' : '新流派')
+          : (ownedSkinsArr.length + '/' + Math.max(0, shopSkinsCfg.length - 1) + '皮肤');
       }
+      syncLobbySkinPedestal(state);
       if (lobbyHeroFormTagEl) {
+        var eqSkinSpec = getEquippedSkinSpecUi(state);
         var unlockedForms = (meta.codex && meta.codex.forms && meta.codex.forms.length) ? meta.codex.forms : [0];
         var highestFormIdx = 0;
         for (var hf = 0; hf < unlockedForms.length; hf++) {
           if (unlockedForms[hf] > highestFormIdx) highestFormIdx = unlockedForms[hf];
         }
         var evoListL = Game.CONFIG.EVOLUTION_STAGES || [];
-        var formNameL = (evoListL[highestFormIdx] && evoListL[highestFormIdx].name) || '橘小侠';
+        var formNameL = (eqSkinSpec && !eqSkinSpec.isDefault && eqSkinSpec.name)
+          ? eqSkinSpec.name
+          : ((evoListL[highestFormIdx] && evoListL[highestFormIdx].name) || '橘小侠');
+        var tagPrefix = (eqSkinSpec && !eqSkinSpec.isDefault) ? '当前皮肤 · ' : '最高形态 · ';
         lobbyHeroFormTagEl.innerHTML =
           '<svg class="lobby-tag-crown" viewBox="0 0 18 14" aria-hidden="true"><path d="M2 11.5 1 3.5l4.4 3.4L9 1.5l3.6 5.4L17 3.5l-1 8H2Z" fill="#ffd84d" stroke="#5a2804" stroke-width="1.3" stroke-linejoin="round"/></svg>' +
-          '<span>最高形态 · ' + formNameL + '</span>';
+          '<span>' + tagPrefix + formNameL + '</span>';
       }
       if (readyStageStarsEl) {
         readyStageStarsEl.textContent = bestStars > 0
