@@ -7,7 +7,7 @@
   Game.VERSION = '2.19';
   Game.CONFIG = {
     VERSION: '2.19',
-    FULL_VERSION: 'v2.19.0',
+    FULL_VERSION: 'v2.19.1',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -586,7 +586,7 @@
             'assets/sprites/skin_cow_chef_lv1.png',
             'assets/sprites/skin_cow_chef_lv5.png',
             'assets/sprites/skin_cow_chef_lv10.png',
-            'assets/sprites/skin_cow_chef_lv15.png'
+            'assets/sprites/skin_cow_chef_lv15.png?v=2.19.1'
           ],
           tierNames: ['奶牛猫厨师', '中华小厨猫', '御膳大厨猫', '食神喵大帝']
         },
