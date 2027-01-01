@@ -7,7 +7,7 @@
   Game.VERSION = '2.18';
   Game.CONFIG = {
     VERSION: '2.18',
-    FULL_VERSION: 'v2.18.1',
+    FULL_VERSION: 'v2.18.2',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
