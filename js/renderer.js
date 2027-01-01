@@ -1169,10 +1169,11 @@
     if (frameIsMobile && (frameHighDensity || frameIsLowPerf) && hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE > 0) {
       maxVisibleTex = Math.min(maxVisibleTex, hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE);
     }
-    // v2.18：仅 FPS < 30 极端 3 档降载才退回矢量简环，常态/移动端/1~2 档全保留冰锥、火焰、电圈实图质感
-    var useLightweightZone = !!frameCriticalLowPerf;
+    // v2.18.1：全性能档位（含 <30 FPS 3 档流畅降载）均保留冰锥/冰阵/火焰/电圈/青莲实图质感（3 档仅减冰锥至 4 簇并走 source-over 省填充率）
+    var useLightweightZone = false;
     var highDensitySpikeCap = (zoneVis && zoneVis.HIGH_DENSITY_ICE_SPIKE_CAP) || 7;
     var compactSpikeCap = (zoneVis && zoneVis.COMPACT_ICE_SPIKE_CAP) || 5;
+    var criticalSpikeCap = (zoneVis && zoneVis.CRITICAL_ICE_SPIKE_CAP) || 4;
 
     // 按最新生成顺序排序，并优先保证每种已激活元素（冰/火/雷/青莲）至少展示 1 个主区域
     var orderLen = count < sortedZoneIndices.length ? count : sortedZoneIndices.length;
@@ -1288,10 +1289,10 @@
           c.restore();
         }
 
-        // 2. 密集立体冰锥簇破土而出（v2.18：高密度/移动端均匀抽样保 5~7 簇，绝不整批清零）
+        // 2. 密集立体冰锥簇破土而出（v2.18.1：即便 3 档降载也均匀抽样保 4 簇，绝不整批清零）
         var rawSpikeCount = z.iceSpikeCount || 0;
-        var spCap = useLightweightZone
-          ? 0
+        var spCap = frameCriticalLowPerf
+          ? criticalSpikeCap
           : ((frameIsMobile || frameUltraDensity || frameIsLowPerf || frameSevereLowPerf)
             ? compactSpikeCap
             : (frameHighDensity ? highDensitySpikeCap : rawSpikeCount));
@@ -1332,8 +1333,8 @@
         }
         frameGroundZoneTextures += 1;
       } else if (z.kind === 'fire') {
-        // 1. 熔岩焦黑凹坑（非极限降载时作为火海底层铺底，且不重复消耗主区域贴图配额）
-        if (!useLightweightZone && (!frameUltraDensity || !imgFireBlaze)) {
+        // 1. 熔岩焦黑凹坑（非 3 档极限降载时作为火海底层铺底，且不重复消耗主区域贴图配额）
+        if (!frameCriticalLowPerf && (!frameUltraDensity || !imgFireBlaze)) {
           var craterW = r * 2.10;
           var craterH = imgLavaCrater ? craterW * (imgLavaCrater.naturalHeight / imgLavaCrater.naturalWidth) : r * 1.60;
           c.save();
@@ -1382,8 +1383,8 @@
         }
         frameGroundZoneTextures += 1;
       } else if (z.kind === 'electric') {
-        // 1. 雷击焦黑凹坑（非极限降载时作为电圈底层铺底，且不重复消耗主区域贴图配额）
-        if (!useLightweightZone && (!frameUltraDensity || !imgElecRing)) {
+        // 1. 雷击焦黑凹坑（非 3 档极限降载时作为电圈底层铺底，且不重复消耗主区域贴图配额）
+        if (!frameCriticalLowPerf && (!frameUltraDensity || !imgElecRing)) {
           var lCraterW = r * 1.98;
           var lCraterH = imgLightCrater ? lCraterW * (imgLightCrater.naturalHeight / imgLightCrater.naturalWidth) : r * 1.48;
           c.save();

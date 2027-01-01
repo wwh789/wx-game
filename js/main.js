@@ -2040,6 +2040,19 @@
         }
       } else if (unifiedFps >= severeThresh) {
         state.perf.criticalFpsAccum = Math.max(0, (state.perf.criticalFpsAccum || 0) - sampleDt);
+        if (state.perf.criticalLowFpsMode) {
+          state.perf.criticalRecoverAccum = (state.perf.criticalRecoverAccum || 0) + sampleDt;
+          if (state.perf.criticalRecoverAccum >= (guardCfg.RECOVER_DURATION || 4.0)) {
+            state.perf.criticalLowFpsMode = false;
+            state.perf.criticalRecoverAccum = 0;
+            if (Game.Renderer && Game.Renderer.setDprCap) {
+              var restoredCap = (state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.MOBILE_MAX_DPR)
+                ? cfg.CANVAS.MOBILE_MAX_DPR
+                : (cfg.CANVAS ? cfg.CANVAS.MAX_DPR : 1.5);
+              Game.Renderer.setDprCap(restoredCap);
+            }
+          }
+        }
       }
       var budgetMs = guardCfg.FRAME_TIME_BUDGET_MS || 20.0;
       var warnMs = guardCfg.FRAME_TIME_WARN_MS || 18.5;

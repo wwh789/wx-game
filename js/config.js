@@ -7,7 +7,7 @@
   Game.VERSION = '2.18';
   Game.CONFIG = {
     VERSION: '2.18',
-    FULL_VERSION: 'v2.18.0',
+    FULL_VERSION: 'v2.18.1',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -249,7 +249,8 @@
       HIGH_LV_ELECTRIC_RING_ALPHA: 0.66,
       ULTRA_ALPHA_MULT: 0.85, // 高密度/低帧仅温和微调 15%，绝不压至隐形
       HIGH_DENSITY_ICE_SPIKE_CAP: 7, // 高密度战斗仍保 7 簇均匀破土立体冰锥
-      COMPACT_ICE_SPIKE_CAP: 5 // 移动端/降载档仍保 5 簇立体冰锥（仅 <30 FPS 3 档极速降载关闭）
+      COMPACT_ICE_SPIKE_CAP: 5, // 移动端/1~2 档降载仍保 5 簇立体冰锥
+      CRITICAL_ICE_SPIKE_CAP: 4 // v2.18.1：即便 <30 FPS 3 档降载也保 4 簇立体冰锥与火焰/电圈实图（source-over 低开销）
     },
 
     // v2.2 构筑陷阱防护（防被动堆叠白打 3 分钟）：选卡权重纠偏 + Boss 前输出预警 + 空投武器强化应急宝箱
