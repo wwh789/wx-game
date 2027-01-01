@@ -165,21 +165,18 @@
     if (groundZonePool && groundZonePool.setDynamicLimits) {
       if (isSevere || (isMob && (active || lowPerfMode))) {
         var mobZoneCap = isSevere
-          ? ((hdCfg && hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE) || 2)
-          : ((hdCfg && hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE) || 2);
-        groundZonePool.setDynamicLimits(
-          mobZoneCap,
-          (hdCfg && hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS) || 88
-        );
+          ? ((hdCfg && hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE) || 3)
+          : ((hdCfg && hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE) || 4);
+        groundZonePool.setDynamicLimits(mobZoneCap, 0);
       } else if (ultra) {
         groundZonePool.setDynamicLimits(
-          (hdCfg && hdCfg.ULTRA_GROUND_ZONE_MAX_VISIBLE) || 4,
-          (hdCfg && hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS) || 88
+          (hdCfg && hdCfg.ULTRA_GROUND_ZONE_MAX_VISIBLE) || 5,
+          0
         );
       } else if (active) {
         groundZonePool.setDynamicLimits(
-          hdCfg.GROUND_ZONE_MAX_VISIBLE || 5,
-          hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 88
+          (hdCfg && hdCfg.GROUND_ZONE_MAX_VISIBLE) || 6,
+          0
         );
       } else {
         groundZonePool.setDynamicLimits(cfg.POOL.GROUND_ZONE_MAX_CAPACITY || 10, 0);

@@ -2828,8 +2828,8 @@
 
   Game.state = state;
   Game.Main = {
-    version: Game.VERSION || '2.17',
-    getVersion: function () { return Game.VERSION || '2.17'; },
+    version: Game.VERSION || '2.18',
+    getVersion: function () { return Game.VERSION || '2.18'; },
     getAudioStats: function () { return Game.Audio && Game.Audio.getDebugStats ? Game.Audio.getDebugStats() : null; },
     start: start,
     stop: stop,

@@ -366,22 +366,7 @@
       return nearestSame;
     }
 
-    // 1b. 高密度战斗禁跨类型原地叠绘：若新落点紧贴已有其他类型地面 DoT 区，先回收被重叠的旧区域再写入新区域
-    if (this.noOverlapRadius > 0) {
-      var noOvSq = this.noOverlapRadius * this.noOverlapRadius;
-      for (var ov = count - 1; ov >= 0; ov--) {
-        var existing = items[ov];
-        if (!existing.active || existing.kind === k) {
-          continue;
-        }
-        var odx = existing.x - x;
-        var ody = existing.y - y;
-        if (odx * odx + ody * ody <= noOvSq) {
-          this._pool.release(existing);
-        }
-      }
-      count = this._pool.activeCount;
-    }
+    // 1b. v2.18：不再跨类型互删地面 DoT 区（仅依赖上方同类型合并半径防同类叠绘，确保冰锥/火海/电圈/青莲可同屏并存）
 
     // 2. 单类型上限（冰/火/雷每种最多同时存在 4 个）：超出回收该类型最旧区域
     var kindCount = 0;

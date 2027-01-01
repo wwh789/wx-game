@@ -1162,24 +1162,24 @@
       (frameIsMobile || frameIsLowPerf || frameSevereLowPerf)
     );
     var maxVisibleTex = frameSevereLowPerf
-      ? (hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE || 2)
+      ? (hdCfg.SEVERE_GROUND_ZONE_MAX_VISIBLE || 3)
       : (frameUltraDensity
-        ? (hdCfg.ULTRA_GROUND_ZONE_MAX_VISIBLE || 4)
-        : (frameHighDensity ? (hdCfg.GROUND_ZONE_MAX_VISIBLE || 5) : 9999));
+        ? (hdCfg.ULTRA_GROUND_ZONE_MAX_VISIBLE || 5)
+        : (frameHighDensity ? (hdCfg.GROUND_ZONE_MAX_VISIBLE || 6) : 9999));
     if (frameIsMobile && (frameHighDensity || frameIsLowPerf) && hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE > 0) {
       maxVisibleTex = Math.min(maxVisibleTex, hdCfg.MOBILE_GROUND_ZONE_MAX_VISIBLE);
     }
-    var useLightweightZone = !!(frameSevereLowPerf || (frameIsMobile && frameUltraDensity));
-    var noOverlapR = frameHighDensity ? (hdCfg.GROUND_ZONE_NO_OVERLAP_RADIUS || 78) : 0;
-    var noOverlapRSq = noOverlapR * noOverlapR;
-    var drawnCentersCount = 0;
+    // v2.18：仅 FPS < 30 极端 3 档降载才退回矢量简环，常态/移动端/1~2 档全保留冰锥、火焰、电圈实图质感
+    var useLightweightZone = !!frameCriticalLowPerf;
+    var highDensitySpikeCap = (zoneVis && zoneVis.HIGH_DENSITY_ICE_SPIKE_CAP) || 7;
+    var compactSpikeCap = (zoneVis && zoneVis.COMPACT_ICE_SPIKE_CAP) || 5;
 
-    // 高密度战斗下按最新生成顺序优先绘制，保证同屏地面 DoT 贴图不超过 8 张且禁止原地叠绘
+    // 按最新生成顺序排序，并优先保证每种已激活元素（冰/火/雷/青莲）至少展示 1 个主区域
     var orderLen = count < sortedZoneIndices.length ? count : sortedZoneIndices.length;
     for (var oi = 0; oi < orderLen; oi++) {
       sortedZoneIndices[oi] = oi;
     }
-    if (frameHighDensity && orderLen > 1) {
+    if (orderLen > 1) {
       for (var si = 1; si < orderLen; si++) {
         var keyIdx = sortedZoneIndices[si];
         var keyOrder = items[keyIdx].spawnOrder || 0;
@@ -1189,6 +1189,32 @@
           sj -= 1;
         }
         sortedZoneIndices[sj + 1] = keyIdx;
+      }
+      // 跨元素公平优先：把每种元素的最新 1 个区域提到队列最前，防止某一元素多发把冰锥/电圈挤出可见上限
+      if (orderLen > maxVisibleTex) {
+        var seenFrost = false;
+        var seenFire = false;
+        var seenElec = false;
+        var seenLotus = false;
+        var writePos = 0;
+        for (var pk = 0; pk < orderLen; pk++) {
+          var candIdx = sortedZoneIndices[pk];
+          var ck = items[candIdx].kind;
+          var isFirstOfKind = false;
+          if (ck === 'frost' && !seenFrost) { seenFrost = true; isFirstOfKind = true; }
+          else if (ck === 'fire' && !seenFire) { seenFire = true; isFirstOfKind = true; }
+          else if (ck === 'electric' && !seenElec) { seenElec = true; isFirstOfKind = true; }
+          else if (ck === 'lotus' && !seenLotus) { seenLotus = true; isFirstOfKind = true; }
+          if (isFirstOfKind && pk > writePos) {
+            for (var sh = pk; sh > writePos; sh--) {
+              sortedZoneIndices[sh] = sortedZoneIndices[sh - 1];
+            }
+            sortedZoneIndices[writePos] = candIdx;
+            writePos += 1;
+          } else if (isFirstOfKind) {
+            writePos += 1;
+          }
+        }
       }
     }
 
@@ -1205,21 +1231,6 @@
         continue;
       }
 
-      if (noOverlapRSq > 0 && drawnCentersCount > 0) {
-        var overlapped = false;
-        for (var ov = 0; ov < drawnCentersCount; ov++) {
-          var odx = z.x - drawnZoneX[ov];
-          var ody = z.y - drawnZoneY[ov];
-          if (odx * odx + ody * ody < noOverlapRSq) {
-            overlapped = true;
-            break;
-          }
-        }
-        if (overlapped) {
-          continue;
-        }
-      }
-
       var remain = z.duration - z.timer;
       var fadeIn = z.timer < 0.14 ? z.timer / 0.14 : 1;
       var fadeOut = remain < z.fadeOutDuration ? Math.max(0, remain / (z.fadeOutDuration || 0.45)) : 1;
@@ -1228,15 +1239,9 @@
         continue;
       }
 
-      if (drawnCentersCount < drawnZoneX.length) {
-        drawnZoneX[drawnCentersCount] = z.x;
-        drawnZoneY[drawnCentersCount] = z.y;
-        drawnCentersCount += 1;
-      }
-
       var isHighLv = (z.level || 3) >= 4;
       var dotDenseMult = (frameUltraDensity || (state && state.perf && state.perf.lowPerfMode))
-        ? ((zoneVis && zoneVis.ULTRA_ALPHA_MULT) || 0.65)
+        ? ((zoneVis && zoneVis.ULTRA_ALPHA_MULT) || 0.85)
         : 1.0;
       var frostArrAlpha = (isHighLv ? highFrostArrAlpha : baseFrostArrAlpha) * dotDenseMult;
       var frostSpikeAlpha = (isHighLv ? highFrostSpikeAlpha : baseFrostSpikeAlpha) * dotDenseMult;
@@ -1245,7 +1250,7 @@
       var lightCraterAlpha = (isHighLv ? highLightCraterAlpha : baseLightCraterAlpha) * dotDenseMult;
       var elecRingAlpha = (isHighLv ? highElecRingAlpha : baseElecRingAlpha) * dotDenseMult;
 
-      // 地面特效位于 Boss 碰撞半径附近时进一步降低绘制透明度，保证 Boss 本体与冲锋动作清晰可见
+      // 地面特效位于 Boss 碰撞半径附近时温和降透明，兼顾 Boss 清晰轮廓与技能地面视觉反馈
       if (activeBoss) {
         var bdx = z.x - activeBoss.x;
         var bdy = z.y - activeBoss.y;
@@ -1256,7 +1261,7 @@
       }
 
       if (z.kind === 'frost') {
-        // 1. 发光极寒霜裂法阵地表（v2.9：移动端高密度/2档强降载绘轻量冰环，彻底消除大贴图填充率掉帧）
+        // 1. 发光极寒霜裂法阵地表（v2.18：常态/移动端/1~2 档全保留实图法阵，仅 <30 FPS 3 档极速降载绘高清矢量冰环）
         var arrSize = r * 2.12;
         if (imgFrostArr && !useLightweightZone) {
           c.save();
@@ -1266,27 +1271,37 @@
           c.rotate(z.rot);
           c.drawImage(imgFrostArr, -arrSize * 0.5, -arrSize * 0.5, arrSize, arrSize);
           c.restore();
-          frameGroundZoneTextures += 1;
         } else {
           c.save();
-          if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
-          c.globalAlpha = alpha * frostArrAlpha;
-          c.strokeStyle = frostCfg.maxArrayMidColor;
-          c.lineWidth = 2.6;
+          c.globalCompositeOperation = 'source-over';
+          c.globalAlpha = alpha * 0.26;
+          c.fillStyle = '#48C8FF';
           c.beginPath();
-          c.arc(sx, sy, r, 0, TWO_PI);
+          c.arc(sx, sy, r * 0.96, 0, TWO_PI);
+          c.fill();
+          c.globalAlpha = alpha * 0.72;
+          c.strokeStyle = frostCfg.maxArrayMidColor;
+          c.lineWidth = 3.0;
+          c.beginPath();
+          c.arc(sx, sy, r * 0.96, 0, TWO_PI);
           c.stroke();
           c.restore();
-          frameGroundZoneTextures += 1;
         }
 
-        // 2. 密集立体冰锥簇破土而出（高密度战斗跳过次级堆叠冰锥贴图，确保 DoT 贴图严格 <= 8 张）
-        var spCount = frameHighDensity ? 0 : z.iceSpikeCount;
-        if (spCount > 0 && (imgIce1 || imgIce2)) {
+        // 2. 密集立体冰锥簇破土而出（v2.18：高密度/移动端均匀抽样保 5~7 簇，绝不整批清零）
+        var rawSpikeCount = z.iceSpikeCount || 0;
+        var spCap = useLightweightZone
+          ? 0
+          : ((frameIsMobile || frameUltraDensity || frameIsLowPerf || frameSevereLowPerf)
+            ? compactSpikeCap
+            : (frameHighDensity ? highDensitySpikeCap : rawSpikeCount));
+        var spDrawCount = rawSpikeCount < spCap ? rawSpikeCount : spCap;
+        if (spDrawCount > 0 && (imgIce1 || imgIce2)) {
           c.save();
           c.globalCompositeOperation = 'source-over';
-          for (var s = 0; s < spCount; s++) {
-            var sk = z.iceSpikes[s];
+          for (var s = 0; s < spDrawCount; s++) {
+            var spIdx = spDrawCount < rawSpikeCount ? Math.floor((s * rawSpikeCount) / spDrawCount) : s;
+            var sk = z.iceSpikes[spIdx];
             var age = z.timer - sk.delay;
             if (age <= 0) {
               continue;
@@ -1315,9 +1330,10 @@
           }
           c.restore();
         }
+        frameGroundZoneTextures += 1;
       } else if (z.kind === 'fire') {
-        // 1. 熔岩焦黑凹坑（高密度战斗仅保留 1 张主贴图，禁止焦坑 + 火海原地双贴图叠绘）
-        if (!frameHighDensity || !imgFireBlaze) {
+        // 1. 熔岩焦黑凹坑（非极限降载时作为火海底层铺底，且不重复消耗主区域贴图配额）
+        if (!useLightweightZone && (!frameUltraDensity || !imgFireBlaze)) {
           var craterW = r * 2.10;
           var craterH = imgLavaCrater ? craterW * (imgLavaCrater.naturalHeight / imgLavaCrater.naturalWidth) : r * 1.60;
           c.save();
@@ -1327,7 +1343,6 @@
           c.rotate(z.rot);
           if (imgLavaCrater) {
             c.drawImage(imgLavaCrater, -craterW * 0.5, -craterH * 0.5, craterW, craterH);
-            frameGroundZoneTextures += 1;
           } else {
             c.fillStyle = cfg.WEAPONS.fireball.scorchColor;
             c.beginPath();
@@ -1337,36 +1352,38 @@
           c.restore();
         }
 
-        // 2. 烈焰灼烧火海（v2.9：移动端高密度/2档强降载改轻量红橙圈，免大贴图过绘）
-        if (frameGroundZoneTextures < maxVisibleTex) {
-          if (imgFireBlaze && !useLightweightZone) {
-            var flicker = 1 + Math.sin(z.timer * 16 + z.seed) * 0.065;
-            var swayX = Math.sin(z.timer * 11 + z.seed * 0.7) * 3.2;
-            var blazeW = r * 2.02 * (0.96 + 0.06 * flicker);
-            var blazeH = blazeW * (imgFireBlaze.naturalHeight / imgFireBlaze.naturalWidth) * flicker;
-            c.save();
-            if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
-            c.globalAlpha = alpha * fireBlazeAlpha * (0.90 + 0.10 * Math.sin(z.timer * 21 + z.seed));
-            c.translate(sx + swayX, sy + r * 0.28);
-            c.drawImage(imgFireBlaze, -blazeW * 0.5, -blazeH * 0.78, blazeW, blazeH);
-            c.restore();
-            frameGroundZoneTextures += 1;
-          } else if (useLightweightZone) {
-            c.save();
-            c.globalCompositeOperation = 'source-over';
-            c.globalAlpha = alpha * 0.34;
-            c.strokeStyle = '#FF7E38';
-            c.lineWidth = 2.6;
-            c.beginPath();
-            c.arc(sx, sy, r * 0.92, 0, TWO_PI);
-            c.stroke();
-            c.restore();
-            frameGroundZoneTextures += 1;
-          }
+        // 2. 烈焰灼烧火海（v2.18：常态/移动端/1~2 档全保留实图翻滚火海，仅 <30 FPS 3 档极速降载绘高清红橙火环）
+        if (imgFireBlaze && !useLightweightZone) {
+          var flicker = 1 + Math.sin(z.timer * 16 + z.seed) * 0.065;
+          var swayX = Math.sin(z.timer * 11 + z.seed * 0.7) * 3.2;
+          var blazeW = r * 2.04 * (0.96 + 0.06 * flicker);
+          var blazeH = blazeW * (imgFireBlaze.naturalHeight / imgFireBlaze.naturalWidth) * flicker;
+          c.save();
+          if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
+          c.globalAlpha = alpha * fireBlazeAlpha * (0.90 + 0.10 * Math.sin(z.timer * 21 + z.seed));
+          c.translate(sx + swayX, sy + r * 0.28);
+          c.drawImage(imgFireBlaze, -blazeW * 0.5, -blazeH * 0.78, blazeW, blazeH);
+          c.restore();
+        } else {
+          c.save();
+          c.globalCompositeOperation = 'source-over';
+          c.globalAlpha = alpha * 0.26;
+          c.fillStyle = '#FF6224';
+          c.beginPath();
+          c.arc(sx, sy, r * 0.92, 0, TWO_PI);
+          c.fill();
+          c.globalAlpha = alpha * 0.72;
+          c.strokeStyle = '#FF9A3C';
+          c.lineWidth = 3.0;
+          c.beginPath();
+          c.arc(sx, sy, r * 0.92, 0, TWO_PI);
+          c.stroke();
+          c.restore();
         }
+        frameGroundZoneTextures += 1;
       } else if (z.kind === 'electric') {
-        // 1. 雷击焦黑凹坑（高密度战斗仅保留感电电网主贴图，禁止双贴图叠绘）
-        if (!frameHighDensity || !imgElecRing) {
+        // 1. 雷击焦黑凹坑（非极限降载时作为电圈底层铺底，且不重复消耗主区域贴图配额）
+        if (!useLightweightZone && (!frameUltraDensity || !imgElecRing)) {
           var lCraterW = r * 1.98;
           var lCraterH = imgLightCrater ? lCraterW * (imgLightCrater.naturalHeight / imgLightCrater.naturalWidth) : r * 1.48;
           c.save();
@@ -1375,55 +1392,56 @@
           c.translate(sx, sy);
           if (imgLightCrater) {
             c.drawImage(imgLightCrater, -lCraterW * 0.5, -lCraterH * 0.5, lCraterW, lCraterH);
-            frameGroundZoneTextures += 1;
           }
           c.restore();
         }
 
-        // 2. 感电雷纹电网（v2.9：移动端高密度/2档强降载改轻量电环，免大贴图过绘）
-        if (frameGroundZoneTextures < maxVisibleTex) {
-          if (imgElecRing && !useLightweightZone) {
-            var elecPulse = 0.85 + 0.15 * Math.sin(z.timer * 38 + z.seed);
-            var ringW = r * 2.18 * (0.97 + 0.04 * elecPulse);
-            var ringH = ringW * (imgElecRing.naturalHeight / imgElecRing.naturalWidth);
-            c.save();
-            if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
-            c.globalAlpha = alpha * elecRingAlpha * elecPulse;
-            c.translate(sx, sy);
-            c.rotate(z.rot);
-            c.drawImage(imgElecRing, -ringW * 0.5, -ringH * 0.5, ringW, ringH);
-            c.restore();
-            frameGroundZoneTextures += 1;
-          } else if (useLightweightZone) {
-            c.save();
-            c.globalCompositeOperation = 'source-over';
-            c.globalAlpha = alpha * 0.36;
-            c.strokeStyle = '#7CE6FF';
-            c.lineWidth = 2.4;
-            c.beginPath();
-            c.arc(sx, sy, r * 0.94, 0, TWO_PI);
-            c.stroke();
-            c.restore();
-            frameGroundZoneTextures += 1;
-          }
+        // 2. 感电雷纹电网（v2.18：常态/移动端/1~2 档全保留实图电圈，仅 <30 FPS 3 档极速降载绘高清电环）
+        if (imgElecRing && !useLightweightZone) {
+          var elecPulse = 0.85 + 0.15 * Math.sin(z.timer * 38 + z.seed);
+          var ringW = r * 2.18 * (0.97 + 0.04 * elecPulse);
+          var ringH = ringW * (imgElecRing.naturalHeight / imgElecRing.naturalWidth);
+          c.save();
+          if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
+          c.globalAlpha = alpha * elecRingAlpha * elecPulse;
+          c.translate(sx, sy);
+          c.rotate(z.rot);
+          c.drawImage(imgElecRing, -ringW * 0.5, -ringH * 0.5, ringW, ringH);
+          c.restore();
+        } else {
+          c.save();
+          c.globalCompositeOperation = 'source-over';
+          c.globalAlpha = alpha * 0.24;
+          c.fillStyle = '#56C8FF';
+          c.beginPath();
+          c.arc(sx, sy, r * 0.94, 0, TWO_PI);
+          c.fill();
+          c.globalAlpha = alpha * 0.74;
+          c.strokeStyle = '#8CF2FF';
+          c.lineWidth = 2.8;
+          c.beginPath();
+          c.arc(sx, sy, r * 0.94, 0, TWO_PI);
+          c.stroke();
+          c.restore();
         }
+        frameGroundZoneTextures += 1;
       } else if (z.kind === 'lotus') {
-        // v2.11 幽冥青莲阵：旋转翡翠金边仙莲玄阵（轻量矢量花瓣 + 符文内环，移动端/极限密度自动走单环降载）
+        // v2.18 幽冥青莲阵：旋转翡翠金边仙莲玄阵（仅 <30 FPS 3 档极速降载走单环）
         var lCfg = cfg.WEAPONS.jadeLotus || {};
         c.save();
         if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
-        c.globalAlpha = alpha * (z.isMax ? 0.56 : 0.48) * dotDenseMult;
+        c.globalAlpha = alpha * (z.isMax ? 0.66 : 0.58) * dotDenseMult;
         c.translate(sx, sy);
         c.rotate(z.rot || 0);
         if (useLightweightZone) {
           c.strokeStyle = lCfg.petalStroke || '#7CFFD0';
-          c.lineWidth = 2.6;
+          c.lineWidth = 2.8;
           c.beginPath();
           c.arc(0, 0, r * 0.92, 0, TWO_PI);
           c.stroke();
         } else {
-          c.fillStyle = lCfg.petalColor || 'rgba(54, 232, 162, 0.42)';
-          c.strokeStyle = lCfg.petalStroke || 'rgba(186, 255, 224, 0.86)';
+          c.fillStyle = lCfg.petalColor || 'rgba(54, 232, 162, 0.46)';
+          c.strokeStyle = lCfg.petalStroke || 'rgba(186, 255, 224, 0.88)';
           c.lineWidth = z.isMax ? 2.1 : 1.6;
           var petals = z.isMax ? 8 : 6;
           for (var lp = 0; lp < petals; lp++) {
@@ -1439,7 +1457,7 @@
             c.stroke();
             c.restore();
           }
-          c.strokeStyle = lCfg.goldTrimColor || 'rgba(255, 224, 118, 0.85)';
+          c.strokeStyle = lCfg.goldTrimColor || 'rgba(255, 224, 118, 0.86)';
           c.lineWidth = 2.0;
           c.beginPath();
           c.arc(0, 0, r * 0.95, 0, TWO_PI);

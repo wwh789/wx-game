@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.17';
+  Game.VERSION = '2.18';
   Game.CONFIG = {
-    VERSION: '2.17',
-    FULL_VERSION: 'v2.17.0',
+    VERSION: '2.18',
+    FULL_VERSION: 'v2.18.0',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -224,30 +224,32 @@
       MAX_LIGHTER_CALLS_PER_FRAME: 16, // 单帧 globalCompositeOperation = 'lighter' 严格上限
       ULTRA_MAX_LIGHTER_CALLS: 8, // 1 档/极限高密度单帧 lighter 上限 8
       SEVERE_MAX_LIGHTER_CALLS: 0, // v2.8 2 档强降载零 lighter 刷新，全走高亮 source-over 保真机 >=50 FPS
-      GROUND_ZONE_MAX_VISIBLE: 5, // 同屏地面 DoT 贴图硬上限 5 张
-      ULTRA_GROUND_ZONE_MAX_VISIBLE: 4, // 1 档/移动高密度地面 DoT 上限 4 张
-      SEVERE_GROUND_ZONE_MAX_VISIBLE: 2, // 2 档强降载地面 DoT 贴图硬上限 2 张
-      MOBILE_GROUND_ZONE_MAX_VISIBLE: 2, // 移动端密怪/低帧地面 DoT 上限 2 张，省去大图过绘
-      GROUND_ZONE_NO_OVERLAP_RADIUS: 88 // 禁止原地叠绘的最小中心间距（px）
+      GROUND_ZONE_MAX_VISIBLE: 6, // v2.18：同屏地面 DoT 贴图上限 6 张（严格 <=8，保证冰/火/雷/青莲并存）
+      ULTRA_GROUND_ZONE_MAX_VISIBLE: 5, // 1 档/极限高密度地面 DoT 上限 5 张
+      SEVERE_GROUND_ZONE_MAX_VISIBLE: 3, // 2 档强降载仍保 3 张（冰/火/雷各一）
+      MOBILE_GROUND_ZONE_MAX_VISIBLE: 4, // v2.18：移动端高密度保 4 张，冰锥/火焰/电圈/青莲可同屏清晰展示
+      GROUND_ZONE_NO_OVERLAP_RADIUS: 65 // 仅用于同类型合并半径，不再误删其他元素地面特效
     },
 
-    // 地面 DoT 区域降噪透明度配置（Lv.3 约 0.42~0.46；Lv.4~5 进一步压低至 0.35~0.42，杜绝满级糊屏）
+    // v2.18 地面 DoT 区域清晰度与立体冰锥预算配置（保留完整冰锥/火海/电圈质感，分层压于怪物与主角下方不遮判定）
     GROUND_ZONE_VISUAL: {
-      BASE_ALPHA: 0.42,
-      FROST_ARRAY_ALPHA: 0.42,
-      FROST_SPIKE_ALPHA: 0.45,
-      LAVA_CRATER_ALPHA: 0.44,
-      FIRE_BLAZE_ALPHA: 0.41,
-      LIGHTNING_CRATER_ALPHA: 0.44,
-      ELECTRIC_RING_ALPHA: 0.42,
-      // Lv.4~5 高阶地面 DoT 贴图透明度（严格控制在 0.35~0.42）
-      HIGH_LV_FROST_ARRAY_ALPHA: 0.37,
-      HIGH_LV_FROST_SPIKE_ALPHA: 0.42,
-      HIGH_LV_LAVA_CRATER_ALPHA: 0.40,
-      HIGH_LV_FIRE_BLAZE_ALPHA: 0.36,
-      HIGH_LV_LIGHTNING_CRATER_ALPHA: 0.40,
-      HIGH_LV_ELECTRIC_RING_ALPHA: 0.38,
-      ULTRA_ALPHA_MULT: 0.65 // 极限高密度（>80 怪）或低帧降质下再降 35% 透明度，根治特效遮屏
+      BASE_ALPHA: 0.66,
+      FROST_ARRAY_ALPHA: 0.68,
+      FROST_SPIKE_ALPHA: 0.88,
+      LAVA_CRATER_ALPHA: 0.62,
+      FIRE_BLAZE_ALPHA: 0.72,
+      LIGHTNING_CRATER_ALPHA: 0.60,
+      ELECTRIC_RING_ALPHA: 0.74,
+      // Lv.4~5 高阶地面 DoT 贴图透明度（保持通透清晰不刺眼）
+      HIGH_LV_FROST_ARRAY_ALPHA: 0.58,
+      HIGH_LV_FROST_SPIKE_ALPHA: 0.80,
+      HIGH_LV_LAVA_CRATER_ALPHA: 0.54,
+      HIGH_LV_FIRE_BLAZE_ALPHA: 0.64,
+      HIGH_LV_LIGHTNING_CRATER_ALPHA: 0.52,
+      HIGH_LV_ELECTRIC_RING_ALPHA: 0.66,
+      ULTRA_ALPHA_MULT: 0.85, // 高密度/低帧仅温和微调 15%，绝不压至隐形
+      HIGH_DENSITY_ICE_SPIKE_CAP: 7, // 高密度战斗仍保 7 簇均匀破土立体冰锥
+      COMPACT_ICE_SPIKE_CAP: 5 // 移动端/降载档仍保 5 簇立体冰锥（仅 <30 FPS 3 档极速降载关闭）
     },
 
     // v2.2 构筑陷阱防护（防被动堆叠白打 3 分钟）：选卡权重纠偏 + Boss 前输出预警 + 空投武器强化应急宝箱
@@ -1792,7 +1794,7 @@
       OVERFLOW_DAMAGE_MULT: 0.08,
       GROUND_DOT_DAMAGE_RESIST: 0.30, // 对冰霜/火海/雷电网地面 DoT 具备 30% 减伤抗性
       VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
-      VFX_DIM_ALPHA_MULT: 0.36, // 靠近 Boss 时的地面特效透明度乘数，保证 Boss 本体与冲锋清晰可见
+      VFX_DIM_ALPHA_MULT: 0.58, // v2.18：Boss 位于第 6 层天然压过地面特效，温和降至 0.58 兼顾清晰度与 Boss 轮廓
       RADIUS: 42,
       SPEED_P1: 90,
       SPEED_P2: 114,
@@ -2150,46 +2152,44 @@
         noteDuration: 0.34,
         gain: 0.20
       },
-      // 「哈气清波」三段式专属音效：猫咪萌凶双共振峰哈气嘶鸣 -> 清波破空爆发 -> 2.0s 动态扫射激光
+      // v2.18 重做「哈气清波」三段式仙侠元气光波音效（去刺耳白噪与电钻锯齿：清澈双声聚能 -> 厚实低频+金光五声和弦爆冲 -> 温润脉动圣光流扫射）
       ULTIMATE: {
         throttleMs: 150,
-        chargeDuration: 0.14,
+        chargeDuration: 0.13,
         beamDuration: 2.0,
-        // 阶段1：猫咪哈气双共振峰嘶鸣 + 喉底低呼 + 聚光星芒升频
-        hissDuration: 0.26,
-        hissFormant1Start: 2550,
-        hissFormant1End: 3550,
-        hissFormant1Q: 2.6,
-        hissFormant1Gain: 0.28,
-        hissFormant2Start: 4900,
-        hissFormant2End: 6500,
-        hissFormant2Q: 1.9,
-        hissFormant2Gain: 0.18,
-        growlStartFreq: 210,
-        growlEndFreq: 135,
-        growlDuration: 0.13,
-        growlGain: 0.16,
-        chargeStartFreq: 340,
-        chargeEndFreq: 1320,
-        chargeGain: 0.22,
-        // 阶段2：清波喷发爆心 + 仙侠金钟冲击
-        burstSubStart: 195,
-        burstSubEnd: 48,
-        burstSubDuration: 0.30,
-        burstSubGain: 0.38,
-        burstChimeFreq1: 783.99,
-        burstChimeFreq2: 1174.66,
-        burstChimeDuration: 0.24,
-        burstChimeGain: 0.14,
-        // 阶段3：2.0s 持续能量轰鸣 + 随摇杆角速度实时调制啸叫 + 喷流白噪
-        roarFreq: 76,
-        roarGain: 0.28,
-        shriekBaseFreq: 520,
-        shriekGain: 0.13,
-        shriekSweepBoostCap: 340,
-        shriekSweepFactor: 46,
-        noiseGain: 0.18,
-        noiseFilterFreq: 1150,
+        // 阶段1：清亮五度双声聚能滑音 + 极轻柔呼气风声
+        breathDuration: 0.12,
+        breathFilterStart: 1550,
+        breathFilterEnd: 2350,
+        breathQ: 1.0,
+        breathGain: 0.10,
+        chargeLowStart: 392.0,
+        chargeLowEnd: 783.99,
+        chargeHighStart: 587.33,
+        chargeHighEnd: 1174.66,
+        chargeGain: 0.17,
+        // 阶段2：清波喷发饱满低频冲波 + 仙侠金光五声和弦绽放
+        burstSubStart: 175,
+        burstSubEnd: 50,
+        burstSubDuration: 0.28,
+        burstSubGain: 0.34,
+        burstChordNotes: [587.33, 880.0, 1174.66],
+        burstChordStep: 0.016,
+        burstChordDuration: 0.34,
+        burstChordGain: 0.15,
+        // 阶段3：2.0s 温润双失谐和声光柱（低通柔化）+ 丝滑纯正弦扫射流光 + 柔和微风气浪
+        beamRootFreq: 146.83, // D3
+        beamOctaveFreq: 293.66, // D4
+        beamDetuneFreq: 296.8, // +3.14Hz 产生温润澎湃的能量呼吸脉动
+        beamLowpassFreq: 720,
+        beamRootGain: 0.20,
+        beamHarmonicGain: 0.11,
+        sweepBaseFreq: 587.33, // D5 丝滑纯正弦扫射光流
+        sweepGain: 0.085,
+        sweepBoostCap: 293, // 甩动最快时丝滑滑升至 A5 (880Hz)
+        sweepFactor: 42,
+        windLowpassFreq: 1350,
+        windGain: 0.075,
         // 兼容旧版 Boss 死亡低频冲击音（playUltimate）
         duration: 0.52,
         subStartFreq: 135,
@@ -2197,7 +2197,8 @@
         subGain: 0.42,
         noiseDuration: 0.38,
         noiseFilterStart: 620,
-        noiseFilterEnd: 110
+        noiseFilterEnd: 110,
+        noiseGain: 0.20
       },
       // 7 套主动技能专属 WebAudio 音效配置
       SKILLS: {

@@ -1213,91 +1213,71 @@
 
     var ctx = audioCtx;
     var t0 = ctx.currentTime;
-    var chargeDur = uCfg.chargeDuration || 0.14;
+    var chargeDur = uCfg.chargeDuration || 0.13;
     var beamDur = uCfg.beamDuration || 2.0;
     var totalDur = chargeDur + beamDur;
     activeLaserEndTime = t0 + totalDur;
 
-    // 阶段 1A：萌凶橘猫双共振峰「哈气嘶鸣」（2550->3550Hz + 4900->6500Hz 齿擦喷气感）
-    if (noiseBuffer) {
-      var hissDur = uCfg.hissDuration || 0.26;
-      var hiss1 = ctx.createBufferSource();
-      var hf1 = ctx.createBiquadFilter();
-      var hg1 = ctx.createGain();
-      hiss1.buffer = noiseBuffer;
-      hf1.type = 'bandpass';
-      hf1.frequency.setValueAtTime(uCfg.hissFormant1Start || 2550, t0);
-      hf1.frequency.exponentialRampToValueAtTime(uCfg.hissFormant1End || 3550, t0 + hissDur * 0.55);
-      hf1.Q.value = uCfg.hissFormant1Q || 2.6;
-      hg1.gain.setValueAtTime(0.001, t0);
-      hg1.gain.linearRampToValueAtTime(uCfg.hissFormant1Gain || 0.28, t0 + 0.024);
-      hg1.gain.exponentialRampToValueAtTime(0.001, t0 + hissDur);
-      hiss1.connect(hf1);
-      hf1.connect(hg1);
-      hg1.connect(sfxGain);
-      trackVoice(hiss1);
-      hiss1.start(t0);
-      hiss1.stop(t0 + hissDur + 0.015);
+    // 阶段 1：清澈五度双声仙气聚能滑音 + 极轻柔和气声（完全去刺耳高频白噪与裸锯齿波）
+    var chLowOsc = ctx.createOscillator();
+    var chLowGain = ctx.createGain();
+    chLowOsc.type = 'sine';
+    chLowOsc.frequency.setValueAtTime(uCfg.chargeLowStart || 392.0, t0);
+    chLowOsc.frequency.exponentialRampToValueAtTime(uCfg.chargeLowEnd || 783.99, t0 + chargeDur);
+    chLowGain.gain.setValueAtTime(0.001, t0);
+    chLowGain.gain.linearRampToValueAtTime(uCfg.chargeGain || 0.17, t0 + chargeDur * 0.8);
+    chLowGain.gain.exponentialRampToValueAtTime(0.001, t0 + chargeDur + 0.045);
+    chLowOsc.connect(chLowGain);
+    chLowGain.connect(sfxGain);
+    trackVoice(chLowOsc);
+    chLowOsc.start(t0);
+    chLowOsc.stop(t0 + chargeDur + 0.055);
 
-      var hiss2 = ctx.createBufferSource();
-      var hf2 = ctx.createBiquadFilter();
-      var hg2 = ctx.createGain();
-      hiss2.buffer = noiseBuffer;
-      hf2.type = 'bandpass';
-      hf2.frequency.setValueAtTime(uCfg.hissFormant2Start || 4900, t0);
-      hf2.frequency.exponentialRampToValueAtTime(uCfg.hissFormant2End || 6500, t0 + hissDur * 0.65);
-      hf2.Q.value = uCfg.hissFormant2Q || 1.9;
-      hg2.gain.setValueAtTime(0.001, t0);
-      hg2.gain.linearRampToValueAtTime(uCfg.hissFormant2Gain || 0.18, t0 + 0.020);
-      hg2.gain.exponentialRampToValueAtTime(0.001, t0 + hissDur);
-      hiss2.connect(hf2);
-      hf2.connect(hg2);
-      hg2.connect(sfxGain);
-      trackVoice(hiss2);
-      hiss2.start(t0);
-      hiss2.stop(t0 + hissDur + 0.015);
+    var chHighOsc = ctx.createOscillator();
+    var chHighGain = ctx.createGain();
+    chHighOsc.type = 'triangle';
+    chHighOsc.frequency.setValueAtTime(uCfg.chargeHighStart || 587.33, t0);
+    chHighOsc.frequency.exponentialRampToValueAtTime(uCfg.chargeHighEnd || 1174.66, t0 + chargeDur);
+    chHighGain.gain.setValueAtTime(0.001, t0);
+    chHighGain.gain.linearRampToValueAtTime((uCfg.chargeGain || 0.17) * 0.65, t0 + chargeDur * 0.8);
+    chHighGain.gain.exponentialRampToValueAtTime(0.001, t0 + chargeDur + 0.045);
+    chHighOsc.connect(chHighGain);
+    chHighGain.connect(sfxGain);
+    trackVoice(chHighOsc);
+    chHighOsc.start(t0);
+    chHighOsc.stop(t0 + chargeDur + 0.055);
+
+    if (noiseBuffer) {
+      var bDur = uCfg.breathDuration || 0.12;
+      var bSrc = ctx.createBufferSource();
+      var bFilter = ctx.createBiquadFilter();
+      var bGain = ctx.createGain();
+      bSrc.buffer = noiseBuffer;
+      bFilter.type = 'bandpass';
+      bFilter.frequency.setValueAtTime(uCfg.breathFilterStart || 1550, t0);
+      bFilter.frequency.exponentialRampToValueAtTime(uCfg.breathFilterEnd || 2350, t0 + bDur);
+      bFilter.Q.value = uCfg.breathQ || 1.0;
+      bGain.gain.setValueAtTime(0.001, t0);
+      bGain.gain.linearRampToValueAtTime(uCfg.breathGain || 0.10, t0 + bDur * 0.45);
+      bGain.gain.exponentialRampToValueAtTime(0.001, t0 + bDur);
+      bSrc.connect(bFilter);
+      bFilter.connect(bGain);
+      bGain.connect(sfxGain);
+      trackVoice(bSrc);
+      bSrc.start(t0);
+      bSrc.stop(t0 + bDur + 0.015);
     }
 
-    // 阶段 1B：猫咪喉底短低呼 + 聚光星芒高频蓄力拉升
-    var growlDur = uCfg.growlDuration || 0.13;
-    var growlOsc = ctx.createOscillator();
-    var growlGain = ctx.createGain();
-    growlOsc.type = 'sawtooth';
-    growlOsc.frequency.setValueAtTime(uCfg.growlStartFreq || 210, t0);
-    growlOsc.frequency.exponentialRampToValueAtTime(uCfg.growlEndFreq || 135, t0 + growlDur);
-    growlGain.gain.setValueAtTime(0.001, t0);
-    growlGain.gain.linearRampToValueAtTime(uCfg.growlGain || 0.16, t0 + 0.02);
-    growlGain.gain.exponentialRampToValueAtTime(0.001, t0 + growlDur);
-    growlOsc.connect(growlGain);
-    growlGain.connect(sfxGain);
-    trackVoice(growlOsc);
-    growlOsc.start(t0);
-    growlOsc.stop(t0 + growlDur + 0.015);
-
-    var chOsc = ctx.createOscillator();
-    var chGain = ctx.createGain();
-    chOsc.type = 'triangle';
-    chOsc.frequency.setValueAtTime(uCfg.chargeStartFreq || 340, t0);
-    chOsc.frequency.exponentialRampToValueAtTime(uCfg.chargeEndFreq || 1320, t0 + chargeDur);
-    chGain.gain.setValueAtTime(0.001, t0);
-    chGain.gain.linearRampToValueAtTime(uCfg.chargeGain || 0.22, t0 + chargeDur * 0.85);
-    chGain.gain.exponentialRampToValueAtTime(0.001, t0 + chargeDur + 0.04);
-    chOsc.connect(chGain);
-    chGain.connect(sfxGain);
-    trackVoice(chOsc);
-    chOsc.start(t0);
-    chOsc.stop(t0 + chargeDur + 0.05);
-
-    // 阶段 2：清波喷发爆心冲击 + 仙侠金钟共鸣
+    // 阶段 2：清波喷发饱满低频冲波 + 仙侠金光五声和弦绽放（D5-A5-D6）
     var tBeam = t0 + chargeDur;
     var burstSub = ctx.createOscillator();
     var burstSubGain = ctx.createGain();
-    var burstDur = uCfg.burstSubDuration || 0.30;
+    var burstDur = uCfg.burstSubDuration || 0.28;
     burstSub.type = 'sine';
-    burstSub.frequency.setValueAtTime(uCfg.burstSubStart || 195, tBeam);
-    burstSub.frequency.exponentialRampToValueAtTime(uCfg.burstSubEnd || 48, tBeam + burstDur);
+    burstSub.frequency.setValueAtTime(uCfg.burstSubStart || 175, tBeam);
+    burstSub.frequency.exponentialRampToValueAtTime(uCfg.burstSubEnd || 50, tBeam + burstDur);
     burstSubGain.gain.setValueAtTime(0.001, tBeam);
-    burstSubGain.gain.linearRampToValueAtTime(uCfg.burstSubGain || 0.38, tBeam + 0.012);
+    burstSubGain.gain.linearRampToValueAtTime(uCfg.burstSubGain || 0.34, tBeam + 0.012);
     burstSubGain.gain.exponentialRampToValueAtTime(0.001, tBeam + burstDur);
     burstSub.connect(burstSubGain);
     burstSubGain.connect(sfxGain);
@@ -1305,104 +1285,117 @@
     burstSub.start(tBeam);
     burstSub.stop(tBeam + burstDur + 0.02);
 
-    var chimeNotes = [uCfg.burstChimeFreq1 || 783.99, uCfg.burstChimeFreq2 || 1174.66];
-    for (var ci = 0; ci < chimeNotes.length; ci++) {
+    var chordNotes = uCfg.burstChordNotes || [587.33, 880.0, 1174.66];
+    var chordStep = uCfg.burstChordStep || 0.016;
+    var chordDur = uCfg.burstChordDuration || 0.34;
+    var chordGainVal = uCfg.burstChordGain || 0.15;
+    for (var ci = 0; ci < chordNotes.length; ci++) {
+      var cStart = tBeam + ci * chordStep;
       var cOsc = ctx.createOscillator();
       var cGain = ctx.createGain();
-      var cDur = uCfg.burstChimeDuration || 0.24;
-      cOsc.type = 'triangle';
-      cOsc.frequency.setValueAtTime(chimeNotes[ci], tBeam + ci * 0.018);
-      cGain.gain.setValueAtTime(0.001, tBeam + ci * 0.018);
-      cGain.gain.linearRampToValueAtTime(uCfg.burstChimeGain || 0.14, tBeam + ci * 0.018 + 0.01);
-      cGain.gain.exponentialRampToValueAtTime(0.001, tBeam + ci * 0.018 + cDur);
+      cOsc.type = ci === chordNotes.length - 1 ? 'triangle' : 'sine';
+      cOsc.frequency.setValueAtTime(chordNotes[ci], cStart);
+      cGain.gain.setValueAtTime(0.001, cStart);
+      cGain.gain.linearRampToValueAtTime(chordGainVal * (ci === 0 ? 1.0 : 0.78), cStart + 0.012);
+      cGain.gain.exponentialRampToValueAtTime(0.001, cStart + chordDur);
       cOsc.connect(cGain);
       cGain.connect(sfxGain);
       trackVoice(cOsc);
-      cOsc.start(tBeam + ci * 0.018);
-      cOsc.stop(tBeam + ci * 0.018 + cDur + 0.02);
+      cOsc.start(cStart);
+      cOsc.stop(cStart + chordDur + 0.02);
     }
 
-    // 阶段 3A：2.0s 低频清波能量轰鸣
-    var roarOsc = ctx.createOscillator();
-    var roarFilter = ctx.createBiquadFilter();
-    var roarGain = ctx.createGain();
-    roarOsc.type = 'sawtooth';
-    roarOsc.frequency.setValueAtTime((uCfg.roarFreq || 76) * 1.35, tBeam);
-    roarOsc.frequency.exponentialRampToValueAtTime(uCfg.roarFreq || 76, tBeam + 0.18);
-    roarOsc.frequency.setValueAtTime(uCfg.roarFreq || 76, tBeam + beamDur - 0.22);
-    roarOsc.frequency.exponentialRampToValueAtTime(42, tBeam + beamDur);
+    // 阶段 3A：2.0s 温润双失谐和声光柱（低通柔化，澎湃梦幻圣光流，绝无电钻锯齿感）
+    var beamLpf = ctx.createBiquadFilter();
+    beamLpf.type = 'lowpass';
+    beamLpf.frequency.setValueAtTime(uCfg.beamLowpassFreq || 720, tBeam);
+    beamLpf.frequency.linearRampToValueAtTime(420, tBeam + beamDur);
+    beamLpf.Q.value = 1.0;
+    beamLpf.connect(sfxGain);
 
-    roarFilter.type = 'lowpass';
-    roarFilter.frequency.setValueAtTime(400, tBeam);
-    roarFilter.frequency.linearRampToValueAtTime(240, tBeam + beamDur);
-    roarFilter.Q.value = 3.2;
+    var rootFreq = uCfg.beamRootFreq || 146.83;
+    var rootOsc = ctx.createOscillator();
+    var rootGain = ctx.createGain();
+    rootOsc.type = 'triangle';
+    rootOsc.frequency.setValueAtTime(rootFreq, tBeam);
+    rootOsc.frequency.setValueAtTime(rootFreq, tBeam + beamDur - 0.28);
+    rootOsc.frequency.exponentialRampToValueAtTime(rootFreq * 0.78, tBeam + beamDur);
+    rootGain.gain.setValueAtTime(0.001, tBeam);
+    rootGain.gain.linearRampToValueAtTime(uCfg.beamRootGain || 0.20, tBeam + 0.07);
+    rootGain.gain.setValueAtTime((uCfg.beamRootGain || 0.20) * 0.88, tBeam + beamDur - 0.26);
+    rootGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
+    rootOsc.connect(rootGain);
+    rootGain.connect(beamLpf);
+    trackVoice(rootOsc);
+    rootOsc.start(tBeam);
+    rootOsc.stop(tBeam + beamDur + 0.02);
 
-    roarGain.gain.setValueAtTime(0.001, tBeam);
-    roarGain.gain.linearRampToValueAtTime(uCfg.roarGain || 0.28, tBeam + 0.06);
-    roarGain.gain.setValueAtTime((uCfg.roarGain || 0.28) * 0.88, tBeam + beamDur - 0.20);
-    roarGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
+    var harmFreqs = [uCfg.beamOctaveFreq || 293.66, uCfg.beamDetuneFreq || 296.8];
+    var harmGainVal = uCfg.beamHarmonicGain || 0.11;
+    for (var hi = 0; hi < harmFreqs.length; hi++) {
+      var hOsc = ctx.createOscillator();
+      var hGain = ctx.createGain();
+      hOsc.type = 'sine';
+      hOsc.frequency.setValueAtTime(harmFreqs[hi], tBeam);
+      hOsc.frequency.setValueAtTime(harmFreqs[hi], tBeam + beamDur - 0.28);
+      hOsc.frequency.exponentialRampToValueAtTime(harmFreqs[hi] * 0.82, tBeam + beamDur);
+      hGain.gain.setValueAtTime(0.001, tBeam);
+      hGain.gain.linearRampToValueAtTime(harmGainVal, tBeam + 0.08);
+      hGain.gain.setValueAtTime(harmGainVal * 0.85, tBeam + beamDur - 0.26);
+      hGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
+      hOsc.connect(hGain);
+      hGain.connect(beamLpf);
+      trackVoice(hOsc);
+      hOsc.start(tBeam);
+      hOsc.stop(tBeam + beamDur + 0.02);
+    }
 
-    roarOsc.connect(roarFilter);
-    roarFilter.connect(roarGain);
-    roarGain.connect(sfxGain);
-    trackVoice(roarOsc);
-    roarOsc.start(tBeam);
-    roarOsc.stop(tBeam + beamDur + 0.02);
-
-    // 阶段 3B：2.0s 高能激光扫射啸叫（随摇杆旋转角速度实时抬高音调）
-    var shriekOsc = ctx.createOscillator();
-    var shriekFilter = ctx.createBiquadFilter();
-    var shriekGain = ctx.createGain();
-    shriekOsc.type = 'sawtooth';
-    shriekOsc.frequency.setValueAtTime(uCfg.shriekBaseFreq || 520, tBeam);
-
-    shriekFilter.type = 'bandpass';
-    shriekFilter.frequency.setValueAtTime(1150, tBeam);
-    shriekFilter.Q.value = 2.4;
-
-    shriekGain.gain.setValueAtTime(0.001, tBeam);
-    shriekGain.gain.linearRampToValueAtTime(uCfg.shriekGain || 0.13, tBeam + 0.07);
-    shriekGain.gain.setValueAtTime((uCfg.shriekGain || 0.13) * 0.85, tBeam + beamDur - 0.22);
-    shriekGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
-
-    shriekOsc.connect(shriekFilter);
-    shriekFilter.connect(shriekGain);
-    shriekGain.connect(sfxGain);
-    activeLaserShriekOsc = shriekOsc;
+    // 阶段 3B：2.0s 丝滑纯正弦扫射流光（随摇杆甩动角速度优雅滑升）
+    var sweepOsc = ctx.createOscillator();
+    var sweepGain = ctx.createGain();
+    sweepOsc.type = 'sine';
+    sweepOsc.frequency.setValueAtTime(uCfg.sweepBaseFreq || 587.33, tBeam);
+    sweepGain.gain.setValueAtTime(0.001, tBeam);
+    sweepGain.gain.linearRampToValueAtTime(uCfg.sweepGain || 0.085, tBeam + 0.08);
+    sweepGain.gain.setValueAtTime((uCfg.sweepGain || 0.085) * 0.85, tBeam + beamDur - 0.26);
+    sweepGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
+    sweepOsc.connect(sweepGain);
+    sweepGain.connect(sfxGain);
+    activeLaserShriekOsc = sweepOsc;
     activeVoices += 1;
-    shriekOsc.onended = function () {
-      if (activeLaserShriekOsc === shriekOsc) {
+    sweepOsc.onended = function () {
+      if (activeLaserShriekOsc === sweepOsc) {
         activeLaserShriekOsc = null;
       }
       activeVoices -= 1;
       if (activeVoices < 0) activeVoices = 0;
     };
-    shriekOsc.start(tBeam);
-    shriekOsc.stop(tBeam + beamDur + 0.02);
+    sweepOsc.start(tBeam);
+    sweepOsc.stop(tBeam + beamDur + 0.02);
 
-    // 阶段 3C：持续气浪白噪喷流
+    // 阶段 3C：极轻柔低通微风气浪衬托光束流动感
     if (noiseBuffer) {
-      var noise = ctx.createBufferSource();
-      var nFilter = ctx.createBiquadFilter();
-      var nGain = ctx.createGain();
-      noise.buffer = noiseBuffer;
-      noise.loop = true;
+      var wind = ctx.createBufferSource();
+      var wFilter = ctx.createBiquadFilter();
+      var wGain = ctx.createGain();
+      wind.buffer = noiseBuffer;
+      wind.loop = true;
 
-      nFilter.type = 'bandpass';
-      nFilter.frequency.setValueAtTime(uCfg.noiseFilterFreq || 1150, tBeam);
-      nFilter.Q.value = 1.25;
+      wFilter.type = 'lowpass';
+      wFilter.frequency.setValueAtTime(uCfg.windLowpassFreq || 1350, tBeam);
+      wFilter.Q.value = 0.7;
 
-      nGain.gain.setValueAtTime(0.001, tBeam);
-      nGain.gain.linearRampToValueAtTime(uCfg.noiseGain || 0.18, tBeam + 0.06);
-      nGain.gain.setValueAtTime((uCfg.noiseGain || 0.18) * 0.80, tBeam + beamDur - 0.22);
-      nGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
+      wGain.gain.setValueAtTime(0.001, tBeam);
+      wGain.gain.linearRampToValueAtTime(uCfg.windGain || 0.075, tBeam + 0.08);
+      wGain.gain.setValueAtTime((uCfg.windGain || 0.075) * 0.80, tBeam + beamDur - 0.26);
+      wGain.gain.exponentialRampToValueAtTime(0.001, tBeam + beamDur);
 
-      noise.connect(nFilter);
-      nFilter.connect(nGain);
-      nGain.connect(sfxGain);
-      trackVoice(noise);
-      noise.start(tBeam);
-      noise.stop(tBeam + beamDur + 0.02);
+      wind.connect(wFilter);
+      wFilter.connect(wGain);
+      wGain.connect(sfxGain);
+      trackVoice(wind);
+      wind.start(tBeam);
+      wind.stop(tBeam + beamDur + 0.02);
     }
 
     return true;
@@ -1413,12 +1406,12 @@
       return;
     }
     var uCfg = getAudioCfg().ULTIMATE || {};
-    var baseF = uCfg.shriekBaseFreq || 520;
-    var boostCap = uCfg.shriekSweepBoostCap || 340;
-    var sweepFactor = uCfg.shriekSweepFactor || 46;
+    var baseF = uCfg.sweepBaseFreq || 587.33;
+    var boostCap = uCfg.sweepBoostCap || 293;
+    var sweepFactor = uCfg.sweepFactor || 42;
     var boost = Math.min(boostCap, absAngularVel * sweepFactor);
     try {
-      activeLaserShriekOsc.frequency.setTargetAtTime(baseF + boost, audioCtx.currentTime, 0.03);
+      activeLaserShriekOsc.frequency.setTargetAtTime(baseF + boost, audioCtx.currentTime, 0.04);
     } catch (err) {
       // 忽略已结束节点的调度异常
     }
