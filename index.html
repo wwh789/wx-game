@@ -10,11 +10,11 @@
   <link rel="preload" as="image" href="assets/sprites/cat_lv1.png">
   <link rel="preload" as="image" href="assets/maps/lobby_bg.jpg">
   <link rel="preload" as="image" href="assets/portraits/boss_shadow.jpg">
-  <link rel="stylesheet" href="style.css?v=2.22.0">
+  <link rel="stylesheet" href="style.css?v=2.23.0">
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame" data-version="2.22">
+    <div id="game-frame" data-version="2.23">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -294,32 +294,49 @@
         </div>
       </div>
 
-      <!-- v2.19 喵金币双页签商城弹窗（绝学流派 / 猫尊皮肤，纯静态零毛玻璃，零真实付费） -->
+      <!-- v2.23 喵金币双页签商城弹窗（真机顺滑独立滚动体 + 猫尊皮肤 Lv.15 终阶大展台与放大预览，零毛玻璃零真实付费） -->
       <div id="shop-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="shop-modal-title">
         <div class="modal-panel shop-panel">
-          <div class="records-header">
+          <div class="records-header shop-sticky-head">
             <h2 id="shop-modal-title">🏮 猫尊商城</h2>
             <div class="modal-header-right">
               <span id="shop-gold-balance" class="shop-gold-pill">🪙 0 喵币</span>
               <button class="modal-x-close" type="button" data-close-modal="shop-modal" aria-label="关闭">×</button>
             </div>
           </div>
-          <div class="shop-tabs" role="tablist" aria-label="商城分类">
+          <div class="shop-tabs shop-sticky-tabs" role="tablist" aria-label="商城分类">
             <button id="shop-tab-skills" class="shop-tab-btn is-active" type="button" role="tab" aria-selected="true" data-shop-tab="skills">⚔ 绝学流派</button>
             <button id="shop-tab-skins" class="shop-tab-btn" type="button" role="tab" aria-selected="false" data-shop-tab="skins">🐱 猫尊皮肤</button>
           </div>
-          <div id="shop-pane-skills" class="shop-pane">
-            <div class="shop-intro-tip">解锁不同机制流派技能（与免费武器同强度梯队），购买后永久加入升级与宝箱卡池（4 槽防稀释）</div>
-            <div id="shop-skills-list" class="shop-list"></div>
-            <div class="shop-section-title">常驻实用补给</div>
-            <div id="shop-items-list" class="shop-items-grid"></div>
+          <div id="shop-scroll-body" class="shop-scroll-body">
+            <div id="shop-pane-skills" class="shop-pane">
+              <div class="shop-intro-tip">解锁不同机制流派技能（与免费武器同强度梯队），购买后永久加入升级与宝箱卡池（4 槽防稀释）</div>
+              <div id="shop-skills-list" class="shop-list"></div>
+              <div class="shop-section-title">常驻实用补给</div>
+              <div id="shop-items-list" class="shop-items-grid"></div>
+            </div>
+            <div id="shop-pane-skins" class="shop-pane is-hidden">
+              <div class="shop-intro-tip shop-skins-tip">纯外观零数值 · 喵币免费解锁 · 点击任意皮肤预览 4 阶与 Lv.15 终阶大图</div>
+              <div id="shop-skin-showcase" class="shop-skin-showcase" aria-label="皮肤终阶大图展台"></div>
+              <div id="shop-skins-list" class="shop-skins-list"></div>
+            </div>
           </div>
-          <div id="shop-pane-skins" class="shop-pane is-hidden">
-            <div class="shop-intro-tip shop-skins-tip">纯外观零数值 · 喵币免费解锁 · 随等级 4 阶形态进化 + 专属环绕武器与哈气清波特效</div>
-            <div id="shop-skins-list" class="shop-skins-list"></div>
+          <div class="shop-sticky-foot">
+            <div id="shop-feedback" class="shop-feedback is-hidden" aria-live="polite"></div>
+            <button id="btn-shop-close" class="secondary-btn records-close-btn" type="button">返回大厅</button>
           </div>
-          <div id="shop-feedback" class="shop-feedback is-hidden" aria-live="polite"></div>
-          <button id="btn-shop-close" class="secondary-btn records-close-btn" type="button">返回大厅</button>
+        </div>
+      </div>
+
+      <!-- v2.23 P1-2 猫尊皮肤终阶高清放大预览浮窗（纯复用已加载序列帧，0 KB 额外包体） -->
+      <div id="skin-zoom-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="skin-zoom-title">
+        <div class="modal-panel skin-zoom-panel">
+          <div class="records-header">
+            <h2 id="skin-zoom-title">Lv.15 终阶战神预览</h2>
+            <button class="modal-x-close" type="button" data-close-modal="skin-zoom-modal" aria-label="关闭">×</button>
+          </div>
+          <div id="skin-zoom-body" class="skin-zoom-body"></div>
+          <button id="btn-skin-zoom-close" class="secondary-btn records-close-btn" type="button">关闭大图</button>
         </div>
       </div>
 
@@ -547,14 +564,14 @@
   </div>
 
   <!-- 按依赖顺序以传统 script 标签加载，确保双击 file:// 无跨域报错（带版本号参数防线上 CDN/浏览器旧缓存） -->
-  <script src="js/config.js?v=2.22.0"></script>
-  <script src="js/pool_grid.js?v=2.22.0"></script>
-  <script src="js/audio.js?v=2.22.0"></script>
-  <script src="js/input.js?v=2.22.0"></script>
-  <script src="js/combat.js?v=2.22.0"></script>
-  <script src="js/character_rig.js?v=2.22.0"></script>
-  <script src="js/renderer.js?v=2.22.0"></script>
-  <script src="js/ui.js?v=2.22.0"></script>
-  <script src="js/main.js?v=2.22.0"></script>
+  <script src="js/config.js?v=2.23.0"></script>
+  <script src="js/pool_grid.js?v=2.23.0"></script>
+  <script src="js/audio.js?v=2.23.0"></script>
+  <script src="js/input.js?v=2.23.0"></script>
+  <script src="js/combat.js?v=2.23.0"></script>
+  <script src="js/character_rig.js?v=2.23.0"></script>
+  <script src="js/renderer.js?v=2.23.0"></script>
+  <script src="js/ui.js?v=2.23.0"></script>
+  <script src="js/main.js?v=2.23.0"></script>
 </body>
 </html>

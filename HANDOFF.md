@@ -1,7 +1,7 @@
-# 《橘猫割草》项目交接文档（v2.22.0）
+# 《橘猫割草》项目交接文档（v2.23.0）
 
 > **更新时间**：2027-01-02  
-> **当前线上版本**：`v2.22.0`（`Game.VERSION = '2.22'`）  
+> **当前线上版本**：`v2.23.0`（`Game.VERSION = '2.23'`）  
 > **最新分支**：`main`（GitHub Pages 自动部署）  
 > **GitHub 仓库**：https://github.com/wwh789/wx-game  
 > **GitHub Pages 在线试玩**：https://wwh789.github.io/wx-game/（`status: built`，已生效）
@@ -13,7 +13,7 @@
 - **产品定位**：9:16 竖屏 HTML5 割草肉鸽小游戏，零构建工具链，纯原生 HTML/CSS/JS，双击 `index.html`（`file://`）即可游玩。
 - **本地工作区**：`d:\workers\game-橘猫割草`（**无本地 `.git` 目录**，推送统一通过官方 GitHub 插件 `gh.cmd` 调用 Git Data API 完成）。
 - **核心运行包体**（`index.html` + `style.css` + `js/` + `assets/`，不含 `raw_assets/`、`scripts/`、`flow_images/`、`.md`）：
-  - **当前精确体积**：**`3.07 MB`（`3,215,186 B`）**，严格控制在 **`≤ 3.45 MB`** 目标线与 **`≤ 3.50 MB`** 红线内（零新增位图，剩余约 **`380 KB`** 安全余量，稳进微信小游戏 4 MB 主包）。
+  - **当前精确体积**：**`3.11 MB`（`3,263,226 B`）**，严格控制在 **`≤ 3.45 MB`** 目标线与 **`≤ 3.50 MB`** 红线内（零新增位图，剩余约 **`340 KB`** 安全余量，稳进微信小游戏 4 MB 主包）。
   - 其中全部 **24 张皮肤序列帧**（Lv.1/5/10 为 `512×128`，6 款 Lv.15 战神终阶升级为与原皮 `cat_lv15` 一致的 `640×160` 3.5 头身凌空战神规格）合计 **`458.3 KB`**；**6 张 3 阶专属建模环绕武器图**（`wpn_*.png`，`288×96` 3×`96×96`）合计仅 **`24.3 KB`**。
   - 已完成历史瘦身：移除零引用旧根目录副本 `assets/cat_lv{1,5,10,15}.png`（`-310 KB`，备份于 `raw_assets/legacy_root_cats/`），量化 `assets/sprites/boss_crimson.png` 与 `boss_phantom.png`（`-278 KB`），并量化 6 张 32-bit 地面特效图 `assets/vfx_{frost_array,ice_cluster_1,ice_cluster_2,meteor,fire_blaze,electric_ring}.png`（`-489.8 KB`，原图备份于 `raw_assets/vfx_backup/`）。
 - **微信小游戏备用记录**（仅静态记录在 `js/config.js` `WECHAT_BACKUP_META`，**严禁擅自启用**）：
@@ -131,23 +131,31 @@
 
 ---
 
-## 七、v2.22.0 最新修复摘要与剩余低优先级项
+## 七、v2.23.0 最新修复摘要（小策指引 #68 / 交叉 #58 专项攻坚）
 
-- **v2.22.0 核心修复（根治奇遇宝箱/升级偶发不触发选卡）**：
-  1. **奇遇宝箱主动拾取即吃即开**：解除 `SHARED_CHEST_LEVELUP_COOLDOWN` 长冷却绑定（不再因刚升完级被锁 6~18 秒），新增 `CHEST_BYPASS_MODAL_BUDGET: true` 保证主动拾取的奇遇宝箱/应急箱/赐福 100% 稳定触发三选一、绝不被常规升级上限吞没。
-  2. **缩短升级节流并抬高选卡预算**：`MAX_MODALS_PER_RUN` 从 `15` 提至 `22` 且与宝箱独立计数；Lv.5~9 升级间隔从 `12s` 缩至 `4.0s`，Lv.10+ 从 `18s` 缩至 `6.5s`（保留防同帧连弹与复活后 5 秒安全保护）；满额自动强化同步弹非阻塞 Toast 透明告知。
-  3. **左上角「待选强化」非阻塞胶囊（`#hud-pending-reward-btn`）**：任何处于短冷却或复活保护期的待开宝箱/升级均清晰显示剩余秒数，**点击即可立即开启三选一**，彻底消除“吞卡/假死”体感。
-  4. **顺手修复 `v2.21.0` 2 条 P2**：`drawHeroSubSlice` / `drawSpriteFrame` 补源图宽高 `>0` 与 `[0, 1]` 边界夹紧杜绝 `DOMException`；`?qa=1` 条移至右上 `top: 86px` 避开升级/进化横幅。
-- **v2.21.0 / v2.20.0 已落地**：全 28 形态二阶弹簧物理 + 骨骼/翼面/光环非重叠变形 + `onload` 静布清除无缝替换；大招按钮皮肤同步 + 高清建模武器双环齐射 + Lv.15 战神大招加华。
+- **P0 全面修复**：
+  1. **真机皮肤商城滑不动**：移除 `html, body` 全局 `touch-action: none`（仅 `#game-canvas` 保留 `touch-action: none`），将 `#shop-modal` 重构为固定头/尾 + 独立滚动区 `#shop-scroll-body`（`flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y`），所有商城/选关/战绩子元素显式允许 `pan-y`，移除弹窗 `touchmove` 干扰并加 `>10px` 滑动防误点。
+  2. **Boss 伤害尖峰**：Boss 接触/冲锋单次上限由 `22%` 降至 **`14%`**（基础伤 `17→13`）、Boss 远程暗影弹幕独立封顶 **`10%`**（基础伤 `9→7`）、Boss 战杂兵接触封顶 **`12%`**、Boss 受击无敌帧延至 **`1.55s`** 并清除主角 `78px` 内重叠弹幕、新增 **`3.6s` 滑动窗口爆发伤害保护**（`24%` 软上限后减伤 `50%`，硬封顶 `34%`），彻底消除 Boss 连段瞬秒尖峰。
+  3. **Lv.15 终阶两局到不了（经验曲线太敏感）**：Lv.15 累计经验门槛由 `5,350` 精准校准至 **`2,550`**，磁吸半径 `155→178`，中后期小怪掉豆率回调至 `85%/78%`，每 `34s` + 精英击杀 + Boss 登场触发全图自动收豆，修复精英金晶与补给小鱼干无效 `magnetized` 字段，并新增**时间进度稳态托底 (`EXP.PACE_FLOOR`)**：强手零溢出，弱手/大风筝手（仅 315 杀）亦在 **`130.8s`** 稳进 Lv.15，5 档全真仿真 100% 于 `97~131s` 化身终阶战神。
+- **P1 全面修复**：
+  4. **弹窗 13 次切碎局**：常规升级弹窗预算收口至 **`6`** 次（Lv.2~3 即弹、Lv.4~9 间隔 `14.5s`、Lv.10+ 间隔 `21.0s`、最多 `4` 级合并强化），奇遇宝箱间隔 `72s` + 精英掉箱上限 `1` 个且**主动拾取 100% 即吃即开绝不吞卡**，配左上角 `#hud-pending-reward-btn` 随时一键立选 + 满额自动强化 Toast，单局总弹窗稳控 **`8~9` 次**。
+  5. **皮肤展示太小无终阶大图**：猫尊皮肤页签顶部新增 **`136×136px` 4 阶动态大展台（默认直显 Lv.15 终阶战神）** + `Lv.1/5/10/15` 一键切换 + **`208×208px` 放大浮窗 `#skin-zoom-modal`**；下方每张皮肤卡升级为 **`Lv.1 → Lv.15` 双预览**，纯复用已有贴图零包体增长。
+  6. **终阶局内被怪潮压住**：Lv.15 战神立绘增至 `118px`（`PLAYER.RADIUS = 22` 受击盒与 22px 虚线圈严格锁死）+ `onload` 预烘焙**深色外框+亮金内边双层高对比描边** + Layer 7 本体下方**高对比暗底衬盘与威压环** + 普通/暴击伤害飘字自动避让主角脸部安全区 + Lv.15 进化冲击波扩大 `1.35x`。
+  7. **复活 HP 显示 bug**：修复致死同帧继续拾取药水导致僵尸回血竞态；`revivePlayer` 精确整数恢复 50% 血并弹 `+XX 复活回血` 飘字；`showReviveModal(state)` 动态显示精确恢复血量；`handleConfirmRevive` 先解除暂停再绕过脏缓存 `forceSyncHp(state)` 并立刻重绘 Canvas 脚底血条，实现 HUD 与画布血条帧级同步。
+- **P2 全面修复**：
+  8. **防误触**：全部升级/宝箱弹窗增加 **`0.45s` 防误触保护**（不再仅限连弹）；复活弹窗增加 **`0.50s` 防误触**防误点放弃；暂停「返回大厅」改**二次点击确认**；大招与待选胶囊改抬手位移 `<18px` 确认防拖摇杆误触；商城滑动 `>10px` 屏蔽误点；`?qa=1` 条下移至 `top: 108px` 彻底消除与进化横幅 `0.9px` 贴边。
+  9. **场景空暗**：去除常规关 `20%` 黑幕，改为按 5 大生态柔和提亮 + 暗角收柔至 `0.16`，新增世界坐标**古代雕纹石阵、微光火盆光池、区域暖色光斑与漂浮氛围光尘**（低帧/重度降载自动省略保 60 FPS）。
+- **历史已落地版本**：`v2.22.0`（宝箱即吃即开+待选胶囊+边界夹紧）、`v2.21.0`（28 形态二阶弹簧骨骼/翼面/光环+无双披风替换）、`v2.20.0`（大招按钮皮肤同步+建模武器双环齐射+Lv.15 大招加华）。
 
 ---
 
 ## 八、运行时调试接口速查
 
 ```js
-Game.VERSION                          // '2.22'
-Game.Main.getVersion()                // '2.22'
-Game.CONFIG.FULL_VERSION              // 'v2.22.0'
+Game.VERSION                          // '2.23'
+Game.Main.getVersion()                // '2.23'
+Game.CONFIG.FULL_VERSION              // 'v2.23.0'
+Game.UI.forceSyncHp(Game.state)       // 强制绕过脏缓存立即刷新左上角 HP 显示
 Game.Main.openPendingRewardNow()      // 立即打开当前排队待选的升级/宝箱三选一
 Game.CharacterRig.getRigDebugInfo(skinId, stageIdx) // 28 形态骨骼/掩码/布料替换调试状态
 Game.Main.getEquippedSkin()           // 当前穿戴皮肤 ID
@@ -156,7 +164,7 @@ Game.Main.equipShopSkin(skinId)       // 切换穿戴皮肤
 Game.Main.getUltimateTelemetry()      // 最近一次「哈气清波」清屏覆盖率/清怪率/Boss 伤害占比
 Game.Main.getUiStats()                // 弹窗预算、合并升级与复活禁弹统计
 Game.Main.getMonetizationStatus()     // 广告框架与合规开关状态
-Game.Main.getBossDebugLog()           // Boss 血量缩放口径与阶段日志
+Game.Main.getBossDebugLog()           // Boss 血量缩放口径、伤害尖峰遥测与阶段日志
 Game.Main.getSpawnTelemetry()         // 分时段同屏刷怪密度遥测
 Game.Main.getFpsMetrics()             // 实时 FPS / p95 / 3 档降载状态
 Game.Main.getAudioStats()             // WebAudio 解锁/BGM 模式/各技能与清波触发次数

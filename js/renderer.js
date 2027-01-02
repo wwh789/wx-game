@@ -35,6 +35,7 @@
   var frameUltraDensity = false;
   var stageMistGradients = null;
   var warmCatAuraGradient = null;
+  var heroBackdropGradient = null;
   var haloGradient = null;
   var tierAuraGradients = null;
   var expGemSprites = null;
@@ -378,6 +379,13 @@
     warmCatAuraGradient = ctx.createRadialGradient(0, 0, 0.06, 0, 0, 1);
     warmCatAuraGradient.addColorStop(0, sa.WARM_AURA_INNER);
     warmCatAuraGradient.addColorStop(0.55, sa.WARM_AURA_MID);
+    warmCatAuraGradient.addColorStop(1, 'rgba(255, 198, 86, 0)');
+
+    // v2.23 P1-3：Lv.10/Lv.15 战神终阶高对比深色衬底盘（绘于第 7 层主角背后、第 4~6 层怪潮与技能之上，瞬间将终阶主角从怪海中托出）
+    heroBackdropGradient = ctx.createRadialGradient(0, 0, 0.14, 0, 0, 1);
+    heroBackdropGradient.addColorStop(0, 'rgba(8, 10, 22, 0.56)');
+    heroBackdropGradient.addColorStop(0.62, 'rgba(10, 12, 26, 0.30)');
+    heroBackdropGradient.addColorStop(1, 'rgba(8, 10, 22, 0)');
     warmCatAuraGradient.addColorStop(1, sa.WARM_AURA_OUTER);
 
     haloGradient = ctx.createRadialGradient(0, 0, 0.12, 0, 0, 1);
@@ -808,58 +816,121 @@
       c.fillRect(-pad - offX, -pad - offY, w + pad * 2, h + pad * 2);
       c.restore();
 
-      // v2.16 P1-5 & P2 地面对比/熔炉暗地提亮降噪 + 世界坐标区域色差与装饰光斑（拉开暗地板与小怪/主角层次）
+      // v2.23 P2 场景提亮与世界地标层次：柔和生态提亮 + 雕纹石阵/微光火盆地标/漂浮氛围光尘（零 shadowBlur、重度降载自动省略保帧）
       var gcCfg = arena.GROUND_CONTRAST;
       var curStageN = (stageEntry && stageEntry.stage) || (state && state.meta && state.meta.currentStage) || 1;
+      var enemyThemeKey = (stageEntry && stageEntry.enemyTheme) || 'shadow';
       if (gcCfg) {
         var isFurnace = gcCfg.FURNACE_STAGES && gcCfg.FURNACE_STAGES.indexOf(curStageN) !== -1;
+        var liftColor = gcCfg.VEIL_COLOR;
         if (isFurnace && gcCfg.FURNACE_LIFT_COLOR) {
-          c.fillStyle = gcCfg.FURNACE_LIFT_COLOR;
-          c.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
-        } else if (gcCfg.MODE === 'calm_dim_veil' && gcCfg.VEIL_COLOR) {
-          c.fillStyle = gcCfg.VEIL_COLOR;
+          liftColor = gcCfg.FURNACE_LIFT_COLOR;
+        } else if (enemyThemeKey === 'poison' && gcCfg.POISON_LIFT_COLOR) {
+          liftColor = gcCfg.POISON_LIFT_COLOR;
+        } else if (enemyThemeKey === 'crimson' && gcCfg.CRIMSON_LIFT_COLOR) {
+          liftColor = gcCfg.CRIMSON_LIFT_COLOR;
+        } else if (enemyThemeKey === 'frost' && gcCfg.FROST_LIFT_COLOR) {
+          liftColor = gcCfg.FROST_LIFT_COLOR;
+        } else if (enemyThemeKey === 'void' && gcCfg.VOID_LIFT_COLOR) {
+          liftColor = gcCfg.VOID_LIFT_COLOR;
+        }
+        if (liftColor) {
+          c.fillStyle = liftColor;
           c.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
         }
-        // P2 地面层次：轻量世界坐标区域色差与装饰光斑（高帧/常规显示，重度降载自动跳过保帧）
+
+        // P2 地面生态建筑地标：雕纹石阵、微光火盆光池、区域色差斑块与漂浮光尘（强降载自动跳过保帧）
         var dpCfg = gcCfg.DECOR_PATCHES;
         if (dpCfg && dpCfg.ENABLED && !frameSevereLowPerf && !frameCriticalLowPerf) {
-          var cellSz = dpCfg.CELL_SIZE || 224;
+          var cellSz = dpCfg.CELL_SIZE || 248;
           var cMinX = Math.floor((viewLeftP - cellSz) / cellSz);
           var cMaxX = Math.ceil((viewLeftP + w + cellSz) / cellSz);
           var cMinY = Math.floor((viewTopP - cellSz) / cellSz);
           var cMaxY = Math.ceil((viewTopP + h + cellSz) / cellSz);
           var accentCol = (stageEntry && stageEntry.portraitAccent) || '#8AEBFF';
+          var warmLightCol = isFurnace ? '#FFB868' : (enemyThemeKey === 'frost' ? '#9EEBFF' : (enemyThemeKey === 'poison' ? '#7FFFD0' : '#FFE09A'));
+          var nowAmb = (state && state.elapsedTime) || 0;
           c.save();
           for (var cyi = cMinY; cyi <= cMaxY; cyi++) {
             for (var cxi = cMinX; cxi <= cMaxX; cxi++) {
               var hVal = ((cxi * 73856093) ^ (cyi * 19349663)) >>> 0;
               var mod = hVal % 10;
-              if (mod >= 4) continue;
-              var wx = (cxi + 0.25 + ((hVal >> 4) & 7) * 0.07) * cellSz - viewLeftP;
-              var wy = (cyi + 0.25 + ((hVal >> 8) & 7) * 0.07) * cellSz - viewTopP;
-              if (wx < -120 || wx > w + 120 || wy < -120 || wy > h + 120) continue;
-              var rx = 46 + ((hVal >> 12) & 31);
-              var ry = rx * 0.62;
+              if (mod >= 6) continue;
+              var wx = (cxi + 0.22 + ((hVal >> 4) & 7) * 0.08) * cellSz - viewLeftP;
+              var wy = (cyi + 0.22 + ((hVal >> 8) & 7) * 0.08) * cellSz - viewTopP;
+              if (wx < -130 || wx > w + 130 || wy < -130 || wy > h + 130) continue;
+              var rx = 44 + ((hVal >> 12) & 28);
+              var ry = rx * 0.66;
               if (mod < 2) {
-                // 区域柔和暗暖色差块
-                c.globalAlpha = dpCfg.PATCH_ALPHA || 0.085;
-                c.fillStyle = isFurnace ? '#FF9852' : accentCol;
+                // 区域柔和暖色/生态色差光斑
+                c.globalAlpha = dpCfg.PATCH_ALPHA || 0.135;
+                c.fillStyle = isFurnace ? '#FF9E58' : accentCol;
                 c.beginPath();
-                c.ellipse(wx, wy, rx * 1.25, ry * 1.15, 0, 0, TWO_PI);
+                c.ellipse(wx, wy, rx * 1.32, ry * 1.18, 0, 0, TWO_PI);
                 c.fill();
+              } else if (mod < 4) {
+                // 古代雕纹石阵地标（同心圆环 + 十字刻线 + 柔光中心，大幅强化走位参照与场景故事感）
+                var lmAlpha = dpCfg.LANDMARK_ALPHA || 0.22;
+                c.globalAlpha = lmAlpha * 0.52;
+                c.fillStyle = accentCol;
+                c.beginPath();
+                c.ellipse(wx, wy, rx * 0.44, ry * 0.44, 0, 0, TWO_PI);
+                c.fill();
+
+                c.globalAlpha = lmAlpha;
+                c.strokeStyle = warmLightCol;
+                c.lineWidth = 1.5;
+                c.beginPath();
+                c.ellipse(wx, wy, rx * 0.94, ry * 0.84, 0, 0, TWO_PI);
+                c.stroke();
+
+                c.lineWidth = 1.1;
+                c.beginPath();
+                c.ellipse(wx, wy, rx * 0.58, ry * 0.52, 0, 0, TWO_PI);
+                c.moveTo(wx - rx * 0.82, wy);
+                c.lineTo(wx - rx * 0.36, wy);
+                c.moveTo(wx + rx * 0.36, wy);
+                c.lineTo(wx + rx * 0.82, wy);
+                c.moveTo(wx, wy - ry * 0.72);
+                c.lineTo(wx, wy - ry * 0.32);
+                c.moveTo(wx, wy + ry * 0.32);
+                c.lineTo(wx, wy + ry * 0.72);
+                c.stroke();
               } else {
-                // 地面微亮装饰光斑 + 浅环纹
-                c.globalAlpha = dpCfg.SPOT_ALPHA || 0.095;
-                c.fillStyle = isFurnace ? '#FFD288' : accentCol;
+                // 微光石台火盆光池（打破空暗平地，呈现温暖柔和的局部照明层次）
+                var flickerL = 0.88 + Math.sin(nowAmb * 3.4 + (hVal & 31)) * 0.12;
+                c.globalAlpha = (dpCfg.BRAZIER_GLOW_ALPHA || 0.19) * flickerL;
+                c.fillStyle = warmLightCol;
                 c.beginPath();
-                c.ellipse(wx, wy, rx * 0.42, ry * 0.42, 0, 0, TWO_PI);
+                c.ellipse(wx, wy, rx * 0.95, ry * 0.86, 0, 0, TWO_PI);
                 c.fill();
-                c.strokeStyle = isFurnace ? '#FFB878' : accentCol;
-                c.lineWidth = 1.2;
+                c.globalAlpha = (dpCfg.SPOT_ALPHA || 0.165) * 1.35 * flickerL;
+                c.fillStyle = '#FFF3CE';
                 c.beginPath();
-                c.ellipse(wx, wy, rx * 0.82, ry * 0.72, 0, 0, TWO_PI);
+                c.ellipse(wx, wy, 10, 7, 0, 0, TWO_PI);
+                c.fill();
+                c.strokeStyle = 'rgba(20, 14, 28, 0.58)';
+                c.lineWidth = 2.0;
+                c.beginPath();
+                c.ellipse(wx, wy, 14, 10, 0, 0, TWO_PI);
                 c.stroke();
               }
+            }
+          }
+
+          // 轻盈环境浮尘/萤火微光（低帧/省电模式自动跳过，赋予静态竞技场呼吸生机）
+          if (!frameIsLowPerf && !frameIsMobile) {
+            var moteCnt = dpCfg.AMBIENT_MOTE_COUNT || 10;
+            c.fillStyle = warmLightCol;
+            for (var mi = 0; mi < moteCnt; mi++) {
+              var mSeed = mi * 137.5;
+              var mx = (((mSeed * 19.3 - state.camera.x * 0.35 + nowAmb * (10 + (mi % 3) * 5)) % w) + w) % w;
+              var my = (((mSeed * 31.7 - state.camera.y * 0.35 - nowAmb * (14 + (mi % 4) * 4)) % h) + h) % h;
+              var mPulse = 0.55 + 0.45 * Math.sin(nowAmb * 2.6 + mi * 1.7);
+              c.globalAlpha = (dpCfg.AMBIENT_MOTE_ALPHA || 0.34) * mPulse;
+              c.beginPath();
+              c.arc(mx, my, 1.8 + (mi % 2) * 0.9, 0, TWO_PI);
+              c.fill();
             }
           }
           c.restore();
@@ -3349,6 +3420,33 @@
     rigAnim.isHurtFlash = false;
     rigAnim.rigPhysics = rpHero;
     rigAnim.severeLowPerf = true; // 残影使用极速单次绘制保帧
+
+    // v2.23 P1-3：Lv.10/Lv.15 战神终阶高对比深底衬盘 + 威压金环（绘于第 7 层本体正下方，强力压过第 4~6 层怪海与炫光，绝不被怪潮吞没）
+    if (stageIdx >= 2 && heroBackdropGradient && !frameCriticalLowPerf) {
+      var backR = drawH * (stageIdx >= 3 ? 0.66 : 0.54);
+      c.save();
+      c.globalAlpha = stageIdx >= 3 ? 0.96 : 0.62;
+      c.translate(screenX - hurtShakeX, footY - hopY - drawH * 0.44);
+      c.scale(backR * 1.06, backR * 0.96);
+      c.fillStyle = heroBackdropGradient;
+      c.beginPath();
+      c.arc(0, 0, 1, 0, TWO_PI);
+      c.fill();
+      c.restore();
+
+      if (stageIdx >= 3 && !frameSevereLowPerf) {
+        var majPulse = 0.96 + Math.sin(p.idleTime * 4.4) * 0.04;
+        var majCol = (skinSpec && skinSpec.accentColor) || '#FFE070';
+        c.save();
+        c.globalAlpha = 0.42;
+        c.strokeStyle = majCol;
+        c.lineWidth = 2.0;
+        c.beginPath();
+        c.ellipse(screenX - hurtShakeX, footY + 1, drawH * 0.48 * majPulse, drawH * 0.22 * majPulse, 0, 0, TWO_PI);
+        c.stroke();
+        c.restore();
+      }
+    }
 
     if (warmCatAuraGradient && !frameIsMobile && !frameIsLowPerf && !frameSevereLowPerf) {
       var auraR = drawH * 0.52;

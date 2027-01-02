@@ -21,7 +21,7 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   background-color: #070910;
-  touch-action: none;
+  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -3919,16 +3919,286 @@ body {
 
 #shop-modal {
   z-index: 40;
+  touch-action: pan-y;
 }
 
 .shop-panel {
-  max-width: 348px;
-  width: 94%;
-  padding: 13px 12px 12px;
-  max-height: min(calc(100% - 12px), calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  max-width: 352px;
+  width: 95%;
+  padding: 12px 11px 10px;
+  height: min(calc(100% - 14px), calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  max-height: min(calc(100% - 14px), calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   text-align: left;
+  touch-action: pan-y;
+}
+
+.shop-sticky-head,
+.shop-sticky-tabs,
+.shop-sticky-foot {
+  flex-shrink: 0;
+}
+
+.shop-sticky-foot {
+  padding-top: 6px;
+}
+
+.shop-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-right: 2px;
+}
+
+.shop-scroll-body *,
+.shop-panel .shop-skin-card,
+.shop-panel .shop-skin-card *,
+.shop-panel .shop-skill-card,
+.shop-panel .shop-skill-card *,
+.shop-panel .shop-buy-btn {
+  touch-action: pan-y;
+}
+
+@keyframes shopSkinWalk {
+  from { background-position-x: 0%; }
+  to { background-position-x: 133.3333%; }
+}
+
+.shop-skin-showcase {
+  margin-bottom: 10px;
+  padding: 9px 10px 10px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 34%, rgba(62, 42, 92, 0.94) 0%, rgba(16, 12, 28, 0.98) 78%);
+  border: 1.5px solid rgba(255, 214, 112, 0.66);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.shop-showcase-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.shop-showcase-title {
+  font: 900 13.5px/1.2 system-ui, -apple-system, sans-serif;
+  color: #fff7df;
+}
+
+.shop-showcase-tier-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 212, 92, 0.16);
+  border: 1px solid rgba(255, 218, 124, 0.52);
+  color: #ffe89e;
+  font: 800 10px/1.2 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+}
+
+.shop-showcase-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 146px;
+  border-radius: 11px;
+  background: radial-gradient(circle at 50% 70%, rgba(255, 216, 112, 0.22) 0%, rgba(24, 18, 42, 0.90) 64%, rgba(12, 9, 22, 0.98) 100%);
+  border: 1px solid rgba(255, 214, 120, 0.34);
+  margin-bottom: 7px;
+  overflow: hidden;
+}
+
+.shop-showcase-sprite {
+  width: 136px;
+  height: 136px;
+  background-size: 400% 100%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  animation: shopSkinWalk 0.72s steps(4) infinite, lobbyCatBreathe 2.6s ease-in-out infinite;
+}
+
+.shop-showcase-zoom-btn {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 220, 126, 0.62);
+  background: rgba(20, 15, 36, 0.88);
+  color: #ffecaa;
+  font: 700 10px/1.2 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+
+.shop-showcase-stages-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 7px;
+}
+
+.shop-stage-pill {
+  padding: 5px 2px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 212, 122, 0.28);
+  background: rgba(20, 15, 34, 0.92);
+  color: rgba(232, 222, 206, 0.80);
+  font: 700 10px/1.15 system-ui, -apple-system, sans-serif;
+  text-align: center;
+  cursor: pointer;
+}
+
+.shop-stage-pill.is-active {
+  border-color: #ffe38e;
+  background: linear-gradient(180deg, rgba(146, 82, 18, 0.96) 0%, rgba(80, 42, 10, 0.98) 100%);
+  color: #fff8de;
+}
+
+.shop-showcase-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shop-showcase-info {
+  flex: 1;
+  min-width: 0;
+  font: 600 10px/1.35 system-ui, -apple-system, sans-serif;
+  color: rgba(226, 238, 255, 0.88);
+}
+
+.shop-skin-card {
+  padding: 8px 9px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(34, 24, 54, 0.95) 0%, rgba(16, 12, 28, 0.98) 100%);
+  border: 1.5px solid rgba(255, 208, 102, 0.52);
+  box-shadow: 0 3px 0 rgba(10, 6, 18, 0.88);
+  cursor: pointer;
+}
+
+.shop-skin-card.is-inspected {
+  box-shadow: 0 0 0 1.5px #ffe38e, 0 3px 0 rgba(10, 6, 18, 0.88);
+}
+
+.shop-skin-card.is-equipped {
+  background: linear-gradient(180deg, rgba(22, 56, 44, 0.95) 0%, rgba(13, 30, 26, 0.98) 100%);
+}
+
+.shop-skin-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.shop-skin-dual-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.shop-skin-thumb {
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  border: 1.2px solid rgba(255, 214, 118, 0.45);
+  background-color: rgba(14, 10, 24, 0.92);
+  background-size: 400% 100%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  flex-shrink: 0;
+}
+
+.shop-skin-arrow {
+  font: 900 10px/1 system-ui, sans-serif;
+  color: #ffd872;
+}
+
+.shop-skin-lv15-thumb {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  border-radius: 10px;
+  border: 1.5px solid #ffe07c;
+  background-color: rgba(18, 12, 34, 0.96);
+  background-size: 400% 100%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  flex-shrink: 0;
+}
+
+.shop-skin-lv15-tag {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(14, 10, 24, 0.88);
+  color: #ffe388;
+  font: 800 8px/1.1 system-ui, sans-serif;
+}
+
+#skin-zoom-modal {
+  z-index: 48;
+}
+
+.skin-zoom-panel {
+  max-width: 332px;
+  width: 92%;
+  padding: 14px 12px 12px;
+  text-align: center;
+}
+
+.skin-zoom-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.skin-zoom-stage {
+  width: 224px;
+  height: 224px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 62%, rgba(255, 214, 110, 0.24) 0%, rgba(20, 14, 36, 0.96) 72%);
+  border: 1.5px solid rgba(255, 218, 120, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.skin-zoom-sprite {
+  width: 208px;
+  height: 208px;
+  background-size: 400% 100%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  animation: shopSkinWalk 0.72s steps(4) infinite, lobbyCatBreathe 2.6s ease-in-out infinite;
+}
+
+.skin-zoom-caption {
+  font: 700 11.5px/1.4 system-ui, -apple-system, sans-serif;
+  color: #ffe9b2;
+}
+
+.modal-backdrop.is-input-guard .upgrade-card,
+.modal-backdrop.is-input-guard .revive-panel button {
+  opacity: 0.78;
+}
+
+.secondary-btn.is-confirm-warn {
+  border-color: #ff9c52;
+  background: linear-gradient(180deg, rgba(162, 54, 24, 0.95) 0%, rgba(102, 26, 12, 0.98) 100%);
+  color: #fff6dc;
 }
 
 .shop-gold-pill {
@@ -3984,36 +4254,6 @@ body {
   flex-direction: column;
   gap: 8px;
   margin-bottom: 10px;
-}
-
-.shop-skin-card {
-  padding: 8px 9px;
-  border-radius: 11px;
-  background: linear-gradient(180deg, rgba(34, 24, 54, 0.95) 0%, rgba(16, 12, 28, 0.98) 100%);
-  border: 1.5px solid rgba(255, 208, 102, 0.52);
-  box-shadow: 0 3px 0 rgba(10, 6, 18, 0.88);
-}
-
-.shop-skin-card.is-equipped {
-  background: linear-gradient(180deg, rgba(22, 56, 44, 0.95) 0%, rgba(13, 30, 26, 0.98) 100%);
-}
-
-.shop-skin-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.shop-skin-thumb {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  border: 1.5px solid rgba(255, 214, 118, 0.55);
-  background-color: rgba(14, 10, 24, 0.92);
-  background-size: 400% 100%;
-  background-position: 0 0;
-  background-repeat: no-repeat;
-  flex-shrink: 0;
 }
 
 .shop-skin-meta {
@@ -4082,7 +4322,7 @@ body {
 .qa-accel-bar {
   position: absolute;
   right: 8px;
-  top: 86px;
+  top: 108px;
   z-index: 60;
   display: flex;
   gap: 4px;
@@ -4356,9 +4596,18 @@ body {
 }
 
 .result-scroll-body,
+.result-scroll-body *,
 .shop-panel,
+.shop-scroll-body,
+.shop-scroll-body *,
 .stage-select-panel,
+.stage-select-panel *,
 .records-panel,
+.records-panel *,
+.quests-panel,
+.quests-panel *,
+.settings-panel,
+.settings-panel *,
 #ready-modal .lobby-shell {
   touch-action: pan-y;
 }

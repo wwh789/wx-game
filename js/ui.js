@@ -88,6 +88,7 @@
   var lobbyCatSpriteEl = null;
   var lobbyOrbitPreviewEl = null;
   var shopModalEl = null;
+  var shopScrollBodyEl = null;
   var shopGoldBalanceEl = null;
   var shopTabSkillsEl = null;
   var shopTabSkinsEl = null;
@@ -95,10 +96,18 @@
   var shopPaneSkinsEl = null;
   var shopSkillsListEl = null;
   var shopItemsListEl = null;
+  var shopSkinShowcaseEl = null;
   var shopSkinsListEl = null;
   var shopFeedbackEl = null;
   var shopCloseBtnEl = null;
+  var skinZoomModalEl = null;
+  var skinZoomTitleEl = null;
+  var skinZoomBodyEl = null;
+  var skinZoomCloseBtnEl = null;
+  var skinZoomOpen = false;
   var activeShopTab = 'skills';
+  var inspectedSkinId = '';
+  var inspectedSkinStageIdx = 3; // 默认展示 Lv.15 终阶大图
 
   var stageSelectModalEl = null;
   var stageSelectProgressEl = null;
@@ -162,8 +171,13 @@
   var resumeBtnEl = null;
 
   var reviveModalEl = null;
+  var reviveDescEl = null;
   var reviveBtnEl = null;
   var reviveSkipBtnEl = null;
+  var reviveInputGuardUntil = 0;
+  var reviveInputGuardTimerId = 0;
+  var pauseLobbyConfirmArmed = false;
+  var pauseLobbyConfirmTimerId = 0;
 
   var resultModalEl = null;
   var resultBadgeEl = null;
@@ -370,7 +384,6 @@
         e.stopPropagation();
         clearActiveSelection();
       }, { passive: true });
-      el.addEventListener('touchmove', clearActiveSelection, { passive: true });
     }
   }
 
@@ -388,12 +401,40 @@
     return (mins < 10 ? '0' : '') + mins + ':' + (rem < 10 ? '0' : '') + rem;
   }
 
+  function clearReviveInputGuard() {
+    if (reviveInputGuardTimerId) {
+      window.clearTimeout(reviveInputGuardTimerId);
+      reviveInputGuardTimerId = 0;
+    }
+    reviveInputGuardUntil = 0;
+    if (reviveModalEl) {
+      reviveModalEl.classList.remove('is-input-guard');
+    }
+  }
+
+  function isReviveInputGuarded() {
+    return reviveInputGuardUntil > 0 && Date.now() < reviveInputGuardUntil;
+  }
+
+  function resetPauseLobbyConfirm() {
+    if (pauseLobbyConfirmTimerId) {
+      window.clearTimeout(pauseLobbyConfirmTimerId);
+      pauseLobbyConfirmTimerId = 0;
+    }
+    pauseLobbyConfirmArmed = false;
+    if (pauseLobbyBtnEl) {
+      pauseLobbyBtnEl.classList.remove('is-confirm-warn');
+      pauseLobbyBtnEl.textContent = '返回大厅';
+    }
+  }
+
   function cancelReviveTimer() {
     if (reviveTimerId) {
       window.clearTimeout(reviveTimerId);
       reviveTimerId = 0;
     }
     reviveLoading = false;
+    clearReviveInputGuard();
     if (reviveBtnEl) {
       reviveBtnEl.disabled = false;
       reviveBtnEl.classList.remove('is-loading');
@@ -766,9 +807,9 @@
         } else if (pChests > 0) {
           pLabel = '🎁 奇遇宝箱待开×' + pChests + '（点此立开）';
         } else if (lvCdRem > 0.1) {
-          pLabel = '✨ 升级待选×' + pLvs + ' · ' + Math.ceil(lvCdRem) + 's（点此立开）';
+          pLabel = '✨ 升级蓄力×' + pLvs + ' · ' + Math.ceil(lvCdRem) + 's（点此立选）';
         } else {
-          pLabel = '✨ 强化待选×' + pTotal + '（点此立开）';
+          pLabel = '✨ 强化待选×' + pTotal + '（点此立选）';
         }
       }
       var pSig = showPendingBtn ? pLabel : '';
@@ -1405,6 +1446,7 @@
       }
 
       shopModalEl = document.getElementById('shop-modal');
+      shopScrollBodyEl = document.getElementById('shop-scroll-body');
       shopGoldBalanceEl = document.getElementById('shop-gold-balance');
       shopTabSkillsEl = document.getElementById('shop-tab-skills');
       shopTabSkinsEl = document.getElementById('shop-tab-skins');
@@ -1412,9 +1454,14 @@
       shopPaneSkinsEl = document.getElementById('shop-pane-skins');
       shopSkillsListEl = document.getElementById('shop-skills-list');
       shopItemsListEl = document.getElementById('shop-items-list');
+      shopSkinShowcaseEl = document.getElementById('shop-skin-showcase');
       shopSkinsListEl = document.getElementById('shop-skins-list');
       shopFeedbackEl = document.getElementById('shop-feedback');
       shopCloseBtnEl = document.getElementById('btn-shop-close');
+      skinZoomModalEl = document.getElementById('skin-zoom-modal');
+      skinZoomTitleEl = document.getElementById('skin-zoom-title');
+      skinZoomBodyEl = document.getElementById('skin-zoom-body');
+      skinZoomCloseBtnEl = document.getElementById('btn-skin-zoom-close');
 
       stageSelectModalEl = document.getElementById('stage-select-modal');
       stageSelectProgressEl = document.getElementById('stage-select-progress');
@@ -1501,6 +1548,7 @@
       resumeBtnEl = document.getElementById('btn-resume');
 
       reviveModalEl = document.getElementById('revive-modal');
+      reviveDescEl = document.getElementById('revive-desc');
       reviveBtnEl = document.getElementById('btn-revive-ad');
       reviveSkipBtnEl = document.getElementById('btn-revive-skip');
 
@@ -1559,6 +1607,7 @@
       blockHudPassthrough(posterModalEl, false);
       blockHudPassthrough(stageSelectModalEl, false);
       blockHudPassthrough(shopModalEl, false);
+      blockHudPassthrough(skinZoomModalEl, false);
       blockHudPassthrough(questsModalEl, false);
       blockHudPassthrough(settingsModalEl, false);
 
@@ -1865,6 +1914,11 @@
       }
 
       function closeTopOverlayModal() {
+        if (skinZoomOpen && skinZoomModalEl && !skinZoomModalEl.classList.contains('is-hidden')) {
+          skinZoomModalEl.classList.add('is-hidden');
+          skinZoomOpen = false;
+          return true;
+        }
         var overlays = [posterModalEl, shopModalEl, settingsModalEl, questsModalEl, stageSelectModalEl, recordsModalEl];
         for (var oi = 0; oi < overlays.length; oi++) {
           if (overlays[oi] && !overlays[oi].classList.contains('is-hidden')) {
@@ -1889,7 +1943,34 @@
         }
         if (shopPaneSkillsEl) shopPaneSkillsEl.classList.toggle('is-hidden', activeShopTab !== 'skills');
         if (shopPaneSkinsEl) shopPaneSkinsEl.classList.toggle('is-hidden', activeShopTab !== 'skins');
+        if (shopScrollBodyEl) shopScrollBodyEl.scrollTop = 0;
         renderShopModal(st || lastUiStateRef || state, '');
+      }
+
+      function openSkinZoomModal(skin, stageIdx) {
+        if (!skinZoomModalEl || !skin) return;
+        var sIdx = Math.max(0, Math.min(3, stageIdx !== undefined ? stageIdx : 3));
+        var lvLabels = ['Lv.1 初阶', 'Lv.5 进阶', 'Lv.10 宗师', 'Lv.15 终阶战神'];
+        var stagePaths = skin.stagePaths || [skin.previewPath];
+        var imgUrl = stagePaths[sIdx] || stagePaths[stagePaths.length - 1] || skin.previewPath;
+        var tierName = (skin.tierNames && skin.tierNames[sIdx]) || skin.name;
+        if (skinZoomTitleEl) {
+          skinZoomTitleEl.textContent = skin.name + ' · ' + lvLabels[sIdx];
+        }
+        if (skinZoomBodyEl) {
+          var wpnZoom = skin.weaponSheetPath
+            ? ('<div class="shop-skin-wpn-row" style="width:100%"><span class="shop-wpn-label">⚔ 3阶武器(基础→10→15)：</span><span class="shop-wpn-strip" style="background-image:url(\'' + skin.weaponSheetPath + '\')"></span></div>')
+            : '';
+          skinZoomBodyEl.innerHTML =
+            '<div class="skin-zoom-stage" style="border-color:' + skin.accentColor + '">' +
+              '<div class="skin-zoom-sprite" style="background-image:url(\'' + imgUrl + '\')"></div>' +
+            '</div>' +
+            '<div class="skin-zoom-caption" style="color:' + skin.accentColor + '">形态：' + tierName + '（' + lvLabels[sIdx] + '）</div>' +
+            wpnZoom +
+            '<div class="shop-skin-ult-line">✨ 专属大招：' + (skin.ultLabel || '哈气清波 · 金色八芒星清波') + '</div>';
+        }
+        skinZoomModalEl.classList.remove('is-hidden');
+        skinZoomOpen = true;
       }
 
       function renderShopModal(st, feedbackMsg) {
@@ -1962,12 +2043,68 @@
             shopItemsListEl.innerHTML = iHtml;
           }
         } else if (shopSkinsListEl) {
-          // 仅切换至「猫尊皮肤」页签时按需渲染皮肤预览（未穿戴皮肤在大厅与局内零预加载）
+          // v2.23 P1-2：仅切换至「猫尊皮肤」页签时按需渲染；顶部增设 136px 4 阶大展台（默认展示 Lv.15 终阶大图 + 放大预览）
+          var selectedSkin = null;
+          for (var fsi = 0; fsi < skins.length; fsi++) {
+            if (skins[fsi] && skins[fsi].id === inspectedSkinId) {
+              selectedSkin = skins[fsi];
+              break;
+            }
+          }
+          if (!selectedSkin) {
+            for (var fei = 0; fei < skins.length; fei++) {
+              if (skins[fei] && skins[fei].id === equippedSkin) {
+                selectedSkin = skins[fei];
+                break;
+              }
+            }
+            if (!selectedSkin || selectedSkin.isDefault) {
+              selectedSkin = skins[1] || skins[0] || null;
+            }
+            if (selectedSkin) inspectedSkinId = selectedSkin.id;
+          }
+
+          if (shopSkinShowcaseEl && selectedSkin) {
+            var stageIdxShow = Math.max(0, Math.min(3, inspectedSkinStageIdx));
+            var showPaths = selectedSkin.stagePaths || [selectedSkin.previewPath];
+            var showImgUrl = showPaths[stageIdxShow] || showPaths[showPaths.length - 1] || selectedSkin.previewPath;
+            var showStageLabels = ['Lv.1 初阶', 'Lv.5 进阶', 'Lv.10 宗师', 'Lv.15 终阶'];
+            var showTierName = (selectedSkin.tierNames && selectedSkin.tierNames[stageIdxShow]) || selectedSkin.name;
+            var selOwned = !!selectedSkin.isDefault || ownedSkins.indexOf(selectedSkin.id) !== -1;
+            var selEq = equippedSkin === selectedSkin.id;
+            var selCanBuy = !selOwned && goldNow >= selectedSkin.price;
+            var selCtaHtml = selEq
+              ? '<button class="shop-buy-btn is-owned is-equipped" type="button" disabled>已穿戴</button>'
+              : (selOwned
+                ? '<button class="shop-buy-btn is-equip" type="button" data-equip-skin="' + selectedSkin.id + '">立即穿戴</button>'
+                : ('<button class="shop-buy-btn' + (selCanBuy ? ' is-ready' : '') + '" type="button" data-buy-skin="' + selectedSkin.id + '"' + (selCanBuy ? '' : ' disabled') + '>🪙 ' + selectedSkin.price + ' 解锁</button>'));
+            var stagePillsHtml = '';
+            for (var spi = 0; spi < 4; spi++) {
+              stagePillsHtml += '<button class="shop-stage-pill' + (spi === stageIdxShow ? ' is-active' : '') + '" type="button" data-skin-stage="' + spi + '">' + showStageLabels[spi] + '</button>';
+            }
+            shopSkinShowcaseEl.style.borderColor = selectedSkin.accentColor;
+            shopSkinShowcaseEl.innerHTML =
+              '<div class="shop-showcase-top">' +
+                '<span class="shop-showcase-title">' + selectedSkin.name + ' · ' + showTierName + '</span>' +
+                '<span class="shop-showcase-tier-pill" style="border-color:' + selectedSkin.accentColor + ';color:' + selectedSkin.accentColor + '">' + showStageLabels[stageIdxShow] + '</span>' +
+              '</div>' +
+              '<div class="shop-showcase-stage" style="border-color:' + selectedSkin.accentColor + '">' +
+                '<div class="shop-showcase-sprite" style="background-image:url(\'' + showImgUrl + '\')"></div>' +
+                '<button class="shop-showcase-zoom-btn" type="button" data-zoom-skin="' + selectedSkin.id + '">🔍 放大</button>' +
+              '</div>' +
+              '<div class="shop-showcase-stages-row">' + stagePillsHtml + '</div>' +
+              '<div class="shop-showcase-foot">' +
+                '<div class="shop-showcase-info">⚔ ' + (selectedSkin.orbitLabel || '光剑') + ' · ✨ ' + (selectedSkin.ultName || '哈气清波') + '</div>' +
+                selCtaHtml +
+              '</div>';
+          }
+
           var skHtml = '';
           for (var k = 0; k < skins.length; k++) {
             var skin = skins[k];
             var isOwnedSkin = !!skin.isDefault || ownedSkins.indexOf(skin.id) !== -1;
             var isEq = equippedSkin === skin.id;
+            var isInsp = selectedSkin && selectedSkin.id === skin.id;
             var canBuySkin = !isOwnedSkin && goldNow >= skin.price;
             var skinBtnHtml = '';
             if (isEq) {
@@ -1977,6 +2114,7 @@
             } else {
               skinBtnHtml = '<button class="shop-buy-btn' + (canBuySkin ? ' is-ready' : '') + '" type="button" data-buy-skin="' + skin.id + '"' + (canBuySkin ? '' : ' disabled') + '>🪙 ' + skin.price + ' 解锁</button>';
             }
+            var lv15Path = (skin.stagePaths && skin.stagePaths[3]) || skin.previewPath;
             var tierChainText = (skin.tierNames && skin.tierNames.length >= 4)
               ? skin.tierNames.join(' → ')
               : '灵猫 → 剑侠猫 → 霸王猫 → 圣尊橘神';
@@ -1984,9 +2122,13 @@
               ? ('<div class="shop-skin-wpn-row"><span class="shop-wpn-label">⚔ 3阶武器(基础→10→15)：</span><span class="shop-wpn-strip" style="background-image:url(\'' + skin.weaponSheetPath + '\')"></span></div>')
               : '';
             skHtml +=
-              '<div class="shop-skin-card' + (isEq ? ' is-equipped' : (isOwnedSkin ? ' is-owned' : '')) + '" style="border-color:' + (isEq ? '#7cf5bd' : skin.accentColor) + '">' +
+              '<div class="shop-skin-card' + (isEq ? ' is-equipped' : (isOwnedSkin ? ' is-owned' : '')) + (isInsp ? ' is-inspected' : '') + '" data-inspect-skin="' + skin.id + '" style="border-color:' + (isEq ? '#7cf5bd' : skin.accentColor) + '">' +
                 '<div class="shop-skin-head">' +
-                  '<span class="shop-skin-thumb" style="background-image:url(\'' + skin.previewPath + '\');border-color:' + skin.accentColor + '" aria-hidden="true"></span>' +
+                  '<div class="shop-skin-dual-preview" aria-hidden="true">' +
+                    '<span class="shop-skin-thumb" style="background-image:url(\'' + skin.previewPath + '\');border-color:' + skin.accentColor + '"></span>' +
+                    '<span class="shop-skin-arrow">→</span>' +
+                    '<span class="shop-skin-lv15-thumb" style="background-image:url(\'' + lv15Path + '\');border-color:' + skin.accentColor + '"><span class="shop-skin-lv15-tag">Lv.15</span></span>' +
+                  '</div>' +
                   '<div class="shop-skin-meta">' +
                     '<div class="shop-skill-title-row"><strong>' + skin.name + '</strong><span class="shop-skin-tier" style="color:' + skin.accentColor + '">' + (skin.tierLabel || '外观') + '</span></div>' +
                     '<div class="shop-skin-badges">' +
@@ -2128,7 +2270,31 @@
         });
       }
       if (shopModalEl) {
+        var shopTouchStartX = 0;
+        var shopTouchStartY = 0;
+        var shopTouchSwiped = false;
+        shopModalEl.addEventListener('touchstart', function (e) {
+          if (e.touches && e.touches[0]) {
+            shopTouchStartX = e.touches[0].clientX;
+            shopTouchStartY = e.touches[0].clientY;
+            shopTouchSwiped = false;
+          }
+        }, { passive: true });
+        shopModalEl.addEventListener('touchmove', function (e) {
+          if (e.touches && e.touches[0]) {
+            var sdx = e.touches[0].clientX - shopTouchStartX;
+            var sdy = e.touches[0].clientY - shopTouchStartY;
+            if (sdx * sdx + sdy * sdy > 100) {
+              shopTouchSwiped = true;
+            }
+          }
+        }, { passive: true });
+
         shopModalEl.addEventListener('click', function (e) {
+          if (shopTouchSwiped) {
+            shopTouchSwiped = false;
+            return;
+          }
           if (e.target === shopModalEl) {
             shopModalEl.classList.add('is-hidden');
             return;
@@ -2136,6 +2302,28 @@
           var t = e.target;
           while (t && t !== shopModalEl) {
             if (t.getAttribute) {
+              var zoomSkinId = t.getAttribute('data-zoom-skin');
+              if (zoomSkinId) {
+                e.stopPropagation();
+                var zSkins = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKINS) || [];
+                for (var zi = 0; zi < zSkins.length; zi++) {
+                  if (zSkins[zi] && zSkins[zi].id === zoomSkinId) {
+                    openSkinZoomModal(zSkins[zi], inspectedSkinStageIdx);
+                    break;
+                  }
+                }
+                return;
+              }
+              var stageAttr = t.getAttribute('data-skin-stage');
+              if (stageAttr !== null && stageAttr !== '') {
+                e.stopPropagation();
+                var parsedStage = parseInt(stageAttr, 10);
+                if (!isNaN(parsedStage) && parsedStage >= 0 && parsedStage <= 3) {
+                  inspectedSkinStageIdx = parsedStage;
+                  renderShopModal(lastUiStateRef || state, '');
+                }
+                return;
+              }
               var bSkill = t.getAttribute('data-buy-skill');
               if (bSkill) {
                 e.stopPropagation();
@@ -2159,6 +2347,7 @@
                 e.stopPropagation();
                 if (onBuyShopSkinCb) {
                   var resSk = onBuyShopSkinCb(bSkin);
+                  inspectedSkinId = bSkin;
                   syncLobbySkinPedestal(lastUiStateRef || state);
                   renderShopModal(lastUiStateRef || state, resSk && resSk.ok ? ('✨ 已解锁并穿戴【' + resSk.skin.name + '】！环绕武器与清波特效已同步切换！') : '');
                 }
@@ -2169,13 +2358,41 @@
                 e.stopPropagation();
                 if (onEquipShopSkinCb) {
                   var resEq = onEquipShopSkinCb(eSkin);
+                  inspectedSkinId = eSkin;
                   syncLobbySkinPedestal(lastUiStateRef || state);
                   renderShopModal(lastUiStateRef || state, resEq && resEq.ok ? ('🐱 已穿戴【' + resEq.skin.name + '】！大厅神坛与局内外观已同步！') : '');
                 }
                 return;
               }
+              var inspSkin = t.getAttribute('data-inspect-skin');
+              if (inspSkin) {
+                e.stopPropagation();
+                inspectedSkinId = inspSkin;
+                inspectedSkinStageIdx = 3; // 切换皮肤默认展示 Lv.15 终阶大图
+                renderShopModal(lastUiStateRef || state, '');
+                if (shopScrollBodyEl && shopScrollBodyEl.scrollTop > 120) {
+                  shopScrollBodyEl.scrollTop = 0;
+                }
+                return;
+              }
             }
             t = t.parentNode;
+          }
+        });
+      }
+      if (skinZoomCloseBtnEl) {
+        skinZoomCloseBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        skinZoomCloseBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (skinZoomModalEl) skinZoomModalEl.classList.add('is-hidden');
+          skinZoomOpen = false;
+        });
+      }
+      if (skinZoomModalEl) {
+        skinZoomModalEl.addEventListener('click', function (e) {
+          if (e.target === skinZoomModalEl) {
+            skinZoomModalEl.classList.add('is-hidden');
+            skinZoomOpen = false;
           }
         });
       }
@@ -2329,6 +2546,16 @@
         pauseLobbyBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           pauseLobbyBtnEl.blur();
+          // v2.23 P2 防误触：暂停界面「返回大厅」二次点击确认（3 秒内再点确认退出本局）
+          if (!pauseLobbyConfirmArmed) {
+            pauseLobbyConfirmArmed = true;
+            pauseLobbyBtnEl.classList.add('is-confirm-warn');
+            pauseLobbyBtnEl.textContent = '再次点击确认返回大厅';
+            if (pauseLobbyConfirmTimerId) window.clearTimeout(pauseLobbyConfirmTimerId);
+            pauseLobbyConfirmTimerId = window.setTimeout(resetPauseLobbyConfirm, 3000);
+            return;
+          }
+          resetPauseLobbyConfirm();
           if (onReturnToLobbyCb) onReturnToLobbyCb();
         });
       }
@@ -2602,7 +2829,7 @@
         reviveBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           reviveBtnEl.blur();
-          if (reviveLoading) {
+          if (reviveLoading || isReviveInputGuarded()) {
             return;
           }
           reviveLoading = true;
@@ -2630,7 +2857,7 @@
         reviveSkipBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           reviveSkipBtnEl.blur();
-          if (reviveLoading) {
+          if (reviveLoading || isReviveInputGuarded()) {
             return;
           }
           if (cbs.onDeclineRevive) {
@@ -2674,13 +2901,28 @@
       detectAndMarkTouchDevice();
 
       if (pendingRewardBtnEl) {
+        var prTouchStartX = 0;
+        var prTouchStartY = 0;
+        var prLastTouchFireMs = 0;
         pendingRewardBtnEl.addEventListener('pointerdown', stopPointerPropagation);
         pendingRewardBtnEl.addEventListener('mousedown', stopPointerPropagation);
         pendingRewardBtnEl.addEventListener('touchstart', function (e) {
           e.stopPropagation();
-          if (e.cancelable) {
-            e.preventDefault();
+          if (e.touches && e.touches[0]) {
+            prTouchStartX = e.touches[0].clientX;
+            prTouchStartY = e.touches[0].clientY;
           }
+        }, { passive: true });
+        pendingRewardBtnEl.addEventListener('touchend', function (e) {
+          e.stopPropagation();
+          var ct = e.changedTouches && e.changedTouches[0];
+          if (ct) {
+            var pdx = ct.clientX - prTouchStartX;
+            var pdy = ct.clientY - prTouchStartY;
+            if (pdx * pdx + pdy * pdy > 324) return;
+          }
+          if (e.cancelable) e.preventDefault();
+          prLastTouchFireMs = Date.now();
           if (cbs.onOpenPendingReward) {
             cbs.onOpenPendingReward();
           }
@@ -2688,6 +2930,7 @@
         pendingRewardBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           pendingRewardBtnEl.blur();
+          if (Date.now() - prLastTouchFireMs < 450) return;
           if (cbs.onOpenPendingReward) {
             cbs.onOpenPendingReward();
           }
@@ -2695,13 +2938,29 @@
       }
 
       if (ultBtnEl) {
+        // v2.23 P2 防误触：大招改为轻触抬手确认（滑动位移 > 18px 不误触大招），防右下角拖动摇杆擦边空放大招
+        var ultTouchStartX = 0;
+        var ultTouchStartY = 0;
+        var ultLastTouchFireMs = 0;
         ultBtnEl.addEventListener('pointerdown', stopPointerPropagation);
         ultBtnEl.addEventListener('mousedown', stopPointerPropagation);
         ultBtnEl.addEventListener('touchstart', function (e) {
           e.stopPropagation();
-          if (e.cancelable) {
-            e.preventDefault();
+          if (e.touches && e.touches[0]) {
+            ultTouchStartX = e.touches[0].clientX;
+            ultTouchStartY = e.touches[0].clientY;
           }
+        }, { passive: true });
+        ultBtnEl.addEventListener('touchend', function (e) {
+          e.stopPropagation();
+          var uct = e.changedTouches && e.changedTouches[0];
+          if (uct) {
+            var udx = uct.clientX - ultTouchStartX;
+            var udy = uct.clientY - ultTouchStartY;
+            if (udx * udx + udy * udy > 324) return;
+          }
+          if (e.cancelable) e.preventDefault();
+          ultLastTouchFireMs = Date.now();
           if (cbs.onUltimate) {
             cbs.onUltimate();
           }
@@ -2709,6 +2968,7 @@
         ultBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
           ultBtnEl.blur();
+          if (Date.now() - ultLastTouchFireMs < 450) return;
           if (cbs.onUltimate) {
             cbs.onUltimate();
           }
@@ -2812,6 +3072,16 @@
       renderOnboarding(state);
       renderSkillBar(state);
       renderUltimateButton(state);
+    },
+
+    forceSyncHp: function (state) {
+      // v2.23 P1-4：复活/重置时绕过脏缓存强制写入左上角血条百分比、色档与精确整数文本
+      lastHpText = '';
+      lastHpPct = -1;
+      lastHpTier = '';
+      if (state) {
+        renderTopHud(state);
+      }
     },
 
     reset: function (state) {
@@ -3238,15 +3508,40 @@
     },
 
     hidePauseModal: function () {
+      resetPauseLobbyConfirm();
       if (pauseModalEl) {
         pauseModalEl.classList.add('is-hidden');
       }
     },
 
-    showReviveModal: function () {
+    showReviveModal: function (state) {
       cancelReviveTimer();
+      var p = state && state.player;
+      var maxHpVal = Math.max(1, Math.round((p && p.maxHp) || 100));
+      var restoreRatio = (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.HP_RESTORE_RATIO > 0) ? Game.CONFIG.REVIVE.HP_RESTORE_RATIO : 0.50;
+      var restorePct = Math.round(restoreRatio * 100);
+      var restoredHpVal = Math.max(1, Math.min(maxHpVal, Math.round(maxHpVal * restoreRatio)));
+      if (reviveDescEl) {
+        reviveDescEl.textContent = '观看模拟广告即可恢复 ' + restorePct + '% 生命（' + restoredHpVal + '/' + maxHpVal + ' HP），清空周围小怪与全场冲锋预警/影卫，获得 3 秒无敌保护';
+      }
+      if (reviveBtnEl) {
+        reviveBtnEl.textContent = '看广告复活（恢复至 ' + restoredHpVal + '/' + maxHpVal + ' HP + 3秒无敌）';
+      }
+      if (state) {
+        lastHpText = '';
+        lastHpPct = -1;
+        lastHpTier = '';
+        renderTopHud(state);
+      }
       if (reviveModalEl) {
         reviveModalEl.classList.remove('is-hidden');
+        var revGuardSec = (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.INPUT_GUARD_SECONDS) || 0.50;
+        if (revGuardSec > 0) {
+          var revGuardMs = Math.round(revGuardSec * 1000);
+          reviveInputGuardUntil = Date.now() + revGuardMs;
+          reviveModalEl.classList.add('is-input-guard');
+          reviveInputGuardTimerId = window.setTimeout(clearReviveInputGuard, revGuardMs);
+        }
       }
     },
 

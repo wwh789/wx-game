@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.22';
+  Game.VERSION = '2.23';
   Game.CONFIG = {
-    VERSION: '2.22',
-    FULL_VERSION: 'v2.22.0',
+    VERSION: '2.23',
+    FULL_VERSION: 'v2.23.0',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -81,27 +81,29 @@
       }
     },
 
-    // v2.22 选卡队列节奏优化：奇遇宝箱主动拾取即吃即开（不受升级冷却/15次预算吞没）、升级节流缩短至 4s/6.5s、单局上限抬升至 22 次并配待选胶囊一键立开
+    // v2.23 选卡队列节奏重校准：单局常规升级弹窗精简至 <=7 次（总含奇遇宝箱稳控 7~9 次，治 13 次切碎局），
+    // 同时保持主动拾取奇遇宝箱 100% 即吃即开 + 多级连升自动合并强化 + 左上角待选胶囊一键立开 + 0.45s 通用防误触
     UI_QUEUE: {
-      MAX_MODALS_PER_RUN: 22, // 升级弹窗预算 22 次（奇遇宝箱/应急箱/开局赐福独立计入绝不吞没）
-      CHEST_IMMEDIATE_ON_PICKUP: true, // 主动拾取奇遇宝箱立即弹出三选一，不再被普通升级冷却锁死
+      MAX_MODALS_PER_RUN: 6, // 常规升级弹窗预算 6 次（奇遇宝箱/应急箱/开局赐福独立计入绝不吞没，单局总弹窗稳控 7~9 次、极端救援 <=10 次）
+      CHEST_IMMEDIATE_ON_PICKUP: true, // 主动拾取奇遇宝箱立即弹出三选一，绝不被普通升级冷却锁死
       CHEST_BYPASS_MODAL_BUDGET: true, // 奇遇宝箱始终触发选卡，绝不被常规升级上限静默吞掉
-      POST_CHEST_MIN_GAP_SECONDS: 0.35, // 同帧连吃两箱时的极短防重入保护（0.35s）
+      POST_CHEST_MIN_GAP_SECONDS: 0.45, // 同帧连吃两箱时的极短防重入保护（0.45s）
       STAGE_ENTRY_BUFFER_SECONDS: 1.0, // 重开或进入下一关时的 1 秒非阻塞开局缓冲
-      CHAIN_INPUT_GUARD_SECONDS: 0.35, // 连续弹窗切入下一张选卡时前 0.35s 禁误触
+      MODAL_OPEN_INPUT_GUARD_SECONDS: 0.45, // v2.23 P2：任意升级/宝箱弹窗弹出前 0.45s 禁误触，防拖动摇杆误点选卡
+      CHAIN_INPUT_GUARD_SECONDS: 0.45, // 连续弹窗切入下一张选卡时前 0.45s 禁误触
       RESULT_INPUT_GUARD_SECONDS: 0.65, // 结算页弹出前 0.65s 禁误触，防连点跳过星级与复盘信息
-      LEVELUP_MIN_INTERVAL_SECONDS: 4.0, // Lv.5~9 常规升级最小战斗间隔 4.0s（期间左上角胶囊可一键立开）
-      LEVELUP_PACING_START_LEVEL: 5, // Lv.1~4 立即弹出保前 30s 爽感，Lv.5 起轻节流防连弹
-      MID_MERGE_START_LEVEL: 5, // Lv.5+ 极短冷却期内若一次吸豆跳多级自动合并为单次强化
-      LATE_MERGE_START_LEVEL: 10, // Lv.10+ 轻节流 6.5s（不再 18s 久等假死）
-      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 6.5, // Lv.10+ 常规升级最小间隔 6.5s（胶囊可点立开）
-      LATE_MAX_MERGE_LEVELS: 3, // 单次弹窗最多合并 3 级（手选 1 项 + 自动升主力武器）
-      NO_CHAIN_CHEST_AND_LEVELUP: true, // 刚关完宝箱不与普通升级同帧连弹（留 2.5s 喘息）
+      LEVELUP_MIN_INTERVAL_SECONDS: 14.5, // Lv.4~9 常规升级最小战斗间隔 14.5s（期间连升自动合并，胶囊可点立开）
+      LEVELUP_PACING_START_LEVEL: 4, // Lv.2~3 前 25s 立即弹出保爽感，Lv.4 起合并节流防切碎局
+      MID_MERGE_START_LEVEL: 4, // Lv.4+ 战斗流窗口内多级合并为单次高价值强化（手选 1 项 + 自动升主力）
+      LATE_MERGE_START_LEVEL: 10, // Lv.10+ 战斗流间隔 21.0s，保留中后期完整割草心流
+      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 21.0, // Lv.10+ 常规升级最小间隔 21.0s（胶囊随时可点立开）
+      LATE_MAX_MERGE_LEVELS: 4, // 单次弹窗最多合并 4 级（手选 1 项 + 自动升主力武器 ×3，零丢级）
+      NO_CHAIN_CHEST_AND_LEVELUP: true, // 刚关完宝箱不与普通升级同帧连弹（留 4.0s 喘息）
       SHARED_CHEST_LEVELUP_COOLDOWN: false, // 解除宝箱被普通升级冷却锁死的问题
-      POST_MODAL_COOLDOWN_SECONDS: 2.5, // 关完宝箱后给普通升级 2.5s 战斗喘息
+      POST_MODAL_COOLDOWN_SECONDS: 4.0, // 关完宝箱后给普通升级 4.0s 战斗喘息
       POST_REVIVE_MODAL_LOCK_SECONDS: 5.0, // 复活后 5.0 秒安全保护期（显示待选胶囊，保护结束自动弹出或点击立开）
-      BOSS_PENDING_BURST_THRESHOLD: 3, // Boss 战期间积攒 >=3 级立刻提前弹出
-      RESUME_INVULN_SECONDS: 0.50 // 关闭升级/宝箱弹窗回归战斗时的 0.5s 短暂无敌保护
+      BOSS_PENDING_BURST_THRESHOLD: 4, // Boss 战期间积攒 >=4 级才提前打断，保护 Boss 决战心流
+      RESUME_INVULN_SECONDS: 0.55 // 关闭升级/宝箱弹窗回归战斗时的 0.55s 短暂无敌保护
     },
 
     // 镜头跟随与震屏配置
@@ -721,8 +723,8 @@
         FRENZY_MOVE_BONUS: 0.14,
         FRENZY_ATK_SPEED_BONUS: 0.15,
         SHARDS_PER_ELITE: 5, // 非输出向猫神外观碎片奖励
-        BONUS_CHEST_ON_ELITE: true, // 精英阵亡且场上未达上限时掉 1 个黄金奇遇宝箱（单局精英掉箱上限 2 个防弹窗泛滥）
-        MAX_ELITE_CHESTS_PER_RUN: 2,
+        BONUS_CHEST_ON_ELITE: true, // 精英阵亡且场上未达上限时掉 1 个黄金奇遇宝箱（单局精英掉箱上限 1 个，单局总弹窗稳控 7~9 次）
+        MAX_ELITE_CHESTS_PER_RUN: 1,
         KILL_BANNER_TITLE: '👑 精英领主击破！',
         KILL_BANNER_SUB: '金晶爆发 + 奇遇宝箱 + 4秒狩猎振奋（+5 猫神碎片）'
       },
@@ -831,26 +833,34 @@
       ORIGIN_CROSS_SIZE: 16,
       ORIGIN_COLOR: 'rgba(255, 214, 130, 0.10)',
       ORIGIN_LINE_WIDTH: 1.8,
-      VIGNETTE_INNER_RATIO: 0.48,
-      VIGNETTE_OUTER_RATIO: 0.94,
-      VIGNETTE_EDGE_COLOR: 'rgba(5, 10, 18, 0.30)',
+      VIGNETTE_INNER_RATIO: 0.60,
+      VIGNETTE_OUTER_RATIO: 1.00,
+      VIGNETTE_EDGE_COLOR: 'rgba(5, 10, 18, 0.16)',
       MAP_TILE_SIZE: 256,
       MAP_TILE_ALPHA: 1.0,
       MAP_TILE_BLEED_PADDING: 32,
-      // v2.16 P1-5 & P2 地面对比/熔炉提亮降噪 + 区域色差与装饰光斑（拉开暗地板与小怪/主角对比）
+      // v2.23 P2 场景提亮与世界地标层次：去压黑幕布改为柔光抬亮 + 雕纹石阵/微光火盆地标/氛围光尘（零新增包体、零 shadowBlur）
       GROUND_CONTRAST: {
-        MODE: 'calm_dim_veil', // 'calm_dim_veil' | 'warm_subtle_grid'
-        VEIL_COLOR: 'rgba(6, 9, 16, 0.20)',
-        FURNACE_STAGES: [7, 8], // 熔岩/炼狱熔炉暗黑地板微提暖灰层次并降噪，避免黑怪融地
-        FURNACE_LIFT_COLOR: 'rgba(56, 44, 52, 0.22)',
-        FURNACE_GRID_COLOR: 'rgba(255, 178, 120, 0.065)',
-        SUBTLE_GRID_COLOR: 'rgba(176, 214, 245, 0.045)',
+        MODE: 'warm_ambient_lift', // 柔光提亮替代暗幕，彻底改善真机强光下场景发暗发空
+        VEIL_COLOR: 'rgba(42, 54, 78, 0.15)',
+        POISON_LIFT_COLOR: 'rgba(34, 68, 62, 0.16)',
+        CRIMSON_LIFT_COLOR: 'rgba(66, 42, 54, 0.18)',
+        FROST_LIFT_COLOR: 'rgba(42, 66, 92, 0.16)',
+        VOID_LIFT_COLOR: 'rgba(52, 46, 84, 0.17)',
+        FURNACE_STAGES: [7, 8], // 熔岩/炼狱熔炉暗黑地板暖灰提亮降噪，避免黑怪融地
+        FURNACE_LIFT_COLOR: 'rgba(72, 54, 58, 0.24)',
+        FURNACE_GRID_COLOR: 'rgba(255, 186, 128, 0.085)',
+        SUBTLE_GRID_COLOR: 'rgba(182, 218, 248, 0.065)',
         SUBTLE_GRID_STEP: 96,
         DECOR_PATCHES: {
           ENABLED: true,
-          CELL_SIZE: 224,
-          PATCH_ALPHA: 0.085,
-          SPOT_ALPHA: 0.095
+          CELL_SIZE: 248,
+          PATCH_ALPHA: 0.135,
+          SPOT_ALPHA: 0.165,
+          LANDMARK_ALPHA: 0.22,
+          BRAZIER_GLOW_ALPHA: 0.19,
+          AMBIENT_MOTE_COUNT: 10,
+          AMBIENT_MOTE_ALPHA: 0.34
         }
       }
     },
@@ -862,12 +872,15 @@
       MOVE_SPEED: 220, // 基础移速（逻辑像素/秒）
       RADIUS: 22,
       MAX_HP: 100,
-      PICKUP_RADIUS: 155, // 基础经验豆磁吸半径（大幅提升，防止走位风筝漏豆）
+      PICKUP_RADIUS: 178, // v2.23 P0-3：经验豆基础磁吸半径增至 178，降低走位风筝漏豆敏感度
       // 受击闪红与无敌帧参数
       HURT_RADIUS_MARGIN: 3, // 略微宽容的受击判定缓冲，提升走位手感
-      INVULN_DURATION: 1.20, // v2.8：受击后 1.20 秒无敌帧 + 单次承伤硬上限，杜绝 90->3 数秒血崩
+      INVULN_DURATION: 1.20, // 普通怪受击无敌帧 1.20s
+      BOSS_HIT_INVULN_DURATION: 1.55, // v2.23 P0-2：Boss 受击无敌帧 1.55s，防止冲锋+弹幕连段瞬秒
       MAX_SINGLE_HIT_HP_RATIO: 0.16, // 普通怪单次接触伤害上限 16% 最大生命
-      MAX_BOSS_HIT_HP_RATIO: 0.22, // Boss 单次伤害上限 22% 最大生命
+      MAX_BOSS_FIGHT_MOB_HIT_HP_RATIO: 0.12, // v2.23 P0-2：Boss 战期间小怪接触伤害封顶 12%，杜绝杂兵单次伤害高于 Boss
+      MAX_BOSS_HIT_HP_RATIO: 0.14, // v2.23 P0-2：Boss 接触/冲锋单次伤害硬封顶 14% 最大生命（治伤害尖峰）
+      MAX_BOSS_PROJECTILE_HP_RATIO: 0.10, // v2.23 P0-2：Boss 远程暗影弹幕单发上限 10% 最大生命
       HIT_FLASH_DURATION: 0.18, // 短暂闪红时长（秒）
       INVULN_BLINK_FREQ: 34, // 无敌帧闪烁频率
       INVULN_MIN_ALPHA: 0.46,
@@ -1342,7 +1355,7 @@
         level: 15,
         name: '圣尊橘神',
         spriteKey: 'cat_lv15',
-        renderHeight: 92,
+        renderHeight: 106,
         bannerSubtitle: '终极形态降临！金翼神光震慑全场'
       }
     ],
@@ -1471,7 +1484,7 @@
         },
         cat_lv15: {
           path: 'assets/sprites/cat_lv15.png',
-          drawSize: 104, // v2.16 P1-4：圣尊橘神收紧至 104，不再盖住弹幕与周边怪
+          drawSize: 118, // v2.23 P1-3：Lv.15 战神终阶立绘增至 118 + 暗底光晕垫层防怪潮压制（受击盒仍严锁 22px）
           anchorY: 0.92,
           bakeFrameSize: 160,
           idleFrame: 0,
@@ -1537,19 +1550,42 @@
       ASCEND_GLOW_ALPHA: 0.34
     },
 
-    // 经验豆掉落、磁吸拾取、超 40 颗批量 15 合 1 飞吸与升级曲线配置（v2.1：保留 Lv.1->4 极速爽感，Lv.5 起拉高约 40%，终局稳在 Lv.12~13 显著减少弹窗打断）
+    // 经验豆掉落、磁吸拾取、自动合豆飞吸与升级曲线配置（v2.23 P0-3：Lv.15 累计门槛由 5350 校准至 2550，辅以定期全图收豆与 Boss 前追赶，强/弱手单局 98~138s 均稳进 Lv.15 终阶）
     EXP: {
       START_LEVEL: 1,
-      // v2.13：前 3 级门槛微降至 8/18/34 确保新档稳稳在前 30 秒内完成首升，Lv.4 起保中后期平滑节奏
-      LEVEL_THRESHOLDS: [8, 18, 34, 84, 136, 192, 258, 336, 424, 524, 636, 760, 896, 1044, 1204, 1376, 1560],
-      GROWTH_BASE_INCREMENT: 185,
-      GROWTH_EXTRA_PER_LEVEL: 18,
+      // 累计门槛：Lv.5=106(~32s) / Lv.10=870(~76s) / Lv.15=2550(~98~135s 稳在 Boss 战前化身终阶战神) / Lv.16+=平缓收口
+      LEVEL_THRESHOLDS: [8, 18, 30, 50, 82, 114, 148, 188, 232, 274, 310, 344, 368, 384, 520, 680, 860],
+      GROWTH_BASE_INCREMENT: 210,
+      GROWTH_EXTRA_PER_LEVEL: 30,
 
-      // 地面经验豆硬上限、超 40 颗批量合并最远 15 颗为高价值金晶飞吸向主角（彻底消除 70 颗满地堆积）
+      // 地面经验豆硬上限、超 26 颗批量合并飞吸 + 每 34s 全图磁吸清扫 + Boss 前追赶，彻底治走位风筝漏豆导致升不到 Lv.15
       MAX_GROUND_GEMS: 120,
-      AUTO_VACUUM_TRIGGER_COUNT: 40, // 地面豆子超 40 颗即触发远端批量合豆飞吸
-      AUTO_VACUUM_MERGE_BATCH: 15, // 单次将最远的 15 颗经验豆合并为 1 颗高价值大金晶直接飞向主角
-      AUTO_VACUUM_COOLDOWN: 0.25,
+      AUTO_VACUUM_TRIGGER_COUNT: 26, // 地面豆子超 26 颗即触发远端批量合豆飞吸
+      AUTO_VACUUM_MERGE_BATCH: 14, // 单次将最远的 14 颗经验豆合并为 1 颗高价值大金晶直接飞向主角
+      AUTO_VACUUM_COOLDOWN: 0.22,
+      PERIODIC_SWEEP_INTERVAL: 34, // 每 34 秒全图自动磁吸清扫一次散落经验豆，防走位风筝漏经验
+      PREBOSS_CATCHUP: {
+        ENABLED: true,
+        START_ELAPSED: 105, // 105s 起若仍未达 Lv.15，开启温和经验追赶，确保每局 Boss 战前稳定化身终阶
+        TARGET_LEVEL: 15,
+        EXP_MULT: 1.45
+      },
+      // v2.23 P0-3：时间进度托底经验稳态（治「经验曲线太敏感」：强手不受影响，走位风筝/低击杀手落后进度时提升豆子价值并每 12s 自动飞来一颗灵气金晶，确保强弱手 100% 在 98~138s 进 Lv.15）
+      PACE_FLOOR: {
+        ENABLED: true,
+        CHECK_INTERVAL: 11.5, // 每 11.5s 检查是否落后当前时间段目标等级
+        CRYSTAL_EXP_RATIO: 0.52, // 落后进度时飞来一颗高值灵气金晶（补足当前门槛 52% 经验，且绝不超前）
+        BEHIND_GEM_MULT_PER_LV: 0.28, // 每落后 1 级，地面经验豆收益 +28%（封顶 2.4x）
+        MAX_BEHIND_GEM_MULT: 2.40,
+        MILESTONES: [
+          { time: 30, level: 4 },
+          { time: 50, level: 6 },
+          { time: 72, level: 9 },
+          { time: 94, level: 12 },
+          { time: 114, level: 14 },
+          { time: 130, level: 15 }
+        ]
+      },
       MERGE_TRIGGER_COUNT: 75,
       MERGE_BATCH_SIZE: 5,
       DROP_SCATTER_RADIUS: 10,
@@ -1605,7 +1641,8 @@
 
     // 周期性掉落奇遇宝箱（每 DROP_INTERVAL 秒就绪，击杀下一只怪原地掉落，靠近拾取免费三选一；支持每局 1 次模拟广告刷新）
     CHEST: {
-      DROP_INTERVAL: 50, // v2.14：宝箱就绪间隔 50s（配精英掉箱上限 2 个，单局总宝箱稳控 4~5 个不刷屏）
+      DROP_INTERVAL: 72, // v2.23 P1-1：宝箱就绪间隔 72s（配精英掉箱上限 1 个，单局稳定 2~3 箱，总弹窗稳控 7~9 次）
+      BONUS_EXP_RATIO: 0.18, // 拾取奇遇宝箱附赠当前升级门槛 18% 经验，助力稳定冲击 Lv.15 终阶
       MAX_ACTIVE_CHESTS: 2, // 同屏最多同时存在 2 个未拾取宝箱
       MAX_REROLLS_PER_RUN: 1, // 每局限 1 次模拟激励刷新宝箱三选一
       REROLL_AD_DURATION: 0.5, // 模拟广告加载耗时（秒）
@@ -2375,9 +2412,18 @@
       VFX_DIM_ALPHA_MULT: 0.58, // v2.18：Boss 位于第 6 层天然压过地面特效，温和降至 0.58 兼顾清晰度与 Boss 轮廓
       RADIUS: 42,
       SPEED_P1: 90,
-      SPEED_P2: 114,
-      CONTACT_DAMAGE: 17,
+      SPEED_P2: 106,
+      CONTACT_DAMAGE: 13,
       EXP_VALUE: 25,
+      // v2.23 P0-2：Boss 战滑动窗口爆发伤害保护（3.6s 内掉血超 24% 后减伤 50%、硬封顶 34%，受击同步清 78px 重叠弹幕防连段瞬秒）
+      BURST_DAMAGE_GUARD: {
+        ENABLED: true,
+        WINDOW_SECONDS: 3.6,
+        SOFT_CAP_HP_RATIO: 0.24,
+        HARD_CAP_HP_RATIO: 0.34,
+        SOFT_MITIGATION_MULT: 0.50,
+        HIT_PROJECTILE_CLEAR_RADIUS: 78
+      },
       KNOCKBACK_RESIST: 0.14,
       ANIM_FREQ: 5.2,
       BOB_AMP: 3.4,
@@ -2398,7 +2444,7 @@
       CHARGE: {
         INITIAL_COOLDOWN: 2.0,
         COOLDOWN_P1: 4.0,
-        COOLDOWN_P2: 3.35, // 原 2.85s -> 3.35s（二阶段连续冲锋频率下调约 15%）
+        COOLDOWN_P2: 3.65, // v2.23 P0-2：二阶段冲锋节奏略放缓至 3.65s，避免连环冲锋伤害尖峰
         MIN_TRIGGER_RANGE: 55,
         TRIGGER_RANGE: 440,
         WINDUP_DURATION: 1.10, // 原 0.95s -> 1.10s（红线冲锋蓄力预警时长 +0.15s）
@@ -2420,23 +2466,23 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
       },
 
-      // v2.16 P1-2：关底 Boss 远程暗影弹幕（一阶段 3 发扇形 + 二阶段 5 发含轻追踪暗影矢，目标 Boss 战掉 20~30% 血治零掉血三星）
+      // v2.23 P0-2：关底 Boss 远程暗影弹幕校准（降单发尖峰至 7 基础伤 + 10% 上限，保留走位压迫并杜绝连段暴毙）
       PROJECTILES: {
         ENABLED: true,
-        INITIAL_COOLDOWN: 3.0,
-        COOLDOWN_P1: 4.6,
-        COOLDOWN_P2: 3.8,
+        INITIAL_COOLDOWN: 3.2,
+        COOLDOWN_P1: 4.8,
+        COOLDOWN_P2: 4.2,
         VOLLEY_COUNT_P1: 3,
         VOLLEY_COUNT_P2: 5,
-        FAN_SPREAD_RAD: 0.36,
-        SPEED_P1: 205,
-        SPEED_P2: 230,
-        HOMING_TURN_RATE: 1.10,
-        HOMING_DURATION: 1.15,
+        FAN_SPREAD_RAD: 0.38,
+        SPEED_P1: 198,
+        SPEED_P2: 222,
+        HOMING_TURN_RATE: 1.05,
+        HOMING_DURATION: 1.05,
         RADIUS: 9.0,
         LIFE_SECONDS: 3.6,
-        BASE_DAMAGE: 9,
-        STAGE_DAMAGE_STEP: 0.04,
+        BASE_DAMAGE: 7,
+        STAGE_DAMAGE_STEP: 0.03,
         CORE_COLOR: '#FFF2F8',
         MID_COLOR: '#FF4B8B',
         RING_COLOR: '#FFD866',
@@ -2557,6 +2603,7 @@
     REVIVE: {
       MAX_USES: 1,
       HP_RESTORE_RATIO: 0.50, // P0-2：复活恢复 50% 最大生命（选清怪+3s无敌，不做无脑满血重置）
+      INPUT_GUARD_SECONDS: 0.50, // v2.23 P2：复活弹窗弹出前 0.50s 禁误触，防残血操作瞬间误点放弃复活
       CLEAR_MOBS_ENABLED: true,
       POST_REVIVE_MODAL_LOCK_SECONDS: 5.0, // P0-1：复活后 5 秒内禁止弹出任何宝箱/升级窗
       AD_LOAD_DURATION: 0.5, // 点击后模拟 0.5 秒加载
@@ -3287,11 +3334,11 @@
       BOSS_CATCHUP_RATIO_THRESHOLD: 0.72, // Boss 战小怪低于目标 72% 即加速补刷，杜绝空场
       BOSS_CATCHUP_RATE_MULT: 1.9,
       REPOSITION_DISTANCE: 860,
-      // 前 60 秒普通小怪经验豆掉率保持 100% 保前期爽感与前 30s 首升，60 秒后随 40+ 高密度怪潮温和收敛至 65% → 55% 稳控终局等级 Lv.13~15
+      // v2.23 P0-3：稳定中后期经验豆产出（100% -> 85% -> 78%），配合 2102 门槛与定期全图收豆，确保每局必进 Lv.15 终阶
       SWARM_GEM_DROP_TIMELINE: [
         { time: 0, chance: 1.00 },
-        { time: 60, chance: 0.65 },
-        { time: 120, chance: 0.55 }
+        { time: 60, chance: 0.85 },
+        { time: 120, chance: 0.78 }
       ],
       TIMELINE: [
         { time: 0, targetCount: 10, spawnRate: 2.6, weights: { swarm: 0.96, tank: 0.02, charger: 0.02 } },

@@ -573,12 +573,26 @@
               silC.height = oh;
               var sctx = silC.getContext('2d');
               if (sctx) {
+                var isLv15Slot = (slot.tierIdx || 0) >= 3 || slot.key === 'cat_lv15';
+                var off = Math.max(2, Math.round(slot.frameW * (isLv15Slot ? 0.036 : 0.032)));
+                var dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-0.72, -0.72], [0.72, -0.72], [-0.72, 0.72], [0.72, 0.72]];
+                // v2.23 P1-3：Lv.15 终阶额外烘焙一层深色高对比外框 + 亮金内边，无论怪潮多密或技能多亮都一秒立现
+                if (isLv15Slot) {
+                  var darkOff = off + 2;
+                  sctx.drawImage(baseHeroSource, 0, 0);
+                  sctx.globalCompositeOperation = 'source-in';
+                  sctx.fillStyle = '#12091E';
+                  sctx.fillRect(0, 0, ow, oh);
+                  for (var ddi = 0; ddi < dirs.length; ddi++) {
+                    octx.drawImage(silC, dirs[ddi][0] * darkOff, dirs[ddi][1] * darkOff);
+                  }
+                  sctx.globalCompositeOperation = 'source-over';
+                  sctx.clearRect(0, 0, ow, oh);
+                }
                 sctx.drawImage(baseHeroSource, 0, 0);
                 sctx.globalCompositeOperation = 'source-in';
                 sctx.fillStyle = '#FFF6CE';
                 sctx.fillRect(0, 0, ow, oh);
-                var off = Math.max(2, Math.round(slot.frameW * 0.032));
-                var dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-0.72, -0.72], [0.72, -0.72], [-0.72, 0.72], [0.72, 0.72]];
                 for (var di = 0; di < dirs.length; di++) {
                   octx.drawImage(silC, dirs[di][0] * off, dirs[di][1] * off);
                 }

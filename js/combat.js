@@ -54,6 +54,17 @@
   var highDensityMode = false;
   var combatFrameId = 0;
 
+  // v2.23 预分配零 GC 受击滑窗与定期收豆计时（防 Boss 伤害尖峰 + 稳定 Lv.15 经验获取 + 飘字避让主角脸部）
+  var HURT_WINDOW_SLOTS = 8;
+  var playerHurtTimes = new Float32Array(HURT_WINDOW_SLOTS);
+  var playerHurtAmounts = new Float32Array(HURT_WINDOW_SLOTS);
+  var playerHurtHead = 0;
+  var gemPeriodicSweepTimer = 0;
+  var paceFloorCheckTimer = 0;
+  var lastFramePlayerX = 0;
+  var lastFramePlayerY = 0;
+  var lastFramePlayerStageIdx = 0;
+
   // 预分配复用缓冲，确保主循环零 GC 分配
   var waveSample = {
     targetCount: 20,
@@ -542,9 +553,9 @@
       var dy = bp.y - p.y;
       var hitR = hurtR + bp.radius;
       if (dx * dx + dy * dy <= hitR * hitR) {
-        var didHit = applyPlayerDamage(bp.damage, state, true);
-        if (didHit && state.boss) {
-          state.boss.playerDamageTaken = (state.boss.playerDamageTaken || 0) + bp.damage;
+        var actualProjDmg = applyPlayerDamage(bp.damage, state, 'boss_projectile');
+        if (actualProjDmg > 0 && state.boss) {
+          state.boss.playerDamageTaken = (state.boss.playerDamageTaken || 0) + actualProjDmg;
         }
         spawnSparkBurst(bp.x, bp.y, 5, bpCfg.MID_COLOR || '#FF4B8B', 75, 175, true);
         bossProjectilePool.release(bp);
@@ -1075,8 +1086,25 @@
     var dirX = sideSign ? (sideSign > 0 ? 1 : -1) : (Math.random() < 0.5 ? -1 : 1);
     var driftSpeed = dtCfg.DRIFT_VX_MIN + Math.random() * (dtCfg.DRIFT_VX_MAX - dtCfg.DRIFT_VX_MIN);
 
-    ft.x = x + dirX * (4 + Math.random() * 6);
-    ft.y = y;
+    var outX = x + dirX * (4 + Math.random() * 6);
+    var outY = y;
+    // v2.23 P1-3：普通/暴击伤害飘字避让主角立绘上半身安全区，防止跳字盖住 Lv.15 战神终阶本体
+    if (k === 'normal' || k === 'crit') {
+      var safeCenterY = lastFramePlayerY - (lastFramePlayerStageIdx >= 3 ? 34 : 24);
+      var safeR = lastFramePlayerStageIdx >= 3 ? 62 : 44;
+      var sdx = outX - lastFramePlayerX;
+      var sdy = outY - safeCenterY;
+      var sdSq = sdx * sdx + sdy * sdy;
+      if (sdSq < safeR * safeR) {
+        var sd = sdSq > 0.01 ? Math.sqrt(sdSq) : 1;
+        var nxS = sdSq > 0.01 ? sdx / sd : dirX;
+        var nyS = sdSq > 0.01 ? sdy / sd : -0.35;
+        outX = lastFramePlayerX + nxS * (safeR + 4);
+        outY = safeCenterY + nyS * (safeR + 4);
+      }
+    }
+    ft.x = outX;
+    ft.y = outY;
     ft.vx = dirX * driftSpeed;
     ft.text = text;
     ft.kind = k;
@@ -1502,7 +1530,10 @@
     spawnSparkBurst(player.x, player.y, evoCfg.SPARK_COUNT, evoCfg.SPARK_COLOR, 140, 340);
     triggerScreenShake(state, evoCfg.SHAKE_INTENSITY, evoCfg.SHAKE_DURATION);
 
-    var kbRSq = evoCfg.KNOCKBACK_RADIUS * evoCfg.KNOCKBACK_RADIUS;
+    var isLv15Evo = targetIdx >= 3;
+    var evoKbR = evoCfg.KNOCKBACK_RADIUS * (isLv15Evo ? 1.35 : 1.0);
+    var evoKbSpd = evoCfg.KNOCKBACK_SPEED * (isLv15Evo ? 1.25 : 1.0);
+    var kbRSq = evoKbR * evoKbR;
     var items = enemyPool.items;
     for (var i = 0; i < enemyPool.activeCount; i++) {
       var e = items[i];
@@ -1516,7 +1547,7 @@
         var dist = dSq > 0.0001 ? Math.sqrt(dSq) : 0;
         var outX = dist > 0 ? dx / dist : Math.cos(e.id * GOLDEN_ANGLE);
         var outY = dist > 0 ? dy / dist : Math.sin(e.id * GOLDEN_ANGLE);
-        var impulse = evoCfg.KNOCKBACK_SPEED * e.knockbackResist;
+        var impulse = evoKbSpd * e.knockbackResist;
         e.knockVx += outX * impulse;
         e.knockVy += outY * impulse;
       }
@@ -1528,9 +1559,48 @@
     return true;
   }
 
+  function getPaceFloorTargetLevel(elapsed) {
+    var pf = Game.CONFIG.EXP && Game.CONFIG.EXP.PACE_FLOOR;
+    if (!pf || !pf.ENABLED || !pf.MILESTONES || !pf.MILESTONES.length) {
+      return 1;
+    }
+    var ms = pf.MILESTONES;
+    var tgt = 1;
+    for (var i = 0; i < ms.length; i++) {
+      if (elapsed >= ms[i].time) {
+        tgt = ms[i].level;
+      } else {
+        break;
+      }
+    }
+    return tgt;
+  }
+
   function grantPlayerExp(amount, state) {
     var prog = state.progression;
-    prog.exp += amount;
+    var gain = amount;
+    // v2.23 P0-3：时间进度稳态补偿（仅在落后当前时间段目标等级时温和加成，强手零溢出，弱手/风筝手稳进 Lv.15）
+    var pf = Game.CONFIG.EXP && Game.CONFIG.EXP.PACE_FLOOR;
+    var elapsedNow = (state && state.elapsedTime) || 0;
+    if (pf && pf.ENABLED && gain > 0) {
+      var targetLv = getPaceFloorTargetLevel(elapsedNow);
+      if (prog.level < targetLv) {
+        var behind = targetLv - prog.level;
+        var pMult = Math.min(pf.MAX_BEHIND_GEM_MULT || 2.4, 1 + behind * (pf.BEHIND_GEM_MULT_PER_LV || 0.28));
+        gain = Math.max(gain + 1, Math.round(gain * pMult));
+      }
+    }
+    var catchup = Game.CONFIG.EXP && Game.CONFIG.EXP.PREBOSS_CATCHUP;
+    if (
+      catchup &&
+      catchup.ENABLED &&
+      gain > 0 &&
+      elapsedNow >= (catchup.START_ELAPSED || 105) &&
+      prog.level < (catchup.TARGET_LEVEL || 15)
+    ) {
+      gain = Math.max(gain + 1, Math.round(gain * (catchup.EXP_MULT || 1.45)));
+    }
+    prog.exp += gain;
 
     while (prog.exp >= prog.expToNext) {
       prog.exp -= prog.expToNext;
@@ -1539,6 +1609,30 @@
       prog.pendingLevelUps += 1;
       checkAndTriggerEvolution(state);
     }
+  }
+
+  function triggerFullScreenGemSweep(playerX, playerY) {
+    if (!expGemPool || expGemPool.activeCount === 0) {
+      return 0;
+    }
+    var expCfg = Game.CONFIG.EXP;
+    var items = expGemPool.items;
+    var pulled = 0;
+    var basePull = Math.max((expCfg && expCfg.PULL_INITIAL_SPEED) || 250, 480);
+    for (var i = 0; i < expGemPool.activeCount; i++) {
+      var g = items[i];
+      if (!g.active || g.magnetState === GEM_STATE.PULL) {
+        continue;
+      }
+      g.magnetState = GEM_STATE.PULL;
+      g.magnetTimer = 0;
+      g.pullSpeed = basePull;
+      pulled += 1;
+    }
+    if (pulled > 0) {
+      spawnSparkBurst(playerX, playerY, 6, '#FFE078', 55, 135);
+    }
+    return pulled;
   }
 
   var gemAutoVacuumCooldown = 0;
@@ -1686,15 +1780,47 @@
       }
     }
 
-    // 地面经验豆超过 40 颗（移动端/低帧提前至 24 颗）时，批量合并最远 15 颗飞吸向主角，降低真机 drawImage 开销
+    // 地面经验豆超过 26 颗（移动端/低帧提前至 18 颗）时，批量合并最远 14 颗飞吸向主角，降低真机 drawImage 开销且杜绝风筝漏经验
     var guardExp = Game.CONFIG.PERF_GUARD || {};
     var isMobOrLowExp = !!(lowPerfMode || severeLowFpsMode || (state && state.perf && state.perf.isMobile));
     var vacuumTrigger = isMobOrLowExp
-      ? (guardExp.MOBILE_GEM_VACUUM_TRIGGER || 24)
-      : (expCfg.AUTO_VACUUM_TRIGGER_COUNT || 40);
+      ? Math.min(guardExp.MOBILE_GEM_VACUUM_TRIGGER || 24, 18)
+      : (expCfg.AUTO_VACUUM_TRIGGER_COUNT || 26);
     if (expGemPool.activeCount > vacuumTrigger && gemAutoVacuumCooldown <= 0) {
       triggerDistantGemVacuum(player.x, player.y, expCfg);
-      gemAutoVacuumCooldown = expCfg.AUTO_VACUUM_COOLDOWN || 0.25;
+      gemAutoVacuumCooldown = expCfg.AUTO_VACUUM_COOLDOWN || 0.22;
+    }
+
+    // v2.23 P0-3：每 34 秒全图自动磁吸清扫散落经验豆，彻底治风筝漏豆导致两局到不了 Lv.15
+    var sweepInterval = expCfg.PERIODIC_SWEEP_INTERVAL || 34;
+    if (sweepInterval > 0) {
+      gemPeriodicSweepTimer += dt;
+      if (gemPeriodicSweepTimer >= sweepInterval) {
+        gemPeriodicSweepTimer -= sweepInterval;
+        triggerFullScreenGemSweep(player.x, player.y);
+      }
+    }
+
+    // v2.23 P0-3：落后时间进度表时定期从外围飞来一颗灵气金晶，消除低击杀/大风筝玩法的经验断崖（达标后不触发）
+    var pfCfg = expCfg.PACE_FLOOR;
+    if (pfCfg && pfCfg.ENABLED && state && state.progression && state.combat && state.combat.killCount > 0) {
+      var pfInt = pfCfg.CHECK_INTERVAL || 11.5;
+      paceFloorCheckTimer += dt;
+      if (paceFloorCheckTimer >= pfInt) {
+        paceFloorCheckTimer -= pfInt;
+        var tgtLvNow = getPaceFloorTargetLevel(state.elapsedTime || 0);
+        if (state.progression.level < tgtLvNow) {
+          var crystalVal = Math.max(12, Math.round((state.progression.expToNext || 100) * (pfCfg.CRYSTAL_EXP_RATIO || 0.52)));
+          var cAng = Math.random() * TWO_PI;
+          var cGem = spawnExpGem(player.x + Math.cos(cAng) * 140, player.y + Math.sin(cAng) * 140, crystalVal, player.x, player.y);
+          if (cGem) {
+            cGem.tier = 3;
+            cGem.magnetState = GEM_STATE.PULL;
+            cGem.magnetTimer = 0;
+            cGem.pullSpeed = 540;
+          }
+        }
+      }
     }
 
     // 兜底保护：若极短时间内仍超过 75 颗，再合并 1 组远处普通豆
@@ -1834,6 +1960,10 @@
     spawnSparkBurst(player.x, player.y, cCfg.SPARK_COUNT, chestKind === 'weapon_rescue' ? '#FF9838' : cCfg.SPARK_COLOR, 110, 290);
     if (Game.Audio && Game.Audio.playChestPickup) {
       Game.Audio.playChestPickup();
+    }
+    if (cCfg && cCfg.BONUS_EXP_RATIO > 0 && state.progression && state.progression.expToNext > 0) {
+      var bonusExp = Math.max(8, Math.round(state.progression.expToNext * cCfg.BONUS_EXP_RATIO));
+      grantPlayerExp(bonusExp, state);
     }
     if (state.chest) {
       if (chestKind === 'weapon_rescue') {
@@ -2123,8 +2253,11 @@
     var stageCfg = getStageConfig(state);
     var bossName = stageCfg.bossName || bossCfg.NAME;
 
-    // 登场瞬间先清场周边贴脸小怪并将场上普通怪压至上限以内
+    // 登场瞬间先清场周边贴脸小怪并将场上普通怪压至上限以内；同步全图吸豆助力临门一脚晋升 Lv.15 战神
     applyBossEntranceCrowdControl(state);
+    if (state.player) {
+      triggerFullScreenGemSweep(state.player.x, state.player.y);
+    }
 
     if (enemyPool.activeCount >= spawnCfg.HARD_CAP) {
       releaseFarthestNormalEnemy(state.player.x, state.player.y);
@@ -2464,9 +2597,12 @@
             state.player.y
           );
           if (bgGem) {
-            bgGem.magnetized = true;
+            bgGem.magnetState = GEM_STATE.PULL;
+            bgGem.magnetTimer = 0;
+            bgGem.pullSpeed = 520;
           }
         }
+        triggerFullScreenGemSweep(state.player.x, state.player.y);
         if (elRw.BONUS_CHEST_ON_ELITE && chestPool && chestPool.activeCount < cfg.CHEST.MAX_ACTIVE_CHESTS) {
           var maxElChests = elRw.MAX_ELITE_CHESTS_PER_RUN !== undefined ? elRw.MAX_ELITE_CHESTS_PER_RUN : 2;
           var curElChests = (state.combat && state.combat.eliteChestsDropped) || 0;
@@ -2945,7 +3081,11 @@
         var tBonS = getTalentMilestoneBonuses(state);
         var fAmt = ((fishCfgS && fishCfgS.HEAL_AMOUNT) || 22) + (tBonS.fishHealBonus || 0);
         var ptnS = spawnPotion(state.player.x + 22, state.player.y - 16, { kind: 'fish', healAmount: fAmt });
-        if (ptnS) ptnS.magnetized = true;
+        if (ptnS) {
+          ptnS.magnetState = GEM_STATE.PULL;
+          ptnS.magnetTimer = 0;
+          ptnS.pullSpeed = 480;
+        }
         state.player.invulnTimer = Math.max(state.player.invulnTimer, ewCfg.MID_WAVE_SUPPLY_SHIELD_SECONDS || 1.5);
         spawnGroundEffect('reviveWave', state.player.x, state.player.y, 130, 0.36);
         spawnFloatingText(state.player.x, state.player.y - 30, '🐟 紧急补给空投！', 'heal', 0, 0);
@@ -2960,7 +3100,11 @@
         var tBonL = getTalentMilestoneBonuses(state);
         var fAmtL = ((fishCfgL && fishCfgL.HEAL_AMOUNT) || 22) + (tBonL.fishHealBonus || 0);
         var ptnL = spawnPotion(state.player.x - 20, state.player.y - 18, { kind: 'fish', healAmount: fAmtL });
-        if (ptnL) ptnL.magnetized = true;
+        if (ptnL) {
+          ptnL.magnetState = GEM_STATE.PULL;
+          ptnL.magnetTimer = 0;
+          ptnL.pullSpeed = 480;
+        }
         state.player.invulnTimer = Math.max(state.player.invulnTimer, ewCfg.LATE_MID_SUPPLY_SHIELD_SECONDS || 1.4);
         spawnGroundEffect('reviveWave', state.player.x, state.player.y, 125, 0.34);
         spawnFloatingText(state.player.x, state.player.y - 30, '🐟 决战前续航补给！', 'heal', 0, 0);
@@ -2985,7 +3129,11 @@
             for (var hfi = 0; hfi < hsCnt; hfi++) {
               var hAng = hfi * Math.PI + 0.6;
               var hPtn = spawnPotion(state.player.x + Math.cos(hAng) * 28, state.player.y + Math.sin(hAng) * 24, { kind: 'fish', healAmount: hsAmt });
-              if (hPtn) hPtn.magnetized = true;
+              if (hPtn) {
+                hPtn.magnetState = GEM_STATE.PULL;
+                hPtn.magnetTimer = 0;
+                hPtn.pullSpeed = 480;
+              }
             }
             state.player.invulnTimer = Math.max(state.player.invulnTimer, hsSup.SHIELD_SECONDS || 1.4);
             spawnGroundEffect('reviveWave', state.player.x, state.player.y, 145, 0.38);
@@ -5286,29 +5434,101 @@
 
   // ---- 怪群 AI（含冲锋怪并发蓄力上限）、减速、击退、防重叠与主角受击结算 ----
 
-  function applyPlayerDamage(damage, state, isBossHit) {
+  function clearNearbyBossProjectiles(cx, cy, radius) {
+    if (!bossProjectilePool || bossProjectilePool.activeCount === 0 || radius <= 0) {
+      return;
+    }
+    var rSq = radius * radius;
+    var items = bossProjectilePool.items;
+    for (var i = bossProjectilePool.activeCount - 1; i >= 0; i--) {
+      var bp = items[i];
+      var dx = bp.x - cx;
+      var dy = bp.y - cy;
+      if (dx * dx + dy * dy <= rSq) {
+        bossProjectilePool.release(bp);
+      }
+    }
+  }
+
+  function resetHurtWindowLog() {
+    for (var i = 0; i < HURT_WINDOW_SLOTS; i++) {
+      playerHurtTimes[i] = -999;
+      playerHurtAmounts[i] = 0;
+    }
+    playerHurtHead = 0;
+  }
+
+  function applyPlayerDamage(damage, state, hitSource) {
     var player = state.player;
     var pCfg = Game.CONFIG.PLAYER;
     var fxCfg = Game.CONFIG.EFFECTS;
 
-    if (player.invulnTimer > 0) {
-      return false;
+    if (!player || player.hp <= 0 || player.invulnTimer > 0) {
+      return 0;
     }
 
-    // v2.8 单次接触伤害硬上限（普通怪 <=16% maxHp，Boss <=22% maxHp），彻底杜绝 90->3 数秒崩盘
-    var capRatio = isBossHit
-      ? (pCfg.MAX_BOSS_HIT_HP_RATIO || 0.22)
-      : (pCfg.MAX_SINGLE_HIT_HP_RATIO || 0.16);
-    var maxSingleHit = Math.max(1, Math.round((player.maxHp || 100) * capRatio));
-    var finalDmg = damage > maxSingleHit ? maxSingleHit : damage;
+    var isBossProj = hitSource === 'boss_projectile';
+    var isBossHit = isBossProj || hitSource === 'boss' || hitSource === true;
+    var bossActiveNow = !!(state.boss && state.boss.active && !state.boss.defeated);
+    var maxHpNow = Math.max(1, player.maxHp || 100);
 
-    player.hp -= finalDmg;
-    if (player.hp < 0) {
-      player.hp = 0;
+    // v2.23 P0-2：单次伤害分级硬上限（平时普通怪 <=16%、Boss 战杂兵 <=12%、Boss 接触/冲锋 <=14%、Boss 暗影弹幕 <=10%）
+    var capRatio = isBossProj
+      ? (pCfg.MAX_BOSS_PROJECTILE_HP_RATIO || 0.10)
+      : (isBossHit
+        ? (pCfg.MAX_BOSS_HIT_HP_RATIO || 0.14)
+        : (bossActiveNow ? (pCfg.MAX_BOSS_FIGHT_MOB_HIT_HP_RATIO || 0.12) : (pCfg.MAX_SINGLE_HIT_HP_RATIO || 0.16)));
+    var maxSingleHit = Math.max(1, Math.round(maxHpNow * capRatio));
+    var finalDmg = Math.max(1, Math.round(damage > maxSingleHit ? maxSingleHit : damage));
+
+    // v2.23 P0-2：Boss 战 3.6 秒滑动窗口爆发伤害保护（防止冲锋+弹幕+小怪连段造成血线尖峰暴毙）
+    var burstCfg = Game.CONFIG.BOSS && Game.CONFIG.BOSS.BURST_DAMAGE_GUARD;
+    var nowSec = (state && state.elapsedTime) || 0;
+    if (bossActiveNow && burstCfg && burstCfg.ENABLED) {
+      var winSec = burstCfg.WINDOW_SECONDS || 3.6;
+      var recentDmg = 0;
+      for (var hi = 0; hi < HURT_WINDOW_SLOTS; hi++) {
+        if (nowSec - playerHurtTimes[hi] <= winSec && playerHurtTimes[hi] >= 0) {
+          recentDmg += playerHurtAmounts[hi];
+        }
+      }
+      var softCap = maxHpNow * (burstCfg.SOFT_CAP_HP_RATIO || 0.24);
+      var hardCap = maxHpNow * (burstCfg.HARD_CAP_HP_RATIO || 0.34);
+      if (recentDmg >= hardCap) {
+        finalDmg = Math.max(1, Math.round(finalDmg * 0.25));
+      } else if (recentDmg + finalDmg > softCap) {
+        var mitMult = burstCfg.SOFT_MITIGATION_MULT || 0.50;
+        var softDmg = Math.max(1, Math.round(finalDmg * mitMult));
+        if (recentDmg + softDmg > hardCap) {
+          softDmg = Math.max(1, Math.round(hardCap - recentDmg));
+        }
+        finalDmg = softDmg;
+      }
+      playerHurtTimes[playerHurtHead] = nowSec;
+      playerHurtAmounts[playerHurtHead] = finalDmg;
+      playerHurtHead = (playerHurtHead + 1) % HURT_WINDOW_SLOTS;
+
+      var hitRatio = finalDmg / maxHpNow;
+      var windowTotalRatio = (recentDmg + finalDmg) / maxHpNow;
+      if (hitRatio > (state.boss.maxSingleHitRatio || 0)) {
+        state.boss.maxSingleHitRatio = Math.round(hitRatio * 1000) / 1000;
+      }
+      if (windowTotalRatio > (state.boss.maxBurstInWindowRatio || 0)) {
+        state.boss.maxBurstInWindowRatio = Math.round(windowTotalRatio * 1000) / 1000;
+      }
     }
+
+    player.hp = Math.max(0, Math.round(player.hp - finalDmg));
     var talentBon = getTalentMilestoneBonuses(state);
-    player.invulnTimer = pCfg.INVULN_DURATION + (talentBon.invulnBonus || 0);
+    var baseInvuln = (isBossHit && pCfg.BOSS_HIT_INVULN_DURATION > 0)
+      ? pCfg.BOSS_HIT_INVULN_DURATION
+      : pCfg.INVULN_DURATION;
+    player.invulnTimer = baseInvuln + (talentBon.invulnBonus || 0);
     player.hitFlashTimer = pCfg.HIT_FLASH_DURATION;
+
+    if (isBossHit && burstCfg && burstCfg.HIT_PROJECTILE_CLEAR_RADIUS > 0) {
+      clearNearbyBossProjectiles(player.x, player.y, burstCfg.HIT_PROJECTILE_CLEAR_RADIUS);
+    }
 
     spawnSparkBurst(
       player.x,
@@ -5318,7 +5538,7 @@
       90,
       195
     );
-    return true;
+    return finalDmg;
   }
 
   function revivePlayer(state) {
@@ -5330,12 +5550,17 @@
       state.revive.usedCount += 1;
     }
 
-    // v2.15 P0-2：复活恢复 50% 血 + 3 秒无敌 + 清怪/清影卫/清冲锋预警/清 Boss 弹幕
+    // v2.23 P1-4：精确整数恢复 50% 最大生命并重置受击滑窗，同步弹出回血飘字确保 HUD 与脚底血条实时对齐
     var restoreRatio = (revCfg.HP_RESTORE_RATIO > 0 && revCfg.HP_RESTORE_RATIO <= 1) ? revCfg.HP_RESTORE_RATIO : 0.50;
-    player.hp = Math.max(1, Math.round(player.maxHp * restoreRatio));
+    var maxHpSafe = Math.max(1, Math.round(player.maxHp || 100));
+    player.maxHp = maxHpSafe;
+    var restoredHp = Math.max(1, Math.min(maxHpSafe, Math.round(maxHpSafe * restoreRatio)));
+    player.hp = restoredHp;
     player.invulnTimer = Math.max(player.invulnTimer || 0, revCfg.INVULN_DURATION);
     player.hitFlashTimer = 0;
+    resetHurtWindowLog();
     clearBossProjectiles();
+    spawnFloatingText(player.x, player.y - 38, '+' + restoredHp + ' 复活回血', 'heal', 0, restoredHp);
 
     // v2.16 P0：第 6~8 关 Boss 前复活开启 16s 承伤平滑过渡 + 补 1 条磁吸小鱼干，确保复活后稳见 Boss
     var revStageNum = (state && state.meta && state.meta.currentStage) || 1;
@@ -5350,7 +5575,11 @@
         state.combat.postReviveBridgeTimer = hsCurveR.POST_REVIVE_BRIDGE_SECONDS || 16.0;
       }
       var revFish = spawnPotion(player.x + 26, player.y - 18, { kind: 'fish', healAmount: 26 });
-      if (revFish) revFish.magnetized = true;
+      if (revFish) {
+        revFish.magnetState = GEM_STATE.PULL;
+        revFish.magnetTimer = 0;
+        revFish.pullSpeed = 480;
+      }
     }
 
     // 播放复活净场扩散波纹与光粒
@@ -5523,9 +5752,9 @@
             contactDmg = Math.max(1, Math.round(contactDmg * p2CfgD.HIGH_STAGE_DAMAGE_MULT));
           }
         }
-        var hitContact = applyPlayerDamage(contactDmg, state, isBoss);
-        if (hitContact && isBoss && state.boss) {
-          state.boss.playerDamageTaken = (state.boss.playerDamageTaken || 0) + contactDmg;
+        var hitContactDmg = applyPlayerDamage(contactDmg, state, isBoss ? 'boss' : 'normal');
+        if (hitContactDmg > 0 && isBoss && state.boss) {
+          state.boss.playerDamageTaken = (state.boss.playerDamageTaken || 0) + hitContactDmg;
         }
       }
 
@@ -5761,7 +5990,9 @@
       var sepVx = pushX * sepCfg.STRENGTH * sepResist;
       var sepVy = pushY * sepCfg.STRENGTH * sepResist;
 
-      var minPlayerDist = e.radius + player.radius + sepCfg.PLAYER_PADDING;
+      // v2.23 P1-3：Lv.15 战神终阶时给普通小怪略增 5px 防堆叠视觉间距（不改 hurtDist 受击判定），防小怪扎堆压住终阶立绘
+      var lv15VisualPad = (!isBoss && lastFramePlayerStageIdx >= 3) ? 5 : 0;
+      var minPlayerDist = e.radius + player.radius + sepCfg.PLAYER_PADDING + lv15VisualPad;
       if (e.aiState !== AI_STATE.DASH && distSqP < minPlayerDist * minPlayerDist) {
         var pOverlap = distP > 0 ? (minPlayerDist - distP) / minPlayerDist : 1;
         var awayX = distP > 0 ? -dirPX : Math.cos(e.id * GOLDEN_ANGLE);
@@ -6679,11 +6910,16 @@
           state.boss.hp = scaledBossHp;
           state.boss.maxHp = scaledBossHp;
           state.boss.playerDamageTaken = 0;
+          state.boss.maxSingleHitRatio = 0;
+          state.boss.maxBurstInWindowRatio = 0;
           state.boss.bannerTitle = '';
           state.boss.bannerSubtitle = '';
           state.boss.bannerTimer = 0;
           state.boss.bannerTone = 'spawn';
         }
+        resetHurtWindowLog();
+        gemPeriodicSweepTimer = 0;
+        paceFloorCheckTimer = 0;
         gemAutoVacuumCooldown = 0;
         highDensityMode = false;
         combatFrameId = 0;
@@ -6731,6 +6967,11 @@
 
     update: function (dt, state) {
       combatFrameId += 1;
+      if (state && state.player) {
+        lastFramePlayerX = state.player.x;
+        lastFramePlayerY = state.player.y;
+        lastFramePlayerStageIdx = (state.evolution && state.evolution.stageIndex) || 0;
+      }
       if (lowHpFishCooldown > 0) {
         lowHpFishCooldown -= dt;
         if (lowHpFishCooldown < 0) lowHpFishCooldown = 0;
@@ -6769,9 +7010,12 @@
       updateEnemyStatusEffects(dt, state);
       updateEnemies(dt, state);
       updateBossProjectiles(dt, state);
-      updateExpGems(dt, state);
-      updatePotions(dt, state);
-      updateChests(dt, state);
+      // v2.23 P1-4：若本帧已致死（hp <= 0），严禁同帧继续拾取药水/经验/宝箱导致「僵尸回血」或复活 HP 错乱
+      if (state.player && state.player.hp > 0) {
+        updateExpGems(dt, state);
+        updatePotions(dt, state);
+        updateChests(dt, state);
+      }
       updateEffects(dt);
       updateHighDensityState(state);
       state.combat.activeEnemyCount = enemyPool.activeCount;

@@ -1353,7 +1353,8 @@
       return false;
     }
 
-    var guardSec = isChained ? (uiQueueCfg.CHAIN_INPUT_GUARD_SECONDS || 0.35) : 0;
+    var openGuardSec = uiQueueCfg.MODAL_OPEN_INPUT_GUARD_SECONDS !== undefined ? uiQueueCfg.MODAL_OPEN_INPUT_GUARD_SECONDS : 0.45;
+    var guardSec = forceOpenNow ? 0 : (isChained ? (uiQueueCfg.CHAIN_INPUT_GUARD_SECONDS || 0.45) : openGuardSec);
 
     // -1. 最高优：Boss 前输出预警空投的【武器强化应急宝箱】（100% 必弹，不受预算封顶）
     if (state.chest && state.chest.weaponRescuePendingOpens > 0) {
@@ -1403,11 +1404,11 @@
       return true;
     }
 
-    // 1. 奇遇宝箱：v2.22 主动拾取即吃即开（CHEST_BYPASS_MODAL_BUDGET 确保持续 100% 弹三选一，绝不被升级冷却或升级预算吞没）
+    // 1. 奇遇宝箱：v2.23 主动拾取即吃即开（CHEST_BYPASS_MODAL_BUDGET 确保 100% 弹三选一，绝不被升级冷却或预算吞没）
     var chestBypassBudget = uiQueueCfg.CHEST_BYPASS_MODAL_BUDGET !== false;
     var chestImmediate = uiQueueCfg.CHEST_IMMEDIATE_ON_PICKUP !== false;
     var chestCooldownOk = forceOpenNow || !state.uiPacing || (state.uiPacing.chestCooldown || 0) <= 0;
-    var maxModals = uiQueueCfg.MAX_MODALS_PER_RUN || 22;
+    var maxModals = uiQueueCfg.MAX_MODALS_PER_RUN || 6;
     var chestBudgetOk = chestBypassBudget || !state.uiStats || (state.uiStats.totalModals || 0) < maxModals;
     if (state.chest && state.chest.pendingOpens > 0 && (chestCooldownOk || chestImmediate && (state.uiPacing.chestCooldown || 0) <= 0)) {
       if (chestBudgetOk) {
@@ -1592,14 +1593,14 @@
     var lastSrc = (state.uiPacing && state.uiPacing.lastModalSource) || '';
     var noChain = uiQueueCfg.NO_CHAIN_CHEST_AND_LEVELUP !== false;
     var sharedCdEnabled = !!uiQueueCfg.SHARED_CHEST_LEVELUP_COOLDOWN;
-    var postCd = uiQueueCfg.POST_MODAL_COOLDOWN_SECONDS || 2.5;
-    var postChestGap = uiQueueCfg.POST_CHEST_MIN_GAP_SECONDS || 0.35;
-    var pacingStartLv = uiQueueCfg.LEVELUP_PACING_START_LEVEL || 5;
+    var postCd = uiQueueCfg.POST_MODAL_COOLDOWN_SECONDS || 4.0;
+    var postChestGap = uiQueueCfg.POST_CHEST_MIN_GAP_SECONDS || 0.45;
+    var pacingStartLv = uiQueueCfg.LEVELUP_PACING_START_LEVEL || 4;
     var lateMergeLv = uiQueueCfg.LATE_MERGE_START_LEVEL || 10;
     var curLvNow = (state.progression && state.progression.level) || 1;
     var tierCooldown = curLvNow >= lateMergeLv
-      ? (uiQueueCfg.LATE_LEVELUP_MIN_INTERVAL_SECONDS || 6.5)
-      : (curLvNow >= pacingStartLv ? (uiQueueCfg.LEVELUP_MIN_INTERVAL_SECONDS || 4.0) : 0);
+      ? (uiQueueCfg.LATE_LEVELUP_MIN_INTERVAL_SECONDS || 21.0)
+      : (curLvNow >= pacingStartLv ? (uiQueueCfg.LEVELUP_MIN_INTERVAL_SECONDS || 14.5) : 0);
 
     // v2.22：解绑奇遇宝箱与升级长冷却（吃宝箱即吃即开），仅保 0.35s 防同帧连撞与 2.5s~6.5s 轻缓升级节奏
     if (noChain && state.uiPacing) {
@@ -1643,11 +1644,7 @@
       return;
     }
     var maxRev = (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.MAX_USES) || 1;
-    var maxAdRev = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
-    if (
-      (state.revive && state.revive.usedCount >= maxRev) ||
-      (state.combat && (state.combat.rewardedAdsUsed || 0) >= maxAdRev)
-    ) {
+    if (state.revive && state.revive.usedCount >= maxRev) {
       if (Game.UI) Game.UI.hideReviveModal();
       enterResult(false, 'defeat');
       return;
@@ -1658,7 +1655,7 @@
     if (Game.Combat) {
       Game.Combat.revivePlayer(state);
     }
-    // v2.15 P0-1：复活后 5 秒硬禁弹，直接回归战斗（彻底修复活后立即弹宝箱/升级 bug）
+    // v2.23 P1-4：先恢复状态再同步 HUD 血条（强制绕过脏缓存）并立刻重绘 Canvas 脚底血条，彻底根治复活 HP 显示滞后/错乱
     var uiQueueCfgR = Game.CONFIG.UI_QUEUE || {};
     var revLockSec = uiQueueCfgR.POST_REVIVE_MODAL_LOCK_SECONDS ||
       (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.POST_REVIVE_MODAL_LOCK_SECONDS) ||
@@ -1671,14 +1668,21 @@
     if (state.uiStats) {
       state.uiStats.lastReviveElapsed = state.elapsedTime || 0;
     }
-    if (Game.UI) {
-      Game.UI.hideReviveModal();
-      Game.UI.forceRefresh(state);
-    }
     if (Game.Input) {
       Game.Input.reset();
     }
     setPauseState(false, '');
+    if (Game.UI) {
+      Game.UI.hideReviveModal();
+      if (Game.UI.forceSyncHp) {
+        Game.UI.forceSyncHp(state);
+      }
+      Game.UI.forceRefresh(state);
+    }
+    if (Game.Renderer && Game.Renderer.render) {
+      Game.Renderer.render(state);
+      canvasNeedsRedraw = false;
+    }
   }
 
   function handleDeclineRevive() {
@@ -3087,6 +3091,9 @@
       phase: b.phase || 1,
       exposeTimer: b.exposeTimer || 0,
       executeTriggered: !!b.executeTriggered,
+      playerDamageTaken: b.playerDamageTaken || 0,
+      maxSingleHitRatio: b.maxSingleHitRatio || 0,
+      maxBurstInWindowRatio: b.maxBurstInWindowRatio || 0,
       phaseLog: Array.isArray(b.phaseLog) ? b.phaseLog.slice() : []
     };
   }
