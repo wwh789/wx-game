@@ -211,7 +211,7 @@
     }
   }
 
-  // ---- v2.26 全 10 关程序化场景装饰离屏图章烘焙器（零新增位图、零 shadowBlur、切关立即回收） ----
+  // ---- v2.26.1 纯 90° 正俯视贴地融合装饰烘焙器（严采原地砖暗调色阶 + 边缘羽化 + 石材颗粒 + 零直立穿模 + 360px 稀疏不互叠） ----
   function releaseStageDecorAtlas() {
     if (!stageDecorAtlas) {
       return;
@@ -243,597 +243,390 @@
     return { canvas: cv, ctx: sc, w: w, h: h };
   }
 
-  function drawSoftShadow(sc, cx, cy, rx, ry, alpha) {
+  function drawCarvedPath(sc, traceFn, hiCol, lw) {
     sc.save();
-    sc.fillStyle = 'rgba(4, 6, 12, ' + (alpha !== undefined ? alpha : 0.34) + ')';
+    sc.lineCap = 'round';
+    sc.lineJoin = 'round';
+    sc.strokeStyle = 'rgba(6, 7, 12, 0.62)';
+    sc.lineWidth = (lw || 2.0) + 1.0;
     sc.beginPath();
-    sc.ellipse(cx, cy, rx, ry, 0, 0, TWO_PI);
-    sc.fill();
+    traceFn(sc, 0, 0);
+    sc.stroke();
+
+    sc.strokeStyle = hiCol || 'rgba(130, 140, 160, 0.36)';
+    sc.globalAlpha = 0.38;
+    sc.lineWidth = Math.max(1.0, (lw || 2.0) * 0.55);
+    sc.beginPath();
+    traceFn(sc, -0.9, -0.9);
+    sc.stroke();
     sc.restore();
   }
 
-  function drawPoly(sc, pts, fillCol, strokeCol, lw) {
-    if (!pts || pts.length < 3) return;
-    sc.beginPath();
-    sc.moveTo(pts[0][0], pts[0][1]);
-    for (var i = 1; i < pts.length; i++) {
-      sc.lineTo(pts[i][0], pts[i][1]);
+  function applyPaintedStoneFinish(sc, w, h, p, seed) {
+    if (!sc) return;
+    // 1. 仅在已绘像素内部叠加微细手绘石材颗粒噪点（与 tile_lv1..10.png 手绘粗粝肌理融合）
+    sc.save();
+    sc.globalCompositeOperation = 'source-atop';
+    var rng = (seed * 1103515245 + 12345) >>> 0;
+    var count = Math.floor((w * h) / 210);
+    for (var i = 0; i < count; i++) {
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      var gx = (rng >>> 16) % w;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      var gy = (rng >>> 16) % h;
+      var isLight = (rng & 1) === 0;
+      sc.fillStyle = isLight ? (p.tileAcc || '#585A66') : 'rgba(6, 7, 12, 0.42)';
+      sc.globalAlpha = isLight ? 0.16 : 0.22;
+      sc.fillRect(gx, gy, 2, 2);
     }
-    sc.closePath();
-    if (fillCol) {
-      sc.fillStyle = fillCol;
-      sc.fill();
-    }
-    if (strokeCol) {
-      sc.strokeStyle = strokeCol;
-      sc.lineWidth = lw || 1.4;
-      sc.stroke();
+    sc.restore();
+
+    // 2. 柔化外缘羽化，杜绝生硬矢量剪贴边
+    if (sc.createRadialGradient) {
+      var cx = w * 0.5;
+      var cy = h * 0.5;
+      var maxR = Math.min(w, h) * 0.49;
+      var mask = sc.createRadialGradient(cx, cy, maxR * 0.54, cx, cy, maxR);
+      mask.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      mask.addColorStop(0.76, 'rgba(255, 255, 255, 0.84)');
+      mask.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      sc.save();
+      sc.globalCompositeOperation = 'destination-in';
+      sc.fillStyle = mask;
+      sc.fillRect(0, 0, w, h);
+      sc.restore();
     }
   }
 
-  function bakeGroundDecalA(p) {
-    var s = createDecorSurface(144, 108);
+  function bakeFloorInlay(p) {
+    var w = 152;
+    var h = 152;
+    var s = createDecorSurface(w, h);
     var sc = s.ctx;
     if (!sc) return s.canvas;
-    var st = p.groundStyle || 'arena_stone';
-    var cx = 72;
-    var cy = 54;
-    if (st === 'arena_stone') {
-      drawPoly(sc, [[22, 46], [56, 26], [96, 32], [86, 62], [38, 68]], p.stoneDark, p.stoneLight, 1.2);
-      drawPoly(sc, [[78, 52], [116, 40], [128, 68], [94, 82], [70, 72]], p.stoneBase, p.stoneLight, 1.1);
-      drawPoly(sc, [[34, 68], [66, 64], [74, 86], [42, 88]], p.stoneBase, p.stoneDark, 1.0);
-      sc.strokeStyle = 'rgba(10, 14, 22, 0.58)';
-      sc.lineWidth = 1.5;
-      sc.beginPath();
-      sc.moveTo(46, 38); sc.lineTo(64, 48); sc.lineTo(58, 61);
-      sc.moveTo(92, 54); sc.lineTo(108, 64);
-      sc.stroke();
-      sc.fillStyle = p.foliageMain;
-      sc.globalAlpha = 0.65;
-      sc.beginPath(); sc.ellipse(42, 65, 11, 6, -0.2, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.ellipse(84, 52, 9, 5, 0.3, 0, TWO_PI); sc.fill();
-    } else if (st === 'corridor_slab') {
-      sc.fillStyle = p.stoneDark;
-      sc.strokeStyle = p.stoneLight;
-      sc.lineWidth = 1.1;
-      sc.fillRect(18, 28, 48, 24); sc.strokeRect(18, 28, 48, 24);
-      sc.fillRect(70, 28, 52, 24); sc.strokeRect(70, 28, 52, 24);
-      sc.fillRect(32, 56, 56, 24); sc.strokeRect(32, 56, 56, 24);
-      sc.fillStyle = p.accentWarm;
-      sc.globalAlpha = 0.62;
-      var leaves = [[36, 44, -0.4], [86, 42, 0.5], [64, 68, -0.3], [108, 66, 0.7], [48, 72, 0.2]];
-      for (var li = 0; li < leaves.length; li++) {
-        sc.beginPath();
-        sc.ellipse(leaves[li][0], leaves[li][1], 6, 2.6, leaves[li][2], 0, TWO_PI);
-        sc.fill();
-      }
-    } else if (st === 'colosseum_sand') {
-      sc.fillStyle = p.stoneBase;
+    var st = p.inlayStyle || 'arena_ring';
+    var cx = 76;
+    var cy = 76;
+
+    // 贴合原地砖暗色基底的柔化凹陷底盘
+    sc.save();
+    sc.fillStyle = p.tileDark;
+    sc.globalAlpha = 0.48;
+    sc.beginPath();
+    sc.arc(cx, cy, 56, 0, TWO_PI);
+    sc.fill();
+    sc.restore();
+
+    if (st === 'arena_ring') {
+      // S1 暗影竞技场：平嵌石砖古环刻槽 + 缝隙微苔 + 放射裂纹
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 46, 0, TWO_PI);
+      }, p.tileAcc, 2.2);
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 28, 0, TWO_PI);
+      }, p.tileAcc, 1.5);
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.moveTo(cx - 46 + ox, cy + oy); g.lineTo(cx - 28 + ox, cy + oy);
+        g.moveTo(cx + 28 + ox, cy + oy); g.lineTo(cx + 46 + ox, cy + oy);
+        g.moveTo(cx + ox, cy - 46 + oy); g.lineTo(cx + ox, cy - 28 + oy);
+        g.moveTo(cx + ox, cy + 28 + oy); g.lineTo(cx + ox, cy + 46 + oy);
+        g.moveTo(cx + 12 + ox, cy + 16 + oy); g.lineTo(cx + 30 + ox, cy + 32 + oy);
+      }, p.tileAcc, 1.4);
+      sc.fillStyle = p.detailMain;
       sc.globalAlpha = 0.55;
-      sc.beginPath(); sc.ellipse(cx, cy, 56, 34, -0.1, 0, TWO_PI); sc.fill();
-      sc.globalAlpha = 0.85;
-      sc.strokeStyle = p.stoneDark;
-      sc.lineWidth = 3.2;
+      sc.beginPath(); sc.ellipse(cx - 24, cy + 22, 11, 5, 0.5, 0, TWO_PI); sc.fill();
+      sc.beginPath(); sc.ellipse(cx + 26, cy - 18, 9, 4.5, -0.4, 0, TWO_PI); sc.fill();
+    } else if (st === 'corridor_mosaic') {
+      // S2 幽影回廊：平嵌矩形古寺石框 + 四角回纹 + 平躺落瓣
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.rect(cx - 44 + ox, cy - 36 + oy, 88, 72);
+        g.rect(cx - 32 + ox, cy - 24 + oy, 64, 48);
+      }, p.tileAcc, 1.9);
+      sc.fillStyle = p.detailMain;
+      sc.globalAlpha = 0.62;
+      var pet2 = [[54, 62, 0.4], [96, 66, -0.5], [72, 92, 0.2], [86, 84, -0.8]];
+      for (var p2i = 0; p2i < pet2.length; p2i++) {
+        sc.beginPath(); sc.ellipse(pet2[p2i][0], pet2[p2i][1], 5, 2.2, pet2[p2i][2], 0, TWO_PI); sc.fill();
+      }
+    } else if (st === 'colosseum_pit') {
+      // S3 猩红斗兽场：平嵌凹陷沙纹圆阵 + 交叉长矛石刻浮雕
+      sc.fillStyle = p.detailDark;
+      sc.globalAlpha = 0.42;
+      sc.beginPath(); sc.arc(cx, cy, 44, 0, TWO_PI); sc.fill();
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 44, 0, TWO_PI);
+        g.moveTo(cx - 28 + ox, cy - 28 + oy); g.lineTo(cx + 28 + ox, cy + 28 + oy);
+        g.moveTo(cx + 28 + ox, cy - 28 + oy); g.lineTo(cx - 28 + ox, cy + 28 + oy);
+      }, p.tileAcc, 2.0);
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 16, 0, TWO_PI);
+      }, p.detailLight, 1.5);
+    } else if (st === 'crypt_seal') {
+      // S4 翠毒古墓：平嵌古墓封印石刻 + 缝隙微渗暗翡翠苔液
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.moveTo(cx + ox, cy - 42 + oy);
+        g.lineTo(cx + 42 + ox, cy + oy);
+        g.lineTo(cx + ox, cy + 42 + oy);
+        g.lineTo(cx - 42 + ox, cy + oy);
+        g.closePath();
+      }, p.tileAcc, 2.2);
+      sc.strokeStyle = p.detailLight;
+      sc.globalAlpha = 0.42;
+      sc.lineWidth = 1.4;
       sc.beginPath();
-      sc.moveTo(16, 44); sc.quadraticCurveTo(72, 34, 128, 48);
-      sc.moveTo(18, 62); sc.quadraticCurveTo(72, 52, 126, 66);
+      sc.arc(cx, cy, 22, 0, TWO_PI);
+      sc.moveTo(cx - 18, cy); sc.lineTo(cx + 18, cy);
+      sc.moveTo(cx, cy - 18); sc.lineTo(cx, cy + 18);
       sc.stroke();
-      sc.strokeStyle = p.stoneLight;
-      sc.lineWidth = 1.2;
+      sc.fillStyle = p.detailMain;
+      sc.globalAlpha = 0.46;
+      sc.beginPath(); sc.ellipse(cx - 16, cy + 18, 13, 7, 0.25, 0, TWO_PI); sc.fill();
+    } else if (st === 'tundra_frost_rift') {
+      // S5 霜裂冻原：贴地风积薄雪痕 + 冻石冰裂细缝
+      sc.fillStyle = p.detailLight;
+      sc.globalAlpha = 0.24;
+      sc.beginPath(); sc.ellipse(cx - 4, cy + 6, 46, 26, -0.22, 0, TWO_PI); sc.fill();
+      sc.globalAlpha = 0.18;
+      sc.beginPath(); sc.ellipse(cx + 8, cy - 10, 30, 16, 0.18, 0, TWO_PI); sc.fill();
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.moveTo(cx - 40 + ox, cy - 14 + oy);
+        g.lineTo(cx - 8 + ox, cy + 2 + oy);
+        g.lineTo(cx + 38 + ox, cy - 8 + oy);
+        g.moveTo(cx - 8 + ox, cy + 2 + oy);
+        g.lineTo(cx + 14 + ox, cy + 34 + oy);
+      }, p.detailLight, 1.8);
+    } else if (st === 'snowflake_medallion') {
+      // S6 寒冰圣殿：平嵌六芒冰霜雕纹石盘
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 46, 0, TWO_PI);
+        for (var k6 = 0; k6 < 6; k6++) {
+          var a6 = (k6 * Math.PI) / 3;
+          g.moveTo(cx + Math.cos(a6) * 12 + ox, cy + Math.sin(a6) * 12 + oy);
+          g.lineTo(cx + Math.cos(a6) * 44 + ox, cy + Math.sin(a6) * 44 + oy);
+        }
+      }, p.detailLight, 1.7);
+      sc.strokeStyle = p.glowColor;
+      sc.globalAlpha = 0.34;
+      sc.lineWidth = 1.1;
+      sc.beginPath(); sc.arc(cx, cy, 24, 0, TWO_PI); sc.stroke();
+    } else if (st === 'basalt_magma_seam') {
+      // S7 黑曜火山：深陷玄武岩地缝 + 缝内微暗余烬暖脉（绝非警示红）
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.moveTo(cx - 46 + ox, cy + 10 + oy);
+        g.lineTo(cx - 12 + ox, cy - 6 + oy);
+        g.lineTo(cx + 16 + ox, cy + 8 + oy);
+        g.lineTo(cx + 46 + ox, cy - 10 + oy);
+        g.moveTo(cx - 12 + ox, cy - 6 + oy);
+        g.lineTo(cx - 2 + ox, cy - 38 + oy);
+        g.moveTo(cx + 16 + ox, cy + 8 + oy);
+        g.lineTo(cx + 24 + ox, cy + 38 + oy);
+      }, p.tileAcc, 3.2);
+      sc.strokeStyle = p.glowColor;
+      sc.globalAlpha = 0.56;
+      sc.lineWidth = 1.4;
       sc.beginPath();
-      sc.moveTo(22, 42); sc.quadraticCurveTo(72, 32, 122, 46);
-      sc.moveTo(50, 34); sc.lineTo(62, 50); sc.lineTo(54, 72);
+      sc.moveTo(cx - 44, cy + 10); sc.lineTo(cx - 12, cy - 6); sc.lineTo(cx + 16, cy + 8); sc.lineTo(cx + 44, cy - 10);
+      sc.moveTo(cx - 12, cy - 6); sc.lineTo(cx - 2, cy - 36);
       sc.stroke();
-    } else if (st === 'crypt_bog') {
-      sc.fillStyle = p.stoneDark;
-      sc.beginPath(); sc.ellipse(cx, cy, 54, 34, 0.1, 0, TWO_PI); sc.fill();
-      sc.fillStyle = p.foliageDark;
-      sc.beginPath(); sc.ellipse(cx + 2, cy + 2, 42, 24, 0.08, 0, TWO_PI); sc.fill();
-      sc.strokeStyle = p.foliageLight;
-      sc.lineWidth = 1.3;
+    } else if (st === 'iron_drain_grate') {
+      // S8 炼狱熔炉：平嵌地面的铆钉暗铁炉栅（可直接踩行，零凸起穿模）
+      sc.fillStyle = '#120F10';
       sc.globalAlpha = 0.72;
-      sc.beginPath(); sc.ellipse(cx - 8, cy - 2, 18, 10, 0, 0, TWO_PI); sc.stroke();
-      sc.beginPath(); sc.arc(cx + 16, cy + 6, 4.5, 0, TWO_PI); sc.stroke();
-      sc.beginPath(); sc.arc(cx + 24, cy - 4, 2.8, 0, TWO_PI); sc.stroke();
-    } else if (st === 'tundra_snow') {
-      sc.fillStyle = p.stoneLight;
-      sc.globalAlpha = 0.52;
-      sc.beginPath(); sc.ellipse(cx - 6, cy + 4, 54, 28, -0.15, 0, TWO_PI); sc.fill();
-      sc.fillStyle = '#DCEFF8';
-      sc.globalAlpha = 0.44;
-      sc.beginPath(); sc.ellipse(cx - 12, cy - 2, 36, 16, -0.18, 0, TWO_PI); sc.fill();
-      sc.globalAlpha = 0.75;
-      sc.strokeStyle = p.stoneDark;
-      sc.lineWidth = 1.5;
-      sc.beginPath();
-      sc.moveTo(46, 36); sc.lineTo(74, 52); sc.lineTo(110, 44);
-      sc.moveTo(74, 52); sc.lineTo(88, 76);
-      sc.stroke();
-    } else if (st === 'ice_mosaic') {
-      sc.strokeStyle = p.stoneLight;
-      sc.fillStyle = p.stoneDark;
-      sc.lineWidth = 1.4;
-      sc.globalAlpha = 0.58;
-      sc.beginPath(); sc.ellipse(cx, cy, 48, 36, 0, 0, TWO_PI); sc.fill(); sc.stroke();
-      sc.globalAlpha = 0.82;
-      sc.beginPath(); sc.ellipse(cx, cy, 28, 21, 0, 0, TWO_PI); sc.stroke();
-      for (var ia = 0; ia < 8; ia++) {
-        var iAng = (ia * Math.PI) / 4;
-        sc.beginPath();
-        sc.moveTo(cx + Math.cos(iAng) * 10, cy + Math.sin(iAng) * 7.5);
-        sc.lineTo(cx + Math.cos(iAng) * 44, cy + Math.sin(iAng) * 33);
-        sc.stroke();
+      sc.fillRect(cx - 38, cy - 30, 76, 60);
+      sc.fillStyle = p.glowColor;
+      sc.globalAlpha = 0.22;
+      sc.fillRect(cx - 32, cy - 24, 64, 48);
+      sc.globalAlpha = 0.88;
+      sc.fillStyle = p.tileHi;
+      for (var gi8 = 0; gi8 < 5; gi8++) {
+        sc.fillRect(cx - 30 + gi8 * 14, cy - 28, 5, 56);
       }
-    } else if (st === 'volcano_basalt') {
-      drawPoly(sc, [[30, 42], [52, 24], [82, 28], [88, 52], [60, 64], [34, 58]], p.stoneDark, p.stoneLight, 1.1);
-      drawPoly(sc, [[76, 50], [108, 42], [124, 62], [102, 82], [72, 74]], p.stoneDark, p.stoneLight, 1.1);
-      sc.strokeStyle = p.accentWarm;
-      sc.lineWidth = 2.0;
-      sc.globalAlpha = 0.78;
-      sc.beginPath();
-      sc.moveTo(26, 54); sc.lineTo(54, 48); sc.lineTo(78, 60); sc.lineTo(116, 56);
-      sc.moveTo(54, 48); sc.lineTo(66, 28);
-      sc.moveTo(78, 60); sc.lineTo(86, 82);
-      sc.stroke();
-    } else if (st === 'furnace_grate') {
-      sc.fillStyle = p.stoneDark;
-      sc.strokeStyle = p.stoneLight;
-      sc.lineWidth = 1.6;
-      sc.fillRect(24, 24, 96, 60);
-      sc.strokeRect(24, 24, 96, 60);
-      sc.fillStyle = p.accentWarm;
-      sc.globalAlpha = 0.36;
-      sc.fillRect(30, 30, 84, 48);
-      sc.globalAlpha = 0.92;
-      sc.fillStyle = p.stoneBase;
-      for (var gi = 0; gi < 5; gi++) {
-        sc.fillRect(34 + gi * 17, 26, 7, 56);
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.rect(cx - 38 + ox, cy - 30 + oy, 76, 60);
+      }, p.tileAcc, 2.2);
+      sc.fillStyle = p.tileAcc;
+      var bolts8 = [[cx - 33, cy - 25], [cx + 33, cy - 25], [cx - 33, cy + 25], [cx + 33, cy + 25]];
+      for (var b8 = 0; b8 < bolts8.length; b8++) {
+        sc.beginPath(); sc.arc(bolts8[b8][0], bolts8[b8][1], 2.2, 0, TWO_PI); sc.fill();
       }
-      sc.fillStyle = p.stoneLight;
-      var rv = [[28, 28], [116, 28], [28, 80], [116, 80]];
-      for (var ri = 0; ri < rv.length; ri++) {
-        sc.beginPath(); sc.arc(rv[ri][0], rv[ri][1], 2.5, 0, TWO_PI); sc.fill();
-      }
-    } else if (st === 'astral_circle') {
-      sc.strokeStyle = p.stoneLight;
-      sc.lineWidth = 1.4;
-      sc.globalAlpha = 0.78;
-      sc.beginPath(); sc.ellipse(cx, cy, 52, 37, 0, 0, TWO_PI); sc.stroke();
-      sc.beginPath(); sc.ellipse(cx, cy, 34, 24, 0, 0, TWO_PI); sc.stroke();
-      sc.strokeStyle = p.accentWarm;
-      sc.lineWidth = 1.2;
+    } else if (st === 'astral_astrolabe') {
+      // S9 星界废墟：平嵌暗紫石面星盘刻环 + 细腻金尘星点
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 46, 0, TWO_PI);
+        g.arc(cx + ox, cy + oy, 28, 0, TWO_PI);
+      }, p.detailLight, 1.7);
+      sc.strokeStyle = p.glowColor;
+      sc.globalAlpha = 0.42;
+      sc.lineWidth = 1.0;
       sc.beginPath();
-      sc.moveTo(36, 48); sc.lineTo(64, 34); sc.lineTo(100, 44); sc.lineTo(84, 70); sc.lineTo(48, 66); sc.closePath();
+      sc.moveTo(cx - 26, cy - 12); sc.lineTo(cx + 4, cy - 26); sc.lineTo(cx + 28, cy + 4); sc.lineTo(cx - 8, cy + 24); sc.closePath();
       sc.stroke();
-      sc.fillStyle = p.accentWarm;
-      var stars = [[36, 48], [64, 34], [100, 44], [84, 70], [48, 66], [72, 54]];
-      for (var si = 0; si < stars.length; si++) {
-        sc.beginPath(); sc.arc(stars[si][0], stars[si][1], 2.8, 0, TWO_PI); sc.fill();
+      sc.fillStyle = p.glowCore;
+      sc.globalAlpha = 0.62;
+      var pts9 = [[cx - 26, cy - 12], [cx + 4, cy - 26], [cx + 28, cy + 4], [cx - 8, cy + 24], [cx, cy]];
+      for (var i9 = 0; i9 < pts9.length; i9++) {
+        sc.beginPath(); sc.arc(pts9[i9][0], pts9[i9][1], 2.1, 0, TWO_PI); sc.fill();
       }
     } else {
-      // cat_sanctuary: 终焉猫神殿鎏金猫爪石阵拼花
-      sc.fillStyle = p.stoneDark;
-      sc.strokeStyle = p.accentWarm;
-      sc.lineWidth = 1.8;
-      sc.beginPath(); sc.ellipse(cx, cy, 52, 38, 0, 0, TWO_PI); sc.fill(); sc.stroke();
-      sc.lineWidth = 1.1;
-      sc.beginPath(); sc.ellipse(cx, cy, 42, 30, 0, 0, TWO_PI); sc.stroke();
-      sc.fillStyle = p.accentWarm;
-      sc.globalAlpha = 0.65;
-      sc.beginPath(); sc.ellipse(cx, cy + 7, 15, 11, 0, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.ellipse(cx - 17, cy - 6, 5.5, 6.5, -0.3, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.ellipse(cx - 6, cy - 13, 5.5, 7, -0.1, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.ellipse(cx + 6, cy - 13, 5.5, 7, 0.1, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.ellipse(cx + 17, cy - 6, 5.5, 6.5, 0.3, 0, TWO_PI); sc.fill();
+      // S10 终焉猫神殿：平嵌暗紫大理石鎏金猫爪圣徽地纹
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 47, 0, TWO_PI);
+        g.arc(cx + ox, cy + oy, 38, 0, TWO_PI);
+      }, p.glowColor, 1.9);
+      sc.fillStyle = p.glowColor;
+      sc.globalAlpha = 0.34;
+      sc.beginPath(); sc.ellipse(cx, cy + 8, 14, 11, 0, 0, TWO_PI); sc.fill();
+      sc.beginPath(); sc.ellipse(cx - 17, cy - 6, 5, 6.5, -0.3, 0, TWO_PI); sc.fill();
+      sc.beginPath(); sc.ellipse(cx - 6, cy - 14, 5, 7, -0.1, 0, TWO_PI); sc.fill();
+      sc.beginPath(); sc.ellipse(cx + 6, cy - 14, 5, 7, 0.1, 0, TWO_PI); sc.fill();
+      sc.beginPath(); sc.ellipse(cx + 17, cy - 6, 5, 6.5, 0.3, 0, TWO_PI); sc.fill();
     }
+
+    applyPaintedStoneFinish(sc, w, h, p, 101 + st.length * 17);
     return s.canvas;
   }
 
-  function bakeGroundDecalB(p) {
-    var s = createDecorSurface(118, 90);
+  function bakeFloorScatter(p) {
+    var w = 116;
+    var h = 116;
+    var s = createDecorSurface(w, h);
     var sc = s.ctx;
     if (!sc) return s.canvas;
-    drawPoly(sc, [[24, 34], [62, 20], [94, 38], [82, 66], [36, 70]], p.stoneDark, p.stoneLight, 1.15);
-    drawPoly(sc, [[34, 38], [58, 28], [82, 42], [72, 58], [42, 60]], p.stoneBase, null, 0);
-    sc.strokeStyle = p.accentWarm;
-    sc.lineWidth = 1.25;
-    sc.globalAlpha = 0.68;
-    sc.beginPath();
-    sc.moveTo(46, 44); sc.lineTo(59, 36); sc.lineTo(72, 44); sc.lineTo(59, 53); sc.closePath();
-    sc.stroke();
-    sc.fillStyle = p.foliageMain;
-    sc.globalAlpha = 0.52;
-    sc.beginPath(); sc.ellipse(32, 62, 10, 5.5, 0.25, 0, TWO_PI); sc.fill();
-    sc.beginPath(); sc.ellipse(86, 54, 8, 4.5, -0.3, 0, TWO_PI); sc.fill();
-    return s.canvas;
-  }
+    var st = p.scatterStyle || 'seam_moss_pebbles';
+    var cx = 58;
+    var cy = 58;
 
-  function bakeFoliageProp(p) {
-    var s = createDecorSurface(82, 80);
-    var sc = s.ctx;
-    if (!sc) return s.canvas;
-    var st = p.foliageStyle || 'wild_grass';
-    drawSoftShadow(sc, 41, 61, 24, 10, 0.34);
-    if (st === 'ice_crystal') {
-      drawPoly(sc, [[28, 60], [20, 32], [29, 22], [38, 34], [36, 60]], p.foliageMain, p.foliageLight, 1.3);
-      drawPoly(sc, [[36, 62], [38, 16], [46, 12], [53, 24], [49, 62]], p.foliageLight, '#FFFFFF', 1.3);
-      drawPoly(sc, [[48, 60], [56, 30], [64, 34], [58, 60]], p.foliageDark, p.foliageLight, 1.2);
-      return s.canvas;
-    }
-    if (st === 'slag_scrap') {
-      drawPoly(sc, [[20, 62], [28, 42], [44, 38], [56, 46], [62, 62]], p.stoneDark, p.stoneLight, 1.3);
-      sc.strokeStyle = p.accentWarm;
-      sc.lineWidth = 4.2;
-      sc.lineCap = 'round';
-      sc.beginPath(); sc.moveTo(26, 46); sc.lineTo(44, 32); sc.lineTo(58, 38); sc.stroke();
-      sc.strokeStyle = p.stoneDark;
-      sc.lineWidth = 1.4;
-      sc.beginPath(); sc.arc(48, 52, 9, 0, TWO_PI); sc.stroke();
-      return s.canvas;
-    }
-    if (st === 'gold_bonsai') {
-      drawPoly(sc, [[24, 52], [58, 52], [52, 66], [30, 66]], p.stoneLight, p.accentWarm, 1.5);
-      var bBlobs = [[30, 44, 12], [42, 36, 14], [53, 44, 11], [41, 46, 12]];
-      for (var bi = 0; bi < bBlobs.length; bi++) {
-        sc.fillStyle = bi === 1 ? p.foliageLight : p.foliageMain;
-        sc.beginPath(); sc.arc(bBlobs[bi][0], bBlobs[bi][1], bBlobs[bi][2], 0, TWO_PI); sc.fill();
+    // 全部 100% 平躺贴地细节（无垂直高度，完全零穿模）
+    if (st === 'seam_moss_pebbles' || st === 'crypt_moss_seep') {
+      sc.fillStyle = p.detailDark;
+      sc.globalAlpha = 0.62;
+      sc.beginPath(); sc.ellipse(cx - 8, cy + 4, 24, 14, 0.3, 0, TWO_PI); sc.fill();
+      sc.fillStyle = p.detailMain;
+      sc.globalAlpha = 0.56;
+      sc.beginPath(); sc.ellipse(cx - 10, cy + 2, 16, 9, 0.25, 0, TWO_PI); sc.fill();
+      sc.beginPath(); sc.ellipse(cx + 14, cy - 10, 12, 6, -0.4, 0, TWO_PI); sc.fill();
+      // 平躺细碎石片
+      var peb1 = [[cx + 18, cy + 12, 6, 4], [cx + 26, cy + 6, 4, 3], [cx - 24, cy - 14, 5, 3.5]];
+      for (var i1 = 0; i1 < peb1.length; i1++) {
+        sc.fillStyle = p.tileHi;
+        sc.globalAlpha = 0.72;
+        sc.beginPath(); sc.ellipse(peb1[i1][0], peb1[i1][1], peb1[i1][2], peb1[i1][3], 0.3 * i1, 0, TWO_PI); sc.fill();
       }
-      return s.canvas;
-    }
-    // 通用多层次草丛/蕨类/霜草/荆棘/星草
-    var blades = [
-      [-16, -22, -6], [-10, -30, -3], [-2, -34, 0], [6, -32, 3], [14, -26, 6],
-      [-20, -14, -10], [18, -16, 10], [-6, -24, -2], [8, -24, 2]
-    ];
-    for (var i = 0; i < blades.length; i++) {
-      var bx = 41 + blades[i][2];
-      var by = 60;
-      var tx = 41 + blades[i][0];
-      var ty = 60 + blades[i][1];
-      sc.fillStyle = i < 5 ? p.foliageDark : (i < 7 ? p.foliageMain : p.foliageLight);
-      sc.beginPath();
-      sc.moveTo(bx - 4, by);
-      sc.quadraticCurveTo((bx + tx) * 0.5 - 3, (by + ty) * 0.5, tx, ty);
-      sc.quadraticCurveTo((bx + tx) * 0.5 + 3, (by + ty) * 0.5 + 2, bx + 4, by);
-      sc.closePath();
-      sc.fill();
-    }
-    if (st === 'poison_fern') {
-      // 碧藓小蘑菇
-      sc.fillStyle = '#D8F2E6';
-      sc.fillRect(28, 52, 4, 8);
-      sc.fillRect(50, 54, 3.5, 7);
-      sc.fillStyle = p.foliageLight;
-      sc.beginPath(); sc.arc(30, 52, 7.5, Math.PI, 0); sc.fill();
-      sc.beginPath(); sc.arc(52, 54, 6, Math.PI, 0); sc.fill();
-    } else if (st === 'wild_grass' || st === 'star_flora') {
-      sc.fillStyle = p.accentWarm;
-      sc.beginPath(); sc.arc(31, 37, 2.6, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.arc(49, 34, 2.4, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.arc(42, 43, 2.2, 0, TWO_PI); sc.fill();
-    } else if (st === 'frost_tuft') {
-      sc.fillStyle = '#E6F8FF';
-      sc.beginPath(); sc.arc(31, 32, 3, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.arc(45, 29, 3.2, 0, TWO_PI); sc.fill();
-    } else if (st === 'char_thorn') {
-      sc.fillStyle = p.accentWarm;
-      sc.beginPath(); sc.arc(36, 56, 3.2, 0, TWO_PI); sc.fill();
-      sc.beginPath(); sc.arc(50, 58, 2.5, 0, TWO_PI); sc.fill();
-    }
-    return s.canvas;
-  }
-
-  function bakeRockProp(p) {
-    var s = createDecorSurface(92, 78);
-    var sc = s.ctx;
-    if (!sc) return s.canvas;
-    var isFloat = p.rockStyle === 'float_astral_rock';
-    var yOff = isFloat ? -9 : 0;
-    drawSoftShadow(sc, 46, isFloat ? 66 : 58, isFloat ? 26 : 32, isFloat ? 8 : 11, isFloat ? 0.28 : 0.38);
-    // 主岩块
-    drawPoly(sc, [[20, 56 + yOff], [26, 28 + yOff], [46, 18 + yOff], [66, 28 + yOff], [72, 54 + yOff], [46, 62 + yOff]], p.stoneBase, 'rgba(10,12,20,0.58)', 1.5);
-    // 受光切面
-    drawPoly(sc, [[26, 28 + yOff], [46, 18 + yOff], [56, 32 + yOff], [36, 40 + yOff]], p.stoneLight, null, 0);
-    // 背光暗面
-    drawPoly(sc, [[56, 32 + yOff], [66, 28 + yOff], [72, 54 + yOff], [46, 62 + yOff], [50, 44 + yOff]], p.stoneDark, null, 0);
-    // 副岩块
-    drawPoly(sc, [[12, 58 + yOff], [16, 44 + yOff], [30, 42 + yOff], [34, 58 + yOff]], p.stoneDark, 'rgba(10,12,20,0.52)', 1.2);
-    drawPoly(sc, [[58, 60 + yOff], [66, 46 + yOff], [80, 50 + yOff], [76, 62 + yOff]], p.stoneBase, 'rgba(10,12,20,0.52)', 1.2);
-    // 主题细节（苔藓 / 积雪 / 熔脉 / 金边 / 星纹）
-    if (p.rockStyle === 'moss_boulder' || p.rockStyle === 'moss_crypt_rock') {
-      sc.fillStyle = p.foliageMain;
-      sc.beginPath(); sc.ellipse(41, 27 + yOff, 14, 6.5, -0.15, 0, TWO_PI); sc.fill();
-      sc.fillStyle = p.foliageLight;
-      sc.beginPath(); sc.ellipse(38, 25 + yOff, 8, 3.5, -0.15, 0, TWO_PI); sc.fill();
-    } else if (p.rockStyle === 'snow_boulder' || p.rockStyle === 'jade_ice_rock') {
-      drawPoly(sc, [[27, 29 + yOff], [46, 19 + yOff], [62, 29 + yOff], [48, 34 + yOff], [35, 34 + yOff]], '#DDF5FF', null, 0);
-    } else if (p.rockStyle === 'obsidian_rock' || p.rockStyle === 'slag_boulder') {
-      sc.strokeStyle = p.accentWarm;
-      sc.lineWidth = 1.6;
-      sc.beginPath(); sc.moveTo(34, 34 + yOff); sc.lineTo(48, 42 + yOff); sc.lineTo(54, 56 + yOff); sc.stroke();
-    } else if (p.rockStyle === 'marble_gold_rock' || isFloat) {
-      sc.strokeStyle = p.accentWarm;
-      sc.lineWidth = 1.5;
-      sc.beginPath(); sc.moveTo(38, 32 + yOff); sc.lineTo(46, 26 + yOff); sc.lineTo(54, 32 + yOff); sc.lineTo(46, 39 + yOff); sc.closePath(); sc.stroke();
-    }
-    return s.canvas;
-  }
-
-  function bakeTreeProp(p) {
-    var s = createDecorSurface(116, 124);
-    var sc = s.ctx;
-    if (!sc) return s.canvas;
-    var st = p.treeStyle || 'gnarled_bush';
-    drawSoftShadow(sc, 58, 102, 34, 12, 0.36);
-
-    if (st === 'bamboo_grove') {
-      var stalks = [[36, 98, 26, 24], [52, 102, 50, 14], [68, 100, 74, 22], [82, 96, 90, 36]];
-      for (var bi = 0; bi < stalks.length; bi++) {
-        var sk = stalks[bi];
-        sc.strokeStyle = bi % 2 === 0 ? p.foliageDark : p.foliageMain;
-        sc.lineWidth = bi === 1 ? 6 : 4.8;
-        sc.lineCap = 'round';
-        sc.beginPath(); sc.moveTo(sk[0], sk[1]); sc.lineTo(sk[2], sk[3]); sc.stroke();
-        sc.strokeStyle = p.foliageLight;
-        sc.lineWidth = 1.5;
-        for (var nj = 1; nj <= 3; nj++) {
-          var t = nj * 0.25;
-          var nx = sk[0] + (sk[2] - sk[0]) * t;
-          var ny = sk[1] + (sk[3] - sk[1]) * t;
-          sc.beginPath(); sc.moveTo(nx - 3.5, ny); sc.lineTo(nx + 3.5, ny); sc.stroke();
-        }
+      if (st === 'crypt_moss_seep') {
+        sc.strokeStyle = p.detailLight;
+        sc.globalAlpha = 0.45;
+        sc.lineWidth = 1.2;
+        sc.beginPath(); sc.arc(cx - 4, cy + 6, 6, 0, TWO_PI); sc.stroke();
+        sc.beginPath(); sc.arc(cx + 12, cy - 6, 4, 0, TWO_PI); sc.stroke();
       }
-      var lGroups = [[30, 32], [50, 22], [72, 28], [86, 44], [42, 46]];
-      for (var li = 0; li < lGroups.length; li++) {
-        var lx = lGroups[li][0];
-        var ly = lGroups[li][1];
-        sc.fillStyle = li % 2 === 0 ? p.foliageMain : p.foliageLight;
-        for (var la = -2; la <= 2; la++) {
-          sc.beginPath();
-          sc.ellipse(lx + la * 6, ly + Math.abs(la) * 2.5, 9, 2.8, la * 0.42, 0, TWO_PI);
-          sc.fill();
-        }
+    } else if (st === 'fallen_petals_moss' || st === 'gold_petals_trim') {
+      sc.fillStyle = p.detailDark;
+      sc.globalAlpha = 0.36;
+      sc.beginPath(); sc.ellipse(cx, cy, 32, 22, -0.2, 0, TWO_PI); sc.fill();
+      var ptsF = [[34, 48, 0.4], [48, 38, -0.5], [64, 46, 0.7], [78, 56, -0.3], [52, 68, 0.2], [70, 74, -0.7], [42, 64, 0.9]];
+      for (var pf = 0; pf < ptsF.length; pf++) {
+        sc.fillStyle = pf % 2 === 0 ? p.detailLight : p.glowColor;
+        sc.globalAlpha = 0.56;
+        sc.beginPath(); sc.ellipse(ptsF[pf][0], ptsF[pf][1], 5.2, 2.3, ptsF[pf][2], 0, TWO_PI); sc.fill();
       }
-      return s.canvas;
-    }
-
-    if (st === 'snow_pine') {
-      sc.fillStyle = p.woodMain;
-      sc.fillRect(52, 82, 12, 22);
-      var tiers = [[58, 76, 38, 28], [58, 56, 31, 26], [58, 36, 22, 24]];
-      for (var ti = 0; ti < tiers.length; ti++) {
-        var tc = tiers[ti];
-        drawPoly(sc, [[tc[0], tc[1] - tc[3]], [tc[0] + tc[2], tc[1] + 8], [tc[0] - tc[2], tc[1] + 8]], p.foliageDark, 'rgba(10,16,26,0.55)', 1.4);
-        drawPoly(sc, [[tc[0], tc[1] - tc[3]], [tc[0] + tc[2] * 0.72, tc[1] - 2], [tc[0], tc[1] + 2], [tc[0] - tc[2] * 0.72, tc[1] - 2]], '#DDF5FF', null, 0);
+    } else if (st === 'snow_drift_pebbles' || st === 'frost_rime_shards') {
+      sc.fillStyle = p.detailLight;
+      sc.globalAlpha = 0.24;
+      sc.beginPath(); sc.ellipse(cx - 4, cy + 2, 34, 18, -0.25, 0, TWO_PI); sc.fill();
+      sc.globalAlpha = 0.28;
+      sc.beginPath(); sc.ellipse(cx + 10, cy - 8, 20, 10, 0.2, 0, TWO_PI); sc.fill();
+      var sh6 = [[44, 52, 8, 2.4, 0.4], [68, 60, 7, 2.2, -0.5], [56, 72, 6, 2.0, 0.1]];
+      for (var i6 = 0; i6 < sh6.length; i6++) {
+        sc.fillStyle = p.glowCore;
+        sc.globalAlpha = 0.46;
+        sc.beginPath(); sc.ellipse(sh6[i6][0], sh6[i6][1], sh6[i6][2], sh6[i6][3], sh6[i6][4], 0, TWO_PI); sc.fill();
       }
-      return s.canvas;
-    }
-
-    if (st === 'forge_chain') {
-      // 炼狱熔炉铁柱 + 悬链 + 铜制烟罩
-      drawPoly(sc, [[46, 102], [48, 24], [66, 24], [68, 102]], p.stoneBase, 'rgba(10,10,16,0.65)', 1.6);
-      drawPoly(sc, [[34, 24], [82, 24], [74, 14], [42, 14]], p.woodMain, p.accentWarm, 1.4);
-      sc.strokeStyle = p.stoneLight;
-      sc.lineWidth = 2.2;
-      for (var ci = 0; ci < 5; ci++) {
-        sc.beginPath(); sc.ellipse(38, 34 + ci * 11, 4, 5.5, 0, 0, TWO_PI); sc.stroke();
-        sc.beginPath(); sc.ellipse(78, 36 + ci * 10, 3.8, 5, 0, 0, TWO_PI); sc.stroke();
-      }
-      sc.fillStyle = p.accentWarm;
-      sc.fillRect(52, 46, 10, 6);
-      sc.fillRect(52, 72, 10, 6);
-      return s.canvas;
-    }
-
-    // 树干基础（枯木 / 古墓藤树 / 冰晶树 / 火山焦木 / 星木 / 金叶神松 / 荒野灌木）
-    drawPoly(sc, [[48, 102], [51, 56], [65, 56], [68, 102], [58, 105]], p.woodMain, 'rgba(10,10,16,0.58)', 1.5);
-    sc.strokeStyle = p.woodDark;
-    sc.lineWidth = 4.5;
-    sc.lineCap = 'round';
-    sc.beginPath();
-    sc.moveTo(56, 66); sc.lineTo(34, 42); sc.moveTo(42, 50); sc.lineTo(28, 32);
-    sc.moveTo(60, 62); sc.lineTo(84, 38); sc.moveTo(74, 48); sc.lineTo(88, 28);
-    sc.moveTo(58, 58); sc.lineTo(58, 24);
-    sc.stroke();
-
-    if (st === 'dead_oak' || st === 'char_tree') {
-      if (st === 'char_tree') {
-        sc.strokeStyle = p.accentWarm;
-        sc.lineWidth = 1.6;
-        sc.beginPath(); sc.moveTo(56, 94); sc.lineTo(58, 66); sc.lineTo(68, 48); sc.stroke();
-      }
-      return s.canvas;
-    }
-
-    // 树冠层
-    var crowns = [[36, 46, 20], [58, 32, 24], [80, 46, 19], [58, 52, 22]];
-    for (var k = 0; k < crowns.length; k++) {
-      var cr = crowns[k];
-      sc.fillStyle = k === 3 ? p.foliageDark : (k === 1 ? p.foliageLight : p.foliageMain);
-      sc.beginPath(); sc.arc(cr[0], cr[1], cr[2], 0, TWO_PI); sc.fill();
-      sc.strokeStyle = 'rgba(10,12,20,0.36)';
-      sc.lineWidth = 1.2;
-      sc.stroke();
-    }
-    if (st === 'crypt_tree') {
-      sc.strokeStyle = p.foliageLight;
+    } else if (st === 'flat_chains_plate') {
+      // 平铺铁板 + 平躺地面锁链环（完全平面俯视，无立柱）
+      sc.fillStyle = p.tileHi;
+      sc.globalAlpha = 0.62;
+      sc.fillRect(cx - 26, cy - 18, 34, 24);
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.rect(cx - 26 + ox, cy - 18 + oy, 34, 24);
+      }, p.tileAcc, 1.5);
+      sc.strokeStyle = p.detailLight;
+      sc.globalAlpha = 0.62;
       sc.lineWidth = 2.0;
-      sc.beginPath();
-      sc.moveTo(30, 56); sc.quadraticCurveTo(26, 72, 32, 86);
-      sc.moveTo(44, 62); sc.quadraticCurveTo(42, 76, 46, 88);
-      sc.moveTo(78, 58); sc.quadraticCurveTo(82, 72, 76, 86);
-      sc.stroke();
-    } else if (st === 'crystal_tree' || st === 'star_tree' || st === 'golden_pine') {
-      sc.fillStyle = p.accentWarm;
-      var dots = [[42, 34], [58, 22], [74, 38], [52, 44], [66, 30]];
-      for (var di = 0; di < dots.length; di++) {
-        sc.beginPath(); sc.arc(dots[di][0], dots[di][1], 2.5, 0, TWO_PI); sc.fill();
+      for (var ch8 = 0; ch8 < 4; ch8++) {
+        sc.beginPath();
+        sc.ellipse(cx + 4 + ch8 * 8, cy + 6 + ch8 * 5, 5.2, 3.0, 0.55, 0, TWO_PI);
+        sc.stroke();
+      }
+    } else {
+      // S3 沙砾古铜片 / S7 焦灰黑曜碎屑 / S9 星尘石屑
+      sc.fillStyle = p.detailDark;
+      sc.globalAlpha = 0.46;
+      sc.beginPath(); sc.ellipse(cx, cy, 32, 20, 0.2, 0, TWO_PI); sc.fill();
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.moveTo(cx - 24 + ox, cy - 4 + oy);
+        g.lineTo(cx + 4 + ox, cy + 6 + oy);
+        g.lineTo(cx + 26 + ox, cy - 8 + oy);
+      }, p.detailLight, 1.5);
+      var chp = [[42, 46, 5.5, 3.2], [72, 64, 5, 3], [54, 70, 4.2, 2.6], [68, 44, 3.8, 2.4]];
+      for (var ic = 0; ic < chp.length; ic++) {
+        sc.fillStyle = ic === 0 ? p.detailLight : p.tileAcc;
+        sc.globalAlpha = 0.58;
+        sc.beginPath(); sc.ellipse(chp[ic][0], chp[ic][1], chp[ic][2], chp[ic][3], 0.4 * ic, 0, TWO_PI); sc.fill();
       }
     }
+
+    applyPaintedStoneFinish(sc, w, h, p, 233 + st.length * 13);
     return s.canvas;
   }
 
-  function bakeRuinProp(p) {
-    var s = createDecorSurface(124, 112);
+  function bakeFloorSconce(p) {
+    var w = 124;
+    var h = 124;
+    var s = createDecorSurface(w, h);
     var sc = s.ctx;
     if (!sc) return s.canvas;
-    var st = p.ruinStyle || 'broken_column';
-    drawSoftShadow(sc, 62, 92, 42, 13, 0.38);
+    var cx = 62;
+    var cy = 62;
 
-    if (st === 'crypt_tomb') {
-      // 倾斜青苔墓碑 + 裂开石棺
+    // 1. 宽而极柔和的贴地微光池（无生硬边界、无 shadowBlur）
+    if (sc.createRadialGradient) {
+      var glow = sc.createRadialGradient(cx, cy, 4, cx, cy, 56);
+      glow.addColorStop(0, p.glowColor);
+      glow.addColorStop(0.32, p.glowColor);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       sc.save();
-      sc.translate(46, 84);
-      sc.rotate(-0.10);
-      drawPoly(sc, [[-18, 4], [-18, -42], [-10, -54], [10, -54], [18, -42], [18, 4]], p.stoneBase, 'rgba(10,14,18,0.62)', 1.6);
-      sc.strokeStyle = p.accentWarm;
-      sc.lineWidth = 1.6;
-      sc.beginPath(); sc.moveTo(0, -40); sc.lineTo(0, -14); sc.moveTo(-8, -30); sc.lineTo(8, -30); sc.stroke();
+      sc.globalAlpha = 0.24;
+      sc.fillStyle = glow;
+      sc.beginPath(); sc.arc(cx, cy, 56, 0, TWO_PI); sc.fill();
       sc.restore();
-      drawPoly(sc, [[64, 88], [72, 66], [104, 68], [98, 92]], p.stoneDark, p.stoneLight, 1.3);
-      sc.fillStyle = p.foliageMain;
-      sc.beginPath(); sc.ellipse(42, 36, 13, 5, -0.1, 0, TWO_PI); sc.fill();
-      return s.canvas;
     }
 
-    if (st === 'forge_anvil') {
-      // 锻造石台 + 巨型铁砧
-      drawPoly(sc, [[22, 92], [28, 72], [96, 72], [102, 92]], p.stoneDark, p.stoneLight, 1.4);
-      drawPoly(sc, [[34, 72], [40, 50], [84, 50], [90, 72]], p.stoneBase, 'rgba(10,10,16,0.65)', 1.5);
-      drawPoly(sc, [[24, 50], [42, 38], [88, 38], [102, 46], [84, 54], [38, 54]], p.stoneLight, 'rgba(10,10,16,0.68)', 1.6);
-      sc.fillStyle = p.accentWarm;
-      sc.beginPath(); sc.ellipse(62, 45, 14, 4, 0, 0, TWO_PI); sc.fill();
-      return s.canvas;
-    }
+    // 2. 下沉式平嵌石/铁地灯栅口（纯正俯视，横竖栅格压在微光之上，可自然踩行零穿模）
+    sc.fillStyle = p.tileDark;
+    sc.globalAlpha = 0.88;
+    sc.beginPath(); sc.arc(cx, cy, 15, 0, TWO_PI); sc.fill();
 
-    if (st === 'cat_statue_ruin') {
-      // 终焉猫神殿：鎏金猫耳圣殿残碑 + 断柱
-      drawPoly(sc, [[24, 92], [30, 74], [94, 74], [100, 92]], p.stoneDark, p.accentWarm, 1.6);
-      drawPoly(sc, [[40, 74], [42, 36], [82, 36], [84, 74]], p.stoneBase, p.stoneLight, 1.4);
-      // 雕刻猫耳圣像首部
-      drawPoly(sc, [[44, 38], [46, 16], [56, 26], [68, 26], [78, 16], [80, 38]], p.stoneLight, p.accentWarm, 1.5);
-      sc.fillStyle = p.accentWarm;
-      sc.beginPath(); sc.arc(54, 33, 2.5, 0, TWO_PI); sc.arc(70, 33, 2.5, 0, TWO_PI); sc.fill();
-      drawPoly(sc, [[86, 86], [96, 66], [112, 72], [104, 92]], p.stoneBase, p.accentWarm, 1.2);
-      return s.canvas;
-    }
-
-    if (st === 'arena_arch' || st === 'corridor_arch' || st === 'astral_ruin') {
-      // 残破拱门/回廊双柱与横梁
-      drawPoly(sc, [[24, 92], [26, 36], [44, 32], [44, 92]], p.stoneBase, 'rgba(10,12,20,0.6)', 1.5);
-      drawPoly(sc, [[76, 92], [76, 44], [94, 52], [96, 92]], p.stoneDark, 'rgba(10,12,20,0.6)', 1.5);
-      drawPoly(sc, [[18, 36], [72, 24], [76, 38], [22, 46]], p.stoneLight, 'rgba(10,12,20,0.58)', 1.5);
-      if (st === 'arena_arch') {
-        // 斜靠古铜圆盾
-        sc.fillStyle = p.accentWarm;
-        sc.strokeStyle = p.stoneDark;
-        sc.lineWidth = 2;
-        sc.beginPath(); sc.ellipse(62, 82, 13, 10, -0.25, 0, TWO_PI); sc.fill(); sc.stroke();
-      } else if (st === 'astral_ruin') {
-        // 悬浮星界方尖碑尖端
-        drawPoly(sc, [[60, 12], [70, 28], [60, 44], [50, 28]], p.stoneLight, p.accentWarm, 1.4);
-      } else {
-        sc.strokeStyle = p.accentWarm;
-        sc.lineWidth = 1.4;
-        sc.beginPath(); sc.moveTo(28, 38); sc.lineTo(64, 31); sc.stroke();
-      }
-      return s.canvas;
-    }
-
-    // 断裂石柱 + 滚落柱段 + 碎石（S1 / S5 / S6 / S7）
-    drawPoly(sc, [[26, 92], [30, 82], [68, 82], [72, 92]], p.stoneDark, p.stoneLight, 1.3);
-    drawPoly(sc, [[34, 82], [34, 30], [64, 42], [64, 82]], p.stoneBase, 'rgba(10,12,20,0.6)', 1.5);
-    drawPoly(sc, [[34, 30], [49, 26], [64, 42], [49, 44]], p.stoneLight, null, 0);
-    sc.strokeStyle = p.stoneDark;
-    sc.lineWidth = 1.2;
-    sc.beginPath(); sc.moveTo(42, 42); sc.lineTo(42, 80); sc.moveTo(54, 44); sc.lineTo(54, 80); sc.stroke();
-    // 倒地石柱圆段
-    drawPoly(sc, [[72, 88], [76, 68], [104, 72], [100, 92]], p.stoneBase, 'rgba(10,12,20,0.58)', 1.4);
-    sc.fillStyle = p.stoneLight;
-    sc.beginPath(); sc.ellipse(76, 78, 5, 10, 0.15, 0, TWO_PI); sc.fill();
-    if (st === 'frost_outpost' || st === 'ice_pillar') {
-      drawPoly(sc, [[34, 30], [49, 26], [62, 39], [46, 40]], '#DFF6FF', null, 0);
-    } else if (st === 'volcano_altar') {
-      sc.strokeStyle = p.accentWarm;
-      sc.lineWidth = 1.8;
-      sc.beginPath(); sc.moveTo(36, 76); sc.lineTo(62, 76); sc.stroke();
-    }
-    return s.canvas;
-  }
-
-  function bakeLanternProp(p) {
-    var s = createDecorSurface(80, 102);
-    var sc = s.ctx;
-    if (!sc) return s.canvas;
-    var st = p.lanternStyle || 'stone_lantern';
-    var cx = 40;
-    // 柔和暖光光池（无 shadowBlur，纯径向渐变烘焙）
-    var glowY = st === 'bronze_brazier' ? 66 : 54;
-    var grad = sc.createRadialGradient(cx, glowY, 3, cx, glowY, 34);
-    grad.addColorStop(0, p.lanternGlow);
-    grad.addColorStop(0.55, 'rgba(255, 224, 148, 0.14)');
-    grad.addColorStop(1, 'rgba(255, 224, 148, 0)');
-    sc.save();
+    sc.fillStyle = p.glowColor;
     sc.globalAlpha = 0.52;
-    sc.fillStyle = grad;
-    sc.beginPath(); sc.arc(cx, glowY, 34, 0, TWO_PI); sc.fill();
-    sc.restore();
+    sc.beginPath(); sc.arc(cx, cy, 10, 0, TWO_PI); sc.fill();
 
-    drawSoftShadow(sc, cx, 86, 20, 8, 0.36);
+    sc.fillStyle = p.glowCore;
+    sc.globalAlpha = 0.62;
+    sc.beginPath(); sc.arc(cx, cy, 5.2, 0, TWO_PI); sc.fill();
 
-    if (st === 'bronze_brazier') {
-      // 三足青铜火盆
-      sc.strokeStyle = p.woodDark;
-      sc.lineWidth = 3.2;
-      sc.beginPath(); sc.moveTo(28, 70); sc.lineTo(24, 86); sc.moveTo(52, 70); sc.lineTo(56, 86); sc.moveTo(40, 72); sc.lineTo(40, 88); sc.stroke();
-      drawPoly(sc, [[20, 56], [60, 56], [52, 74], [28, 74]], p.woodMain, p.accentWarm, 1.5);
-      sc.fillStyle = p.lanternGlow;
-      sc.beginPath(); sc.moveTo(28, 56); sc.quadraticCurveTo(40, 32, 52, 56); sc.closePath(); sc.fill();
-      sc.fillStyle = p.lanternCore;
-      sc.beginPath(); sc.moveTo(33, 56); sc.quadraticCurveTo(40, 40, 47, 56); sc.closePath(); sc.fill();
-      return s.canvas;
-    }
-
-    // 石灯笼 / 吊灯 / 雪灯 / 冰晶灯 / 铁笼火把 / 鎏金宫灯
-    drawPoly(sc, [[28, 86], [32, 76], [48, 76], [52, 86]], p.stoneDark, p.stoneLight, 1.2);
-    sc.fillStyle = p.stoneBase;
-    sc.fillRect(36, 48, 8, 30);
-    // 灯芯盒
-    drawPoly(sc, [[29, 34], [51, 34], [49, 52], [31, 52]], p.lanternGlow, p.stoneDark, 1.5);
-    sc.fillStyle = p.lanternCore;
-    sc.fillRect(34, 37, 12, 12);
-    // 飞檐顶盖
-    drawPoly(sc, [[20, 36], [40, 20], [60, 36], [52, 38], [28, 38]], st === 'royal_lantern' ? p.accentWarm : p.stoneLight, 'rgba(10,12,20,0.6)', 1.4);
-    if (st === 'snow_lantern') {
-      drawPoly(sc, [[24, 33], [40, 21], [56, 33]], '#E8F9FF', null, 0);
-    } else if (st === 'star_pillar' || st === 'ice_sconce') {
-      sc.fillStyle = p.lanternCore;
-      sc.beginPath(); sc.moveTo(40, 14); sc.lineTo(44, 24); sc.lineTo(54, 28); sc.lineTo(44, 32); sc.lineTo(40, 42); sc.lineTo(36, 32); sc.lineTo(26, 28); sc.lineTo(36, 24); sc.closePath(); sc.fill();
-    }
-    return s.canvas;
-  }
-
-  function bakeBannerProp(p) {
-    var s = createDecorSurface(84, 110);
-    var sc = s.ctx;
-    if (!sc) return s.canvas;
-    drawSoftShadow(sc, 36, 94, 22, 8, 0.34);
-    // 底座
-    drawPoly(sc, [[22, 94], [26, 84], [44, 84], [48, 94]], p.stoneDark, p.stoneLight, 1.2);
-    // 旗杆与横梁
-    sc.fillStyle = p.woodMain;
-    sc.fillRect(33, 18, 4.5, 68);
-    sc.fillStyle = p.bannerTrim;
-    sc.fillRect(28, 25, 36, 3.5);
-    // 杆顶矛尖/猫耳装饰
-    drawPoly(sc, [[35, 8], [39, 19], [31, 19]], p.bannerTrim, 'rgba(10,12,20,0.5)', 1.0);
-    // 旗面（燕尾战旗）
-    drawPoly(sc, [[36, 29], [62, 29], [62, 74], [49, 66], [36, 76]], p.bannerCloth, p.bannerTrim, 1.6);
-    // 旗面中纹章
-    sc.fillStyle = p.bannerTrim;
+    // 压在灯芯之上的十字暗石/铁栅栏 + 外框
+    sc.strokeStyle = p.tileDark;
+    sc.globalAlpha = 0.92;
+    sc.lineWidth = 2.6;
     sc.beginPath();
-    sc.moveTo(49, 38); sc.lineTo(56, 48); sc.lineTo(49, 58); sc.lineTo(42, 48); sc.closePath();
-    sc.fill();
+    sc.moveTo(cx - 13, cy); sc.lineTo(cx + 13, cy);
+    sc.moveTo(cx, cy - 13); sc.lineTo(cx, cy + 13);
+    sc.stroke();
+
+    drawCarvedPath(sc, function (g, ox, oy) {
+      g.arc(cx + ox, cy + oy, 15, 0, TWO_PI);
+    }, p.tileAcc, 2.0);
+
     return s.canvas;
   }
 
@@ -852,27 +645,15 @@
       biomeId: p.biomeId || ('stage_' + stageNum),
       profile: p,
       props: {
-        groundA: bakeGroundDecalA(p),
-        groundB: bakeGroundDecalB(p),
-        foliage: bakeFoliageProp(p),
-        rock: bakeRockProp(p),
-        tree: bakeTreeProp(p),
-        ruin: bakeRuinProp(p),
-        lantern: bakeLanternProp(p),
-        banner: bakeBannerProp(p)
+        inlay: bakeFloorInlay(p),
+        scatter: bakeFloorScatter(p),
+        sconce: bakeFloorSconce(p)
       }
     };
     return stageDecorAtlas;
   }
 
-  var DECOR_PROP_SLOTS = [
-    'ruin', 'ruin',
-    'tree', 'tree',
-    'lantern', 'lantern',
-    'banner', 'banner',
-    'rock', 'rock',
-    'foliage', 'foliage'
-  ];
+  var DECOR_SLOT_TYPES = ['inlay', 'scatter', 'inlay', 'scatter', 'sconce'];
 
   function renderStageDecorLayer(c, state, stageEntry, viewLeft, viewTop, w, h) {
     var cfg = Game.CONFIG;
@@ -889,34 +670,30 @@
     }
     var perfTier = frameCriticalLowPerf ? 3 : (frameSevereLowPerf ? 2 : (frameIsLowPerf ? 1 : 0));
     var tiers = sdCfg.PERF_TIERS || [];
-    var tierCfg = tiers[perfTier] || tiers[0] || { keepRatio: 1, groundDecals: true, secondary: true, liveAccents: true, ambientMotes: true };
+    var tierCfg = tiers[perfTier] || tiers[0] || { keepRatio: 1, liveShimmer: true, ambientMotes: true };
     lastDecorPerfTier = perfTier;
     lastDecorKeepRatio = tierCfg.keepRatio;
 
-    var cellSz = sdCfg.CELL_SIZE || 212;
-    var cMinX = Math.floor((viewLeft - cellSz) / cellSz);
-    var cMaxX = Math.ceil((viewLeft + w + cellSz) / cellSz);
-    var cMinY = Math.floor((viewTop - cellSz) / cellSz);
-    var cMaxY = Math.ceil((viewTop + h + cellSz) / cellSz);
+    var cellSz = sdCfg.CELL_SIZE || 360;
+    var cMinX = Math.floor((viewLeft - cellSz * 0.5) / cellSz);
+    var cMaxX = Math.ceil((viewLeft + w + cellSz * 0.5) / cellSz);
+    var cMinY = Math.floor((viewTop - cellSz * 0.5) / cellSz);
+    var cMaxY = Math.ceil((viewTop + h + cellSz * 0.5) / cellSz);
     var curStageN = stageEntry.stage || 1;
-    var spawnClearR = sdCfg.SPAWN_CLEAR_RADIUS || 96;
+    var spawnClearR = sdCfg.SPAWN_CLEAR_RADIUS || 112;
     var spawnClearR2 = spawnClearR * spawnClearR;
     var dimMult = 1.0;
     if (frameHasDangerTelegraph) {
-      dimMult *= (sdCfg.TELEGRAPH_DIM_MULT || 0.80);
+      dimMult *= (sdCfg.TELEGRAPH_DIM_MULT || 0.76);
     }
     if (state && state.boss && state.boss.active && !state.boss.defeated) {
-      dimMult *= (sdCfg.BOSS_DIM_MULT || 0.88);
+      dimMult *= (sdCfg.BOSS_DIM_MULT || 0.86);
     }
-    var decalAlpha = (sdCfg.GROUND_DECAL_ALPHA || 0.60) * dimMult;
-    var propAlpha = (sdCfg.PROP_ALPHA || 0.80) * dimMult;
-    var groundMod = sdCfg.GROUND_CHANCE_MOD || 6;
-    var primaryMod = sdCfg.PRIMARY_CHANCE_MOD || 8;
-    var secondaryMod = sdCfg.SECONDARY_CHANCE_MOD || 5;
+    var baseAlpha = (sdCfg.DECAL_ALPHA || 0.76) * dimMult;
+    var cellMod = sdCfg.CELL_CHANCE_MOD || 6;
     var nowAmb = (state && state.elapsedTime) || 0;
-    var liveFreq = sdCfg.LIVE_ACCENT_FREQ || 2.6;
-    var swayPx = sdCfg.BANNER_SWAY_PX || 4.5;
-    var haloAlpha = (sdCfg.LANTERN_HALO_ALPHA || 0.22) * dimMult;
+    var shimmerFreq = sdCfg.LIVE_SHIMMER_FREQ || 2.1;
+    var sconcePulseAlpha = (sdCfg.SCONCE_PULSE_ALPHA || 0.14) * dimMult;
     var props = atlas.props;
     var prof = atlas.profile;
 
@@ -924,113 +701,57 @@
     var skippedPerf = 0;
 
     c.save();
-    // Pass 1: 地面主题纹理贴花（铺在全部立体道具之下）
-    if (tierCfg.groundDecals) {
-      c.globalAlpha = decalAlpha;
-      for (var gy = cMinY; gy <= cMaxY; gy++) {
-        for (var gx = cMinX; gx <= cMaxX; gx++) {
-          var gh = (((gx * 73856093) ^ (gy * 19349663) ^ (curStageN * 26544357)) >>> 0);
-          if ((gh % 10) >= groundMod) continue;
-          var gwx = (gx + 0.25 + ((gh >> 5) & 7) * 0.07) * cellSz;
-          var gwy = (gy + 0.25 + ((gh >> 9) & 7) * 0.07) * cellSz;
-          var gsx = gwx - viewLeft;
-          var gsy = gwy - viewTop;
-          if (gsx < -120 || gsx > w + 120 || gsy < -110 || gsy > h + 110) continue;
-          var gImg = ((gh >> 13) & 1) === 0 ? props.groundA : props.groundB;
-          if (gImg) {
-            c.drawImage(gImg, gsx - gImg.width * 0.5, gsy - gImg.height * 0.5);
-            drawn += 1;
-          }
-        }
-      }
-    }
-
-    // Pass 2: 主题立体场景道具（草丛/岩石/树木/建筑残骸/灯笼/旗帜，3 档密度可控降载）
-    c.globalAlpha = propAlpha;
-    for (var pyi = cMinY; pyi <= cMaxY; pyi++) {
-      for (var pxi = cMinX; pxi <= cMaxX; pxi++) {
-        var ph = (((pxi * 73856093) ^ (pyi * 19349663) ^ (curStageN * 83492791)) >>> 0);
-        if ((ph % 10) >= primaryMod) continue;
-        var keepBucket = ((ph >> 4) % 100) / 100;
+    // 严格单格至多 1 件，抖动限定 [0.30..0.70]，数学保证任意两件绝不互叠，整屏清爽仅 3~6 处
+    c.globalAlpha = baseAlpha;
+    for (var cyi = cMinY; cyi <= cMaxY; cyi++) {
+      for (var cxi = cMinX; cxi <= cMaxX; cxi++) {
+        var hVal = (((cxi * 73856093) ^ (cyi * 19349663) ^ (curStageN * 83492791)) >>> 0);
+        if ((hVal % 10) >= cellMod) continue;
+        var keepBucket = ((hVal >>> 4) % 100) / 100;
         if (keepBucket >= tierCfg.keepRatio) {
           skippedPerf += 1;
           continue;
         }
-        var pwx = (pxi + 0.20 + ((ph >> 7) & 7) * 0.085) * cellSz;
-        var pwy = (pyi + 0.20 + ((ph >> 11) & 7) * 0.085) * cellSz;
-        var psx = pwx - viewLeft;
-        var psy = pwy - viewTop;
-        if (psx < -110 || psx > w + 110 || psy < -120 || psy > h + 120) continue;
+        var wx = (cxi + 0.30 + ((hVal >>> 7) & 7) * 0.056) * cellSz;
+        var wy = (cyi + 0.30 + ((hVal >>> 11) & 7) * 0.056) * cellSz;
+        if ((wx * wx + wy * wy) < spawnClearR2) continue;
 
-        var slotKey = DECOR_PROP_SLOTS[(ph >> 15) % DECOR_PROP_SLOTS.length];
-        if ((pwx * pwx + pwy * pwy) < spawnClearR2) {
-          // 出生点核心区禁放大型高耸道具，保障开局主角清晰辨识
-          if (slotKey !== 'foliage') continue;
-        }
-        var pImg = props[slotKey];
-        if (pImg) {
-          var drawX = psx - pImg.width * 0.5;
-          var drawY = psy - pImg.height * 0.72;
-          c.drawImage(pImg, drawX, drawY);
+        var sx = wx - viewLeft;
+        var sy = wy - viewTop;
+        if (sx < -90 || sx > w + 90 || sy < -90 || sy > h + 90) continue;
+
+        var slotKey = DECOR_SLOT_TYPES[(hVal >>> 15) % DECOR_SLOT_TYPES.length];
+        var img = props[slotKey];
+        if (img) {
+          c.drawImage(img, sx - img.width * 0.5, sy - img.height * 0.5);
           drawn += 1;
-
-          // 60fps 0 档轻动态呼吸：灯笼柔光脉动 / 旗帜末梢微风轻摆（无 shadowBlur）
-          if (tierCfg.liveAccents) {
-            if (slotKey === 'lantern') {
-              var pulseL = 0.84 + 0.16 * Math.sin(nowAmb * liveFreq + (ph & 31));
-              c.save();
-              c.globalAlpha = haloAlpha * pulseL;
-              c.fillStyle = prof.lanternGlow;
-              c.beginPath();
-              c.arc(psx, drawY + 46, 20 * pulseL, 0, TWO_PI);
-              c.fill();
-              c.restore();
-            } else if (slotKey === 'banner') {
-              var sway = Math.sin(nowAmb * liveFreq + (ph & 31)) * swayPx;
-              c.save();
-              c.globalAlpha = propAlpha * 0.86;
-              c.strokeStyle = prof.bannerTrim;
-              c.lineWidth = 1.8;
-              c.lineCap = 'round';
-              c.beginPath();
-              c.moveTo(drawX + 62, drawY + 27);
-              c.quadraticCurveTo(drawX + 70 + sway * 0.6, drawY + 38, drawX + 67 + sway, drawY + 51);
-              c.stroke();
-              c.restore();
-            }
-          }
-        }
-
-        // 0 档小型陪衬道具（草丛/碎石紧邻残骸或树木，形成自然群落层次）
-        if (tierCfg.secondary && ((ph >> 19) % 10) < secondaryMod) {
-          var subKey = ((ph >> 22) & 1) === 0 ? 'foliage' : 'rock';
-          var subImg = props[subKey];
-          if (subImg) {
-            var dirSign = ((ph >> 23) & 1) === 0 ? 1 : -1;
-            var sx2 = psx + dirSign * 54;
-            var sy2 = psy + 22;
-            if (sx2 > -80 && sx2 < w + 80 && sy2 > -80 && sy2 < h + 80) {
-              c.drawImage(subImg, sx2 - subImg.width * 0.5, sy2 - subImg.height * 0.72);
-              drawn += 1;
-            }
+          if (tierCfg.liveShimmer && slotKey === 'sconce') {
+            var pulseS = 0.85 + 0.15 * Math.sin(nowAmb * shimmerFreq + (hVal & 31));
+            c.save();
+            c.globalAlpha = sconcePulseAlpha * pulseS;
+            c.fillStyle = prof.glowColor;
+            c.beginPath();
+            c.arc(sx, sy, 28 * pulseS, 0, TWO_PI);
+            c.fill();
+            c.restore();
           }
         }
       }
     }
 
-    // 0 档桌面微光氛围浮尘（移动端与降载自动关闭）
+    // 0 档桌面微弱环境浮尘（移动端与降载自动关闭）
     var dpCfg = gcCfg.DECOR_PATCHES;
     if (tierCfg.ambientMotes && !frameIsMobile && dpCfg) {
-      var moteCnt = dpCfg.AMBIENT_MOTE_COUNT || 10;
-      c.fillStyle = prof.lanternGlow || '#FFE09A';
+      var moteCnt = Math.min(6, dpCfg.AMBIENT_MOTE_COUNT || 6);
+      c.fillStyle = prof.glowCore || '#E8D29B';
       for (var mi = 0; mi < moteCnt; mi++) {
         var mSeed = mi * 137.5;
-        var mx = (((mSeed * 19.3 - state.camera.x * 0.35 + nowAmb * (10 + (mi % 3) * 5)) % w) + w) % w;
-        var my = (((mSeed * 31.7 - state.camera.y * 0.35 - nowAmb * (14 + (mi % 4) * 4)) % h) + h) % h;
-        var mPulse = 0.55 + 0.45 * Math.sin(nowAmb * 2.6 + mi * 1.7);
-        c.globalAlpha = (dpCfg.AMBIENT_MOTE_ALPHA || 0.34) * mPulse * dimMult;
+        var mx = (((mSeed * 19.3 - state.camera.x * 0.35 + nowAmb * (8 + (mi % 3) * 4)) % w) + w) % w;
+        var my = (((mSeed * 31.7 - state.camera.y * 0.35 - nowAmb * (11 + (mi % 4) * 3)) % h) + h) % h;
+        var mPulse = 0.55 + 0.45 * Math.sin(nowAmb * 2.2 + mi * 1.7);
+        c.globalAlpha = 0.22 * mPulse * dimMult;
         c.beginPath();
-        c.arc(mx, my, 1.8 + (mi % 2) * 0.9, 0, TWO_PI);
+        c.arc(mx, my, 1.6, 0, TWO_PI);
         c.fill();
       }
     }
@@ -1039,6 +760,7 @@
     lastDecorDrawnProps = drawn;
     lastDecorSkippedByPerf = skippedPerf;
   }
+
 
   /**
    * 按当前关卡懒加载单张无缝地砖并缓存 CanvasPattern（切关时立即释放旧地砖缓存，防内存堆积）
