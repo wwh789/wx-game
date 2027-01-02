@@ -1,7 +1,7 @@
-# 《橘猫割草》项目交接文档（v2.26.1）
+# 《橘猫割草》项目交接文档（v2.26.2）
 
 > **更新时间**：2027-01-03  
-> **当前线上版本**：`v2.26.1`（`Game.VERSION = '2.26'`）  
+> **当前线上版本**：`v2.26.2`（`Game.VERSION = '2.26'`）  
 > **最新分支**：`main`（GitHub Pages 自动部署）  
 > **GitHub 仓库**：https://github.com/wwh789/wx-game  
 > **GitHub Pages 在线试玩**：https://wwh789.github.io/wx-game/（`status: built`，已生效）

@@ -253,9 +253,9 @@
     traceFn(sc, 0, 0);
     sc.stroke();
 
-    sc.strokeStyle = hiCol || 'rgba(130, 140, 160, 0.36)';
-    sc.globalAlpha = 0.38;
-    sc.lineWidth = Math.max(1.0, (lw || 2.0) * 0.55);
+    sc.strokeStyle = hiCol || 'rgba(130, 140, 160, 0.44)';
+    sc.globalAlpha = 0.48;
+    sc.lineWidth = Math.max(1.1, (lw || 2.0) * 0.62);
     sc.beginPath();
     traceFn(sc, -0.9, -0.9);
     sc.stroke();
@@ -585,47 +585,122 @@
     var s = createDecorSurface(w, h);
     var sc = s.ctx;
     if (!sc) return s.canvas;
+    var st = p.sconceStyle || 'stone_floor_grate';
     var cx = 62;
     var cy = 62;
 
-    // 1. 宽而极柔和的贴地微光池（无生硬边界、无 shadowBlur）
+    // 1. 极柔和贴地氛围微光池（与各关主色同频，绝无违和暖橙/亮黄圆斑，零 shadowBlur）
     if (sc.createRadialGradient) {
-      var glow = sc.createRadialGradient(cx, cy, 4, cx, cy, 56);
+      var glow = sc.createRadialGradient(cx, cy, 4, cx, cy, 52);
       glow.addColorStop(0, p.glowColor);
-      glow.addColorStop(0.32, p.glowColor);
+      glow.addColorStop(0.30, p.glowColor);
       glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       sc.save();
-      sc.globalAlpha = 0.24;
+      sc.globalAlpha = 0.20;
       sc.fillStyle = glow;
-      sc.beginPath(); sc.arc(cx, cy, 56, 0, TWO_PI); sc.fill();
+      sc.beginPath(); sc.arc(cx, cy, 52, 0, TWO_PI); sc.fill();
       sc.restore();
     }
 
-    // 2. 下沉式平嵌石/铁地灯栅口（纯正俯视，横竖栅格压在微光之上，可自然踩行零穿模）
-    sc.fillStyle = p.tileDark;
-    sc.globalAlpha = 0.88;
-    sc.beginPath(); sc.arc(cx, cy, 15, 0, TWO_PI); sc.fill();
-
-    sc.fillStyle = p.glowColor;
-    sc.globalAlpha = 0.52;
-    sc.beginPath(); sc.arc(cx, cy, 10, 0, TWO_PI); sc.fill();
-
-    sc.fillStyle = p.glowCore;
-    sc.globalAlpha = 0.62;
-    sc.beginPath(); sc.arc(cx, cy, 5.2, 0, TWO_PI); sc.fill();
-
-    // 压在灯芯之上的十字暗石/铁栅栏 + 外框
-    sc.strokeStyle = p.tileDark;
-    sc.globalAlpha = 0.92;
-    sc.lineWidth = 2.6;
-    sc.beginPath();
-    sc.moveTo(cx - 13, cy); sc.lineTo(cx + 13, cy);
-    sc.moveTo(cx, cy - 13); sc.lineTo(cx, cy + 13);
-    sc.stroke();
-
-    drawCarvedPath(sc, function (g, ox, oy) {
-      g.arc(cx + ox, cy + oy, 15, 0, TWO_PI);
-    }, p.tileAcc, 2.0);
+    // 2. 四类生态专属平嵌地纹造型（纯 90° 正俯视可踩行，杜绝跨关雷同与穿模）
+    if (st === 'frost_ice_basin' || st === 'prism_floor_inlay') {
+      // S5/S6 冰原/冰殿：平嵌六边形寒冰晶盘（纯冷冰蓝，无铁栅无暖橙）
+      sc.fillStyle = p.tileDark;
+      sc.globalAlpha = 0.84;
+      sc.beginPath();
+      for (var h6 = 0; h6 < 6; h6++) {
+        var a6 = (h6 * Math.PI) / 3 - Math.PI / 6;
+        var hx = cx + Math.cos(a6) * 18;
+        var hy = cy + Math.sin(a6) * 18;
+        if (h6 === 0) sc.moveTo(hx, hy); else sc.lineTo(hx, hy);
+      }
+      sc.closePath();
+      sc.fill();
+      sc.fillStyle = p.glowColor;
+      sc.globalAlpha = 0.40;
+      sc.beginPath(); sc.arc(cx, cy, 10, 0, TWO_PI); sc.fill();
+      sc.strokeStyle = p.glowCore;
+      sc.globalAlpha = 0.56;
+      sc.lineWidth = 1.3;
+      for (var f6 = 0; f6 < 3; f6++) {
+        var fa = (f6 * Math.PI) / 3;
+        sc.beginPath();
+        sc.moveTo(cx - Math.cos(fa) * 12, cy - Math.sin(fa) * 12);
+        sc.lineTo(cx + Math.cos(fa) * 12, cy + Math.sin(fa) * 12);
+        sc.stroke();
+      }
+      drawCarvedPath(sc, function (g, ox, oy) {
+        for (var c6 = 0; c6 < 6; c6++) {
+          var ca = (c6 * Math.PI) / 3 - Math.PI / 6;
+          var rx = cx + Math.cos(ca) * 18 + ox;
+          var ry = cy + Math.sin(ca) * 18 + oy;
+          if (c6 === 0) g.moveTo(rx, ry); else g.lineTo(rx, ry);
+        }
+        g.closePath();
+      }, p.detailLight, 1.8);
+    } else if (st === 'star_floor_inlay' || st === 'royal_floor_seal') {
+      // S9/S10 星界/猫神殿：平嵌八角暗紫秘银星印石盘（与紫石底融为一体）
+      sc.fillStyle = p.tileDark;
+      sc.globalAlpha = 0.86;
+      sc.beginPath();
+      for (var h8 = 0; h8 < 8; h8++) {
+        var a8 = (h8 * Math.PI) / 4 + Math.PI / 8;
+        var ox8 = cx + Math.cos(a8) * 19;
+        var oy8 = cy + Math.sin(a8) * 19;
+        if (h8 === 0) sc.moveTo(ox8, oy8); else sc.lineTo(ox8, oy8);
+      }
+      sc.closePath();
+      sc.fill();
+      sc.strokeStyle = p.glowCore;
+      sc.globalAlpha = 0.44;
+      sc.lineWidth = 1.25;
+      sc.beginPath();
+      sc.moveTo(cx, cy - 11); sc.lineTo(cx + 11, cy); sc.lineTo(cx, cy + 11); sc.lineTo(cx - 11, cy); sc.closePath();
+      sc.stroke();
+      sc.fillStyle = p.glowCore;
+      sc.globalAlpha = 0.50;
+      sc.beginPath(); sc.arc(cx, cy, 3.6, 0, TWO_PI); sc.fill();
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 18, 0, TWO_PI);
+      }, p.detailLight, 1.8);
+    } else if (st === 'ember_floor_vent' || st === 'forge_floor_vent') {
+      // S7/S8 火山/熔炉：平嵌暗铁圆形透气炉栅（十字铸铁栏压在余烬微光上）
+      sc.fillStyle = p.tileDark;
+      sc.globalAlpha = 0.90;
+      sc.beginPath(); sc.arc(cx, cy, 16, 0, TWO_PI); sc.fill();
+      sc.fillStyle = p.glowColor;
+      sc.globalAlpha = 0.48;
+      sc.beginPath(); sc.arc(cx, cy, 10, 0, TWO_PI); sc.fill();
+      sc.fillStyle = p.glowCore;
+      sc.globalAlpha = 0.56;
+      sc.beginPath(); sc.arc(cx, cy, 4.8, 0, TWO_PI); sc.fill();
+      sc.strokeStyle = p.tileDark;
+      sc.globalAlpha = 0.92;
+      sc.lineWidth = 2.6;
+      sc.beginPath();
+      sc.moveTo(cx - 14, cy); sc.lineTo(cx + 14, cy);
+      sc.moveTo(cx, cy - 14); sc.lineTo(cx, cy + 14);
+      sc.stroke();
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.arc(cx + ox, cy + oy, 16, 0, TWO_PI);
+      }, p.tileAcc, 2.0);
+    } else {
+      // S1~S4 竞技场/回廊/斗兽场/古墓：平嵌方形暗石地漏格栅
+      sc.fillStyle = p.tileDark;
+      sc.globalAlpha = 0.86;
+      sc.fillRect(cx - 15, cy - 15, 30, 30);
+      sc.fillStyle = p.glowColor;
+      sc.globalAlpha = 0.34;
+      sc.fillRect(cx - 11, cy - 11, 22, 22);
+      sc.fillStyle = p.tileMid;
+      sc.globalAlpha = 0.92;
+      sc.fillRect(cx - 12, cy - 6, 24, 3);
+      sc.fillRect(cx - 12, cy + 3, 24, 3);
+      sc.fillRect(cx - 1.5, cy - 12, 3, 24);
+      drawCarvedPath(sc, function (g, ox, oy) {
+        g.rect(cx - 15 + ox, cy - 15 + oy, 30, 30);
+      }, p.tileAcc, 1.9);
+    }
 
     return s.canvas;
   }

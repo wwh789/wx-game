@@ -7,7 +7,7 @@
   Game.VERSION = '2.26';
   Game.CONFIG = {
     VERSION: '2.26',
-    FULL_VERSION: 'v2.26.1',
+    FULL_VERSION: 'v2.26.2',
     // v2.25 集中动态文案（版本标识、Boss 登场口径与未接广告 SDK 时的纯免费替代文案，禁止模板写死）
     UI_COPY: {
       LOBBY_SUBTITLE: '约 3 分钟一局 · 最后 40 秒迎战关底 Boss',
@@ -922,8 +922,8 @@
           ENABLED: true,
           CELL_SIZE: 310,
           SPAWN_CLEAR_RADIUS: 112,
-          DECAL_ALPHA: 0.76,
-          TELEGRAPH_DIM_MULT: 0.76,
+          DECAL_ALPHA: 0.84,
+          TELEGRAPH_DIM_MULT: 0.74,
           BOSS_DIM_MULT: 0.86,
           CELL_CHANCE_MOD: 7, // 7/10 稀疏布置（单屏稳控 3~7 处，30% 纯净地砖留白，相邻中心距 >=173px 零互叠）
           LIVE_SHIMMER_FREQ: 2.1,
@@ -3623,11 +3623,11 @@
           sconceStyle: 'bronze_floor_grate',
           tileDark: '#281C1A',
           tileMid: '#382826',
-          tileHi: '#44302D',
-          tileAcc: '#5B433E',
-          detailDark: '#3E2D24',
-          detailMain: '#5E4738',
-          detailLight: '#846850',
+          tileHi: '#4C3632',
+          tileAcc: '#6E5048',
+          detailDark: '#443026',
+          detailMain: '#6A4E3C',
+          detailLight: '#9C7B60',
           glowColor: '#BA814B',
           glowCore: '#DFB37B'
         },
@@ -3663,11 +3663,11 @@
           sconceStyle: 'jade_floor_grate',
           tileDark: '#1F211A',
           tileMid: '#2D3029',
-          tileHi: '#3A4136',
-          tileAcc: '#4E604F',
-          detailDark: '#1D332B',
-          detailMain: '#2E5445',
-          detailLight: '#497C67',
+          tileHi: '#3E483A',
+          tileAcc: '#5A705B',
+          detailDark: '#203B31',
+          detailMain: '#346351',
+          detailLight: '#5A947B',
           glowColor: '#4E9A7A',
           glowCore: '#8DD2B4'
         },
@@ -3700,16 +3700,16 @@
           biomeId: 'frost_tundra',
           inlayStyle: 'tundra_frost_rift',
           scatterStyle: 'snow_drift_pebbles',
-          sconceStyle: 'warm_snow_grate',
+          sconceStyle: 'frost_ice_basin',
           tileDark: '#1F252C',
           tileMid: '#29323A',
           tileHi: '#3F4C55',
-          tileAcc: '#586B78',
+          tileAcc: '#647C8C',
           detailDark: '#2D3D4A',
-          detailMain: '#4B6273',
-          detailLight: '#7E9EB2',
-          glowColor: '#C49A5E',
-          glowCore: '#E5CA96'
+          detailMain: '#4E697C',
+          detailLight: '#8AB0C6',
+          glowColor: '#6C9BBA',
+          glowCore: '#B8DDF0'
         },
         theme: {
           bgColor: '#09111A',
@@ -3743,13 +3743,13 @@
           sconceStyle: 'prism_floor_inlay',
           tileDark: '#16212E',
           tileMid: '#233244',
-          tileHi: '#33495E',
-          tileAcc: '#4E6D8A',
-          detailDark: '#243C54',
-          detailMain: '#3D6282',
-          detailLight: '#6FA0C2',
-          glowColor: '#6EAAD0',
-          glowCore: '#B2DEF2'
+          tileHi: '#38516B',
+          tileAcc: '#5C82A6',
+          detailDark: '#26425E',
+          detailMain: '#457196',
+          detailLight: '#86BBE0',
+          glowColor: '#76B6DE',
+          glowCore: '#C2E8FA'
         },
         theme: {
           bgColor: '#081018',
@@ -3906,12 +3906,12 @@
           tileDark: '#23212A',
           tileMid: '#2E2B38',
           tileHi: '#473F3C',
-          tileAcc: '#665A52',
-          detailDark: '#3B3236',
-          detailMain: '#5C4D46',
-          detailLight: '#947C56',
-          glowColor: '#C4A056',
-          glowCore: '#E8D296'
+          tileAcc: '#6E615A',
+          detailDark: '#3B323D',
+          detailMain: '#604F62',
+          detailLight: '#9E856A',
+          glowColor: '#987EA8',
+          glowCore: '#D6C4A6'
         },
         theme: {
           bgColor: '#0E0A14',
