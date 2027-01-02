@@ -183,6 +183,8 @@
       checkInStreak: 0,
       dailyFirstClearDate: '',
       totalRuns: 0,
+      dailyRunsDate: '',
+      dailyRunsCount: 0,
       bestRecords: [],
       dailyQuestDate: initDq.date,
       dailyQuestProgress: initDq.progress,
@@ -251,6 +253,11 @@
             result.checkInStreak = Math.max(0, parseInt(parsed.checkInStreak, 10) || 0);
             result.dailyFirstClearDate = typeof parsed.dailyFirstClearDate === 'string' ? parsed.dailyFirstClearDate : '';
             result.totalRuns = Math.max(0, parseInt(parsed.totalRuns, 10) || 0);
+            var todayRunsKey = getTodayDateKey();
+            result.dailyRunsDate = typeof parsed.dailyRunsDate === 'string' ? parsed.dailyRunsDate : '';
+            result.dailyRunsCount = result.dailyRunsDate === todayRunsKey
+              ? Math.max(0, parseInt(parsed.dailyRunsCount, 10) || 0)
+              : 0;
             result.bestRecords = sanitizeBestRecords(parsed.bestRecords);
             var dqLoaded = sanitizeDailyQuestState(parsed.dailyQuestDate, parsed.dailyQuestProgress, parsed.dailyQuestClaimed);
             result.dailyQuestDate = dqLoaded.date;
@@ -333,6 +340,8 @@
             checkInStreak: Math.max(0, parseInt(meta.checkInStreak, 10) || 0),
             dailyFirstClearDate: meta.dailyFirstClearDate || '',
             totalRuns: Math.max(0, parseInt(meta.totalRuns, 10) || 0),
+            dailyRunsDate: meta.dailyRunsDate || getTodayDateKey(),
+            dailyRunsCount: Math.max(0, parseInt(meta.dailyRunsCount, 10) || 0),
             bestRecords: sanitizeBestRecords(meta.bestRecords),
             dailyQuestDate: dqClean.date,
             dailyQuestProgress: dqClean.progress,
@@ -501,6 +510,8 @@
         checkInStreak: loaded.checkInStreak || 0,
         dailyFirstClearDate: loaded.dailyFirstClearDate || '',
         totalRuns: loaded.totalRuns || 0,
+        dailyRunsDate: loaded.dailyRunsDate || getTodayDateKey(),
+        dailyRunsCount: loaded.dailyRunsDate === getTodayDateKey() ? (loaded.dailyRunsCount || 0) : 0,
         bestRecords: sanitizeBestRecords(loaded.bestRecords),
         dailyQuestDate: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).date,
         dailyQuestProgress: sanitizeDailyQuestState(loaded.dailyQuestDate, loaded.dailyQuestProgress, loaded.dailyQuestClaimed).progress,
@@ -810,6 +821,8 @@
       checkInStreak: target.meta.checkInStreak,
       dailyFirstClearDate: target.meta.dailyFirstClearDate,
       totalRuns: target.meta.totalRuns,
+      dailyRunsDate: target.meta.dailyRunsDate,
+      dailyRunsCount: target.meta.dailyRunsCount,
       bestRecords: target.meta.bestRecords,
       dailyQuestDate: target.meta.dailyQuestDate,
       dailyQuestProgress: target.meta.dailyQuestProgress,
@@ -1147,6 +1160,13 @@
     });
     state.meta.bestRecords = list.slice(0, maxN);
     state.meta.totalRuns = (state.meta.totalRuns || 0) + 1;
+    var todayRunK = getTodayDateKey();
+    if (state.meta.dailyRunsDate !== todayRunK) {
+      state.meta.dailyRunsDate = todayRunK;
+      state.meta.dailyRunsCount = 1;
+    } else {
+      state.meta.dailyRunsCount = (state.meta.dailyRunsCount || 0) + 1;
+    }
   }
 
   function syncAudioBgmState() {
@@ -2182,16 +2202,29 @@
         return;
       }
 
-      var lowThresh = isMobP ? (guardCfg.LOW_FPS_THRESHOLD || 52) : (guardCfg.DESKTOP_LOW_FPS_THRESHOLD || 48);
-      var severeThresh = guardCfg.SEVERE_LOW_FPS_THRESHOLD || 44;
-      var critThresh = guardCfg.CRITICAL_LOW_FPS_THRESHOLD || 30;
-      var critDur = guardCfg.CRITICAL_LOW_FPS_TRIGGER_DURATION || 0.60;
+      var lowThresh = isMobP
+        ? (guardCfg.MOBILE_T1_FPS_THRESHOLD || guardCfg.LOW_FPS_THRESHOLD || 54)
+        : (guardCfg.DESKTOP_LOW_FPS_THRESHOLD || 48);
+      var severeThresh = isMobP
+        ? (guardCfg.MOBILE_T2_FPS_THRESHOLD || guardCfg.SEVERE_LOW_FPS_THRESHOLD || 48)
+        : (guardCfg.SEVERE_LOW_FPS_THRESHOLD || 44);
+      var critThresh = isMobP
+        ? (guardCfg.MOBILE_T3_FPS_THRESHOLD || guardCfg.CRITICAL_LOW_FPS_THRESHOLD || 42)
+        : (guardCfg.CRITICAL_LOW_FPS_THRESHOLD || 30);
+      var critDur = isMobP
+        ? (guardCfg.MOBILE_T3_TRIGGER_DURATION || 0.45)
+        : (guardCfg.CRITICAL_LOW_FPS_TRIGGER_DURATION || 0.60);
+      var severeDur = isMobP
+        ? (guardCfg.MOBILE_T2_TRIGGER_DURATION || 0.40)
+        : 0.55;
       var budgetMs = isMobP ? (guardCfg.FRAME_TIME_BUDGET_MS || 18.0) : (guardCfg.DESKTOP_FRAME_TIME_BUDGET_MS || 22.5);
       var warnMs = isMobP ? (guardCfg.FRAME_TIME_WARN_MS || 17.2) : (guardCfg.DESKTOP_FRAME_TIME_WARN_MS || 21.0);
+      var severeMs = isMobP ? (guardCfg.MOBILE_T2_FRAME_TIME_MS || 20.5) : 26.0;
+      var critMs = isMobP ? (guardCfg.MOBILE_T3_FRAME_TIME_MS || 23.5) : 30.0;
       var recoverMs = guardCfg.FRAME_TIME_RECOVER_MS || 16.8;
-      var minConsecT1 = guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T1 || 12;
-      var minConsecT2 = guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T2 || 15;
-      var minConsecT3 = guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T3 || 18;
+      var minConsecT1 = isMobP ? (guardCfg.MOBILE_MIN_CONSEC_T1 || 10) : (guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T1 || 12);
+      var minConsecT2 = isMobP ? (guardCfg.MOBILE_MIN_CONSEC_T2 || 12) : (guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T2 || 15);
+      var minConsecT3 = isMobP ? (guardCfg.MOBILE_MIN_CONSEC_T3 || 14) : (guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T3 || 18);
 
       var curFrameSlowT1 = curFrameMs >= budgetMs || unifiedFps < lowThresh;
       var frameTimeExceeded = isMobP
@@ -2208,7 +2241,7 @@
         state.perf.lowFpsAccum = 0;
       }
 
-      var isSevereFrame = unifiedFps < severeThresh || (isMobP && curFrameMs >= 26 && p95Ms >= 26);
+      var isSevereFrame = unifiedFps < severeThresh || (isMobP && curFrameMs >= severeMs && p95Ms >= severeMs);
       if (isSevereFrame) {
         state.perf.consecutiveSevereFrames = (state.perf.consecutiveSevereFrames || 0) + 1;
         state.perf.severeFpsAccum = (state.perf.severeFpsAccum || 0) + sampleDt;
@@ -2217,7 +2250,7 @@
         state.perf.severeFpsAccum = 0;
       }
 
-      if (unifiedFps < critThresh && curFrameMs >= 30) {
+      if (unifiedFps < critThresh && curFrameMs >= critMs) {
         state.perf.consecutiveCriticalFrames = (state.perf.consecutiveCriticalFrames || 0) + 1;
         state.perf.criticalFpsAccum = (state.perf.criticalFpsAccum || 0) + sampleDt;
       } else {
@@ -2225,7 +2258,7 @@
         state.perf.criticalFpsAccum = Math.max(0, (state.perf.criticalFpsAccum || 0) - sampleDt);
       }
 
-      // 3 档极速降载（必须连续 >=18 帧且持续 >=0.60s FPS<30，杜绝单帧 GC 误判）
+      // 3 档极速降载（移动端 <42 FPS 提前兜底保 >=45，桌面维持 <30 FPS 连续 18 帧防误判）
       if (
         !state.perf.criticalLowFpsMode &&
         state.perf.consecutiveCriticalFrames >= minConsecT3 &&
@@ -2253,32 +2286,38 @@
           recordDegradeTransition(3, state.perf.severeLowFpsMode ? 2 : 1, 'recovered_from_critical_t3', 0);
           if (Game.Renderer && Game.Renderer.setDprCap) {
             var restoredCap = (state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.MOBILE_MAX_DPR)
-              ? cfg.CANVAS.MOBILE_MAX_DPR
+              ? (state.perf.severeLowFpsMode ? (cfg.CANVAS.MOBILE_SEVERE_DPR || 0.90) : cfg.CANVAS.MOBILE_MAX_DPR)
               : (cfg.CANVAS ? cfg.CANVAS.MAX_DPR : 1.5);
             Game.Renderer.setDprCap(restoredCap);
           }
         }
       }
 
-      // 2 档强力降载（必须连续 >=15 帧且持续 >=0.55s FPS<44）
+      // 2 档强力降载（移动端 <48 FPS 主动介入降特效 + 温和降 DPR 至 0.90，防掉破 45 FPS）
       if (
         !state.perf.severeLowFpsMode &&
         state.perf.consecutiveSevereFrames >= minConsecT2 &&
-        state.perf.severeFpsAccum >= 0.55
+        state.perf.severeFpsAccum >= severeDur
       ) {
         var prevT2 = state.perf.degradeTier || 0;
         state.perf.severeLowFpsMode = true;
         state.perf.lowPerfMode = true;
         dbg.lowPerfMode = true;
         recordDegradeTransition(prevT2, 2, 'sustained_severe_fps_t2', state.perf.consecutiveSevereFrames);
+        if (isMobP && Game.Renderer && Game.Renderer.setDprCap && cfg.CANVAS && cfg.CANVAS.MOBILE_SEVERE_DPR) {
+          Game.Renderer.setDprCap(cfg.CANVAS.MOBILE_SEVERE_DPR);
+        }
       } else if (state.perf.severeLowFpsMode && !state.perf.criticalLowFpsMode && unifiedFps >= lowThresh) {
         state.perf.severeLowFpsMode = false;
         recordDegradeTransition(2, state.perf.lowPerfMode ? 1 : 0, 'recovered_from_severe_t2', 0);
+        if (isMobP && Game.Renderer && Game.Renderer.setDprCap && cfg.CANVAS && cfg.CANVAS.MOBILE_MAX_DPR) {
+          Game.Renderer.setDprCap(cfg.CANVAS.MOBILE_MAX_DPR);
+        }
       }
 
-      // 1 档轻量降载（必须连续 >=12 帧且持续达标；桌面需 0.90s，移动需 0.45~0.60s）
+      // 1 档轻量降载（移动端 <54 FPS 提前减粒子与辉光冲刺 >=55 均帧，桌面维持 48 FPS / 0.90s 防误判）
       var triggerDur = isMobP
-        ? (frameTimeExceeded ? (guardCfg.FRAME_TIME_TRIGGER_DURATION || 0.45) : (guardCfg.LOW_FPS_TRIGGER_DURATION || 0.60))
+        ? (guardCfg.MOBILE_T1_TRIGGER_DURATION || (frameTimeExceeded ? (guardCfg.FRAME_TIME_TRIGGER_DURATION || 0.45) : (guardCfg.LOW_FPS_TRIGGER_DURATION || 0.60)))
         : (guardCfg.DESKTOP_TRIGGER_DURATION || 0.90);
 
       if (
@@ -3251,6 +3290,13 @@
       consecutiveLowFrames: p.consecutiveLowFrames || 0,
       activePlaySeconds: Math.round((p.activePlaySeconds || 0) * 100) / 100,
       isMobile: !!p.isMobile,
+      mobileTargets: {
+        avgFps: (Game.CONFIG.PERF_GUARD && Game.CONFIG.PERF_GUARD.MOBILE_TARGET_AVG_FPS) || 55,
+        minFps: (Game.CONFIG.PERF_GUARD && Game.CONFIG.PERF_GUARD.MOBILE_TARGET_MIN_FPS) || 45,
+        t1Fps: (Game.CONFIG.PERF_GUARD && Game.CONFIG.PERF_GUARD.MOBILE_T1_FPS_THRESHOLD) || 54,
+        t2Fps: (Game.CONFIG.PERF_GUARD && Game.CONFIG.PERF_GUARD.MOBILE_T2_FPS_THRESHOLD) || 48,
+        t3Fps: (Game.CONFIG.PERF_GUARD && Game.CONFIG.PERF_GUARD.MOBILE_T3_FPS_THRESHOLD) || 42
+      },
       degradeHistory: Array.isArray(p.degradeHistory) ? p.degradeHistory.slice() : [],
       windowSeconds: (Game.CONFIG && Game.CONFIG.LOOP && Game.CONFIG.LOOP.FPS_WINDOW_SECONDS) || 0.5
     };
@@ -3332,22 +3378,33 @@
       playerDamageTaken: b.playerDamageTaken || 0,
       maxSingleHitRatio: b.maxSingleHitRatio || 0,
       maxBurstInWindowRatio: b.maxBurstInWindowRatio || 0,
-      phaseLog: Array.isArray(b.phaseLog) ? b.phaseLog.slice() : []
+      phaseLog: Array.isArray(b.phaseLog) ? b.phaseLog.slice() : [],
+      antiKiteTriggers: b.antiKiteTriggers || 0,
+      phase2RampDuration: (Game.CONFIG.BOSS && Game.CONFIG.BOSS.PHASE2 && Game.CONFIG.BOSS.PHASE2.TRANSITION_RAMP_SECONDS) || 0
     };
   }
 
   function getMonetizationStatus() {
     var adPol = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY) || {};
     var adFw = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_FRAMEWORK) || {};
+    var rewCfg = adFw.REWARDED || {};
     var totalRuns = (state && state.meta && state.meta.totalRuns) || 0;
+    var todayKeyM = getTodayDateKey();
+    var dailyRuns = (state && state.meta && state.meta.dailyRunsDate === todayKeyM) ? (state.meta.dailyRunsCount || 0) : 0;
+    var dailyBlessMax = rewCfg.OPENING_BLESSING_DAILY_MAX_RUNS || 3;
     var newbieFree = adPol.NEWBIE_FREE_RUNS || 3;
     return {
       revivesUsed: (state && state.revive && state.revive.usedCount) || 0,
-      maxRevivesPerRun: (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.MAX_USES) || 1,
+      maxRevivesPerRun: rewCfg.REVIVE_MAX_PER_RUN || (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.MAX_USES) || 1,
+      resultDoubleMaxPerRun: rewCfg.RESULT_DOUBLE_MAX_PER_RUN || 1,
       rewardedAdsUsed: (state && state.combat && state.combat.rewardedAdsUsed) || 0,
       maxRewardedPerRun: adPol.MAX_REWARDED_PER_RUN || 2,
       rewardedMinIntervalSec: adPol.REWARDED_MIN_INTERVAL_SEC || 90,
       totalRuns: totalRuns,
+      dailyRunsCount: dailyRuns,
+      openingBlessingDailyMaxRuns: dailyBlessMax,
+      openingBlessingDailyRemaining: Math.max(0, dailyBlessMax - dailyRuns),
+      openingBlessingEligibleToday: dailyRuns < dailyBlessMax,
       newbieFreeRuns: newbieFree,
       canShowInterstitial: totalRuns > newbieFree,
       resultDoubleRewardEnabled: !!(Game.CONFIG.RESULT_INCENTIVE && Game.CONFIG.RESULT_INCENTIVE.DOUBLE_REWARD_ENABLED === true),
@@ -3355,9 +3412,10 @@
         enabled: !!adFw.ENABLED,
         sdkConnected: !!adFw.SDK_CONNECTED,
         bannerEnabled: !!adFw.BANNER_ENABLED,
+        inCombatAdModalAllowed: !!adFw.IN_COMBAT_AD_MODAL_ALLOWED,
         inUpgradeModalAllowed: !!adFw.IN_UPGRADE_MODAL_ALLOWED,
         inBossFightAllowed: !!adFw.IN_BOSS_FIGHT_ALLOWED,
-        rewarded: adFw.REWARDED || null,
+        rewarded: rewCfg,
         interstitial: adFw.INTERSTITIAL || null
       }
     };

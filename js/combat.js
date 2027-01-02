@@ -123,7 +123,11 @@
     } else if (highDensityMode && hdCfg && hdCfg.PARTICLE_HARD_CAP > 0) {
       cap = Math.min(cap, hdCfg.PARTICLE_HARD_CAP);
     }
-    if (mobilePerfMode && (highDensityMode || lowPerfMode) && hdCfg && hdCfg.MOBILE_PARTICLE_HARD_CAP > 0) {
+    if (mobilePerfMode && severeLowFpsMode && hdCfg && hdCfg.MOBILE_T2_PARTICLE_CAP > 0) {
+      cap = Math.min(cap, hdCfg.MOBILE_T2_PARTICLE_CAP);
+    } else if (mobilePerfMode && lowPerfMode && hdCfg && hdCfg.MOBILE_T1_PARTICLE_CAP > 0) {
+      cap = Math.min(cap, hdCfg.MOBILE_T1_PARTICLE_CAP);
+    } else if (mobilePerfMode && highDensityMode && hdCfg && hdCfg.MOBILE_PARTICLE_HARD_CAP > 0) {
       cap = Math.min(cap, hdCfg.MOBILE_PARTICLE_HARD_CAP);
     }
     if (mobilePerfMode && bossActiveMode && hdCfg && hdCfg.BOSS_MOBILE_PARTICLE_CAP > 0) {
@@ -495,6 +499,13 @@
 
     var dx = state.player.x - bossEntity.x;
     var dy = state.player.y - bossEntity.y;
+    // v2.27 P1-2：持续远距风筝时弹幕中心做轻度速度预判拦截，打破无脑直线贴边绕圈
+    var akCfgV = Game.CONFIG.BOSS && Game.CONFIG.BOSS.ANTI_KITE;
+    if (akCfgV && akCfgV.ENABLED && (bossEntity.kiteTimer || 0) >= (akCfgV.LEAD_MIN_KITE_SECONDS || 1.1)) {
+      var leadSec = akCfgV.LEAD_PREDICT_SECONDS || 0.32;
+      dx += (state.player.vx || 0) * leadSec;
+      dy += (state.player.vy || 0) * leadSec;
+    }
     var baseAng = Math.atan2(dy, dx);
     var midIdx = (count - 1) * 0.5;
     for (var i = 0; i < count; i++) {
@@ -2488,11 +2499,14 @@
       ? s1PaceP2.ROAR_ARMOR_DURATION
       : ((p2 && p2.ROAR_ARMOR_DURATION) || 2.6);
     bossEntity.exposeTimer = 0;
-    bossEntity.speed = bossCfg.SPEED_P2;
-    bossEntity.chargeCooldown = Math.min(bossEntity.chargeCooldown || 1.2, 0.9);
-    bossEntity.ringNovaCooldown = (bossCfg.RING_NOVA && bossCfg.RING_NOVA.INITIAL_COOLDOWN) || 2.0;
+    // v2.27 P1-2：二阶段平滑过渡（3.5s 内移速由 P1 线性升至 P2，起手预留 1.45s 读招空窗，避免转阶段瞬时尖峰）
+    bossEntity.phase2RampTimer = (p2 && p2.TRANSITION_RAMP_SECONDS) || 3.5;
+    bossEntity.speed = bossCfg.SPEED_P1;
+    var p2ChargeBreather = (p2 && p2.TRANSITION_CHARGE_BREATHER) || 1.45;
+    bossEntity.chargeCooldown = Math.max(bossEntity.chargeCooldown || 0, p2ChargeBreather);
+    bossEntity.ringNovaCooldown = (bossCfg.RING_NOVA && bossCfg.RING_NOVA.INITIAL_COOLDOWN) || 2.3;
     bossEntity.ringNovaProgress = 0;
-    logBossPhase(state, 'phase2_50pct', 'roarArmor=' + bossEntity.phase2ArmorTimer + 's');
+    logBossPhase(state, 'phase2_50pct', 'roarArmor=' + bossEntity.phase2ArmorTimer + 's ramp=' + bossEntity.phase2RampTimer + 's');
 
     triggerScreenShake(state, shakeCfg.BOSS_PHASE2_INTENSITY, shakeCfg.BOSS_PHASE2_DURATION);
     spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, p2.BURST_WAVE_RADIUS, p2.BURST_WAVE_DURATION);
@@ -2527,6 +2541,9 @@
     bossEntity.bossPhase = 1;
     bossEntity.secDamageAccum = 0;
     bossEntity.phase2ArmorTimer = 0;
+    bossEntity.phase2RampTimer = 0;
+    bossEntity.kiteTimer = 0;
+    bossEntity.kiteTriggeredFlag = false;
     bossEntity.exposeTimer = 0;
     bossEntity.barrageCooldown = (bossCfg.PROJECTILES && bossCfg.PROJECTILES.INITIAL_COOLDOWN) || 2.6;
     bossEntity.x = state.player.x;
@@ -2540,6 +2557,7 @@
     state.boss.defeated = false;
     state.boss.entity = bossEntity;
     state.boss.phase = 1;
+    state.boss.antiKiteTriggers = 0;
     state.boss.hp = bossEntity.hp;
     state.boss.maxHp = bossEntity.maxHp;
     state.boss.baseMaxHp = Math.round(bossCfg.MAX_HP * stageBossMultS);
@@ -3873,8 +3891,8 @@
       return;
     }
 
-    // 缺怪补刷：中后期 55s+ 托底保 40+ 同屏存活，Boss 战持续补刷杜绝空场
-    var breatherSec = spawnCfg.OPENING_BREATHER_SECONDS || 4;
+    // v2.27 P1-1 缺怪补刷：0~55s 分段开局密度托底 + 55s+ 中后期 40+ 托底 + Boss 战持续补刷杜绝空场
+    var breatherSec = spawnCfg.OPENING_BREATHER_SECONDS || 2.0;
     var catchupThreshold = spawnCfg.CATCHUP_RATIO_THRESHOLD || 0.82;
     var catchupMult = spawnCfg.CATCHUP_RATE_MULT || 2.4;
     var rate = baseRate;
@@ -3888,8 +3906,25 @@
       var floorCnt = Math.min(target, spawnCfg.MIDLATE_FLOOR_COUNT || 42);
       if (state.elapsedTime >= floorStart && activeCompare < floorCnt) {
         rate = baseRate * (spawnCfg.MIDLATE_FLOOR_RATE_MULT || 3.2);
-      } else if (activeCompare < target * catchupThreshold) {
-        rate = baseRate * catchupMult;
+      } else {
+        var openFloorApplied = false;
+        var openFloors = spawnCfg.OPENING_FLOOR;
+        if (openFloors && openFloors.length > 0 && state.elapsedTime < floorStart) {
+          for (var ofi = 0; ofi < openFloors.length; ofi++) {
+            var ofSpec = openFloors[ofi];
+            if (state.elapsedTime < ofSpec.until) {
+              var oTarget = Math.min(target, ofSpec.floorCount || 14);
+              if (activeCompare < oTarget) {
+                rate = baseRate * (ofSpec.rateMult || 2.5);
+                openFloorApplied = true;
+              }
+              break;
+            }
+          }
+        }
+        if (!openFloorApplied && activeCompare < target * catchupThreshold) {
+          rate = baseRate * catchupMult;
+        }
       }
     }
     spawnAccumulator += rate * dt;
@@ -6196,17 +6231,50 @@
         var isP2BossAI = e.bossPhase >= 2 || !!(state.boss && state.boss.phase >= 2);
         var ringNovaCfg = bossCfg.RING_NOVA;
         if (e.aiState === AI_STATE.CHASE) {
-          moveVx = dirPX * e.speed * speedMult;
-          moveVy = dirPY * e.speed * speedMult;
+          // v2.27 P1-2：Boss 二阶段移速 3.5s 平滑爬坡 + 远距反风筝追压（提速 + 加速技能回复）
+          if (isP2BossAI) {
+            var rampDurP2 = (bossCfg.PHASE2 && bossCfg.PHASE2.TRANSITION_RAMP_SECONDS) || 3.5;
+            if ((e.phase2RampTimer || 0) > 0) {
+              e.phase2RampTimer = Math.max(0, e.phase2RampTimer - dt);
+              var rampProg = rampDurP2 > 0 ? (1 - e.phase2RampTimer / rampDurP2) : 1;
+              e.speed = bossCfg.SPEED_P1 + (bossCfg.SPEED_P2 - bossCfg.SPEED_P1) * rampProg;
+            } else {
+              e.speed = bossCfg.SPEED_P2;
+            }
+          }
+          var akCfg = bossCfg.ANTI_KITE;
+          var kiteSpdMult = 1.0;
+          var kiteCdMult = 1.0;
+          if (akCfg && akCfg.ENABLED) {
+            var akTrigDist = akCfg.TRIGGER_DIST || 215;
+            var akBuildSec = akCfg.BUILDUP_SECONDS || 2.2;
+            if (distP > akTrigDist) {
+              e.kiteTimer = Math.min(akBuildSec, (e.kiteTimer || 0) + dt);
+              if (!e.kiteTriggeredFlag && e.kiteTimer >= (akCfg.LEAD_MIN_KITE_SECONDS || 1.1)) {
+                e.kiteTriggeredFlag = true;
+                if (state.boss) state.boss.antiKiteTriggers = (state.boss.antiKiteTriggers || 0) + 1;
+              }
+            } else {
+              e.kiteTimer = Math.max(0, (e.kiteTimer || 0) - dt * (akCfg.DECAY_RATE || 1.6));
+              if (e.kiteTimer <= 0.1) e.kiteTriggeredFlag = false;
+            }
+            var akRatio = akBuildSec > 0 ? ((e.kiteTimer || 0) / akBuildSec) : 0;
+            if (akRatio > 0) {
+              kiteSpdMult = 1.0 + akRatio * (akCfg.MAX_SPEED_BONUS || 0.28);
+              kiteCdMult = 1.0 + akRatio * ((akCfg.COOLDOWN_ACCEL_MULT || 1.55) - 1.0);
+            }
+          }
+          moveVx = dirPX * e.speed * speedMult * kiteSpdMult;
+          moveVy = dirPY * e.speed * speedMult * kiteSpdMult;
 
           if (e.chargeCooldown > 0) {
-            e.chargeCooldown -= dt;
+            e.chargeCooldown -= dt * kiteCdMult;
           }
           if (e.barrageCooldown === undefined) {
             e.barrageCooldown = (bossCfg.PROJECTILES && bossCfg.PROJECTILES.INITIAL_COOLDOWN) || 2.8;
           }
           if (e.barrageCooldown > 0) {
-            e.barrageCooldown -= dt;
+            e.barrageCooldown -= dt * kiteCdMult;
           }
           if (isP2BossAI && ringNovaCfg && ringNovaCfg.ENABLED) {
             if (e.ringNovaCooldown === undefined || e.ringNovaCooldown <= 0) {

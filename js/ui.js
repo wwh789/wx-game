@@ -4153,13 +4153,18 @@
         resultDoubleBtnEl.disabled = !doubleRewardEnabled;
       }
 
-      // 结算页可选赐福（未接广告 SDK 时展示纯免费领取文案，零广告字样；接 SDK 后受每局激励上限 <=2 次管控）
+      // 结算页可选赐福（v2.27 P0-1：开局赐福仅限每日前 3 局；未接广告 SDK 时展示纯免费领取文案，零广告字样）
       var hasBlessing = !!(res && res.blessingClaimed) || !!(state.meta && state.meta.pendingNextRunBlessing);
       var adSdkRes = isAdSdkActive();
       var copyRes = (Game.CONFIG && Game.CONFIG.UI_COPY) || {};
+      var adFwRew = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_FRAMEWORK && Game.CONFIG.RETENTION.AD_FRAMEWORK.REWARDED) || {};
       var maxAdPerRun = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
       var adUsedNow = (state && state.combat && state.combat.rewardedAdsUsed) || 0;
-      var canShowBlessingAd = !hasBlessing && (!adSdkRes || adUsedNow < maxAdPerRun);
+      var dailyBlessMax = adFwRew.OPENING_BLESSING_DAILY_MAX_RUNS || 3;
+      var monBless = (Game.Main && Game.Main.getMonetizationStatus) ? Game.Main.getMonetizationStatus() : null;
+      var dailyRunsNow = monBless ? (monBless.dailyRunsCount || 0) : ((state && state.meta && state.meta.dailyRunsCount) || 0);
+      var blessDailyOk = dailyRunsNow <= dailyBlessMax;
+      var canShowBlessingAd = !hasBlessing && blessDailyOk && (!adSdkRes || adUsedNow < maxAdPerRun);
       if (resultBlessingBtnEl) {
         resultBlessingBtnEl.classList.toggle('is-hidden', !canShowBlessingAd);
         resultBlessingBtnEl.classList.remove('is-loading');

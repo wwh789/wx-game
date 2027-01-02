@@ -3210,15 +3210,15 @@
       c.fill();
     }
 
-    // Pass 4a-2（v2.15 P0-3 批处理亮色光圈）：按怪种合并全部可见普通怪脚底高对比亮色光圈为最多 3 次批绘制（零卡顿 + 暗地清晰可读）
+    // Pass 4a-2（v2.27 P1-4 批处理高对比脚底色环）：普通/冲锋/坦克/精英分色脚环（仅 3 档极速降载关普通怪脚环，2 档仍保可读性）
     var footColors = (cfg.ENEMIES && cfg.ENEMIES.FOOT_RING_COLORS) || {};
-    var drawSwarmPlates = !frameSevereLowPerf;
+    var drawSwarmPlates = !frameCriticalLowPerf;
     var hasSwarmPlate = false;
     if (drawSwarmPlates) {
       c.beginPath();
       for (var ps = 0; ps < count; ps++) {
         var pse = items[ps];
-        if (pse.type !== 'swarm') continue;
+        if (pse.type !== 'swarm' || pse.isElite) continue;
         var pssx = pse.x - viewLeft;
         var pssy = pse.y - viewTop;
         var psr = pse.radius;
@@ -3229,10 +3229,10 @@
         c.ellipse(pssx, psy, psr * 1.02, psr * 0.46, 0, 0, TWO_PI);
       }
       if (hasSwarmPlate) {
-        c.fillStyle = footColors.swarmFill || 'rgba(196, 108, 248, 0.24)';
+        c.fillStyle = footColors.swarmFill || 'rgba(196, 108, 248, 0.26)';
         c.fill();
-        c.strokeStyle = footColors.swarmStroke || 'rgba(234, 174, 255, 0.74)';
-        c.lineWidth = 1.35;
+        c.strokeStyle = footColors.swarmStroke || 'rgba(232, 186, 255, 0.84)';
+        c.lineWidth = 1.45;
         c.stroke();
       }
     }
@@ -3240,7 +3240,7 @@
     c.beginPath();
     for (var pc = 0; pc < count; pc++) {
       var pce = items[pc];
-      if (pce.type !== 'charger') continue;
+      if (pce.type !== 'charger' || pce.isElite) continue;
       var pcsx = pce.x - viewLeft;
       var pcsy = pce.y - viewTop;
       var pcr = pce.radius;
@@ -3251,9 +3251,9 @@
       c.ellipse(pcsx, pcy, pcr * 1.02, pcr * 0.46, 0, 0, TWO_PI);
     }
     if (hasChargerPlate) {
-      c.fillStyle = footColors.chargerFill || 'rgba(255, 96, 68, 0.28)';
+      c.fillStyle = footColors.chargerFill || 'rgba(255, 96, 68, 0.30)';
       c.fill();
-      c.strokeStyle = footColors.chargerStroke || 'rgba(255, 146, 102, 0.88)';
+      c.strokeStyle = footColors.chargerStroke || 'rgba(255, 152, 104, 0.94)';
       c.lineWidth = 1.75;
       c.stroke();
     }
@@ -3261,7 +3261,7 @@
     c.beginPath();
     for (var pt = 0; pt < count; pt++) {
       var pte = items[pt];
-      if (pte.type !== 'tank') continue;
+      if (pte.type !== 'tank' || pte.isElite) continue;
       var ptsx = pte.x - viewLeft;
       var ptsy = pte.y - viewTop;
       var ptr = pte.radius;
@@ -3272,10 +3272,47 @@
       c.ellipse(ptsx, pty, ptr * 1.02, ptr * 0.46, 0, 0, TWO_PI);
     }
     if (hasTankPlate) {
-      c.fillStyle = footColors.tankFill || 'rgba(255, 204, 78, 0.26)';
+      c.fillStyle = footColors.tankFill || 'rgba(255, 204, 78, 0.28)';
       c.fill();
-      c.strokeStyle = footColors.tankStroke || 'rgba(255, 224, 118, 0.88)';
+      c.strokeStyle = footColors.tankStroke || 'rgba(255, 228, 122, 0.94)';
       c.lineWidth = 1.8;
+      c.stroke();
+    }
+    // v2.27 P1-4：精英怪专属高亮洋红-鎏金双环脚底光圈（批处理绘制，一眼区分精英威胁）
+    var hasElitePlate = false;
+    c.beginPath();
+    for (var pe = 0; pe < count; pe++) {
+      var pee = items[pe];
+      if (!pee.isElite || pee.type === 'boss') continue;
+      var pesx = pee.x - viewLeft;
+      var pesy = pee.y - viewTop;
+      var per = pee.radius;
+      if (pesx < -per - cullPad || pesx > w + per + cullPad || pesy < -per - cullPad || pesy > h + per + cullPad) continue;
+      hasElitePlate = true;
+      var pey = pesy + per * 0.66;
+      c.moveTo(pesx + per * 1.14, pey);
+      c.ellipse(pesx, pey, per * 1.14, per * 0.52, 0, 0, TWO_PI);
+    }
+    if (hasElitePlate) {
+      c.fillStyle = footColors.eliteFill || 'rgba(255, 76, 224, 0.30)';
+      c.fill();
+      c.strokeStyle = footColors.eliteStroke || 'rgba(255, 198, 255, 0.96)';
+      c.lineWidth = 2.0;
+      c.stroke();
+      c.beginPath();
+      for (var pe2 = 0; pe2 < count; pe2++) {
+        var pee2 = items[pe2];
+        if (!pee2.isElite || pee2.type === 'boss') continue;
+        var pesx2 = pee2.x - viewLeft;
+        var pesy2 = pee2.y - viewTop;
+        var per2 = pee2.radius;
+        if (pesx2 < -per2 - cullPad || pesx2 > w + per2 + cullPad || pesy2 < -per2 - cullPad || pesy2 > h + per2 + cullPad) continue;
+        var pey2 = pesy2 + per2 * 0.66;
+        c.moveTo(pesx2 + per2 * 0.82, pey2);
+        c.ellipse(pesx2, pey2, per2 * 0.82, per2 * 0.37, 0, 0, TWO_PI);
+      }
+      c.strokeStyle = footColors.eliteInnerStroke || 'rgba(255, 228, 120, 0.92)';
+      c.lineWidth = 1.3;
       c.stroke();
     }
 
@@ -6529,8 +6566,13 @@
           : ((frameHighDensity || isLowPerf) && hdCfg.MAX_LIGHTER_CALLS_PER_FRAME > 0
             ? hdCfg.MAX_LIGHTER_CALLS_PER_FRAME
             : 9999));
-      if (frameIsMobile && hdCfg.MOBILE_MAX_LIGHTER_CALLS !== undefined && frameLighterBudget > hdCfg.MOBILE_MAX_LIGHTER_CALLS) {
-        frameLighterBudget = hdCfg.MOBILE_MAX_LIGHTER_CALLS;
+      if (frameIsMobile) {
+        var mobLighterCap = isLowPerf && hdCfg.MOBILE_T1_LIGHTER_CAP !== undefined
+          ? hdCfg.MOBILE_T1_LIGHTER_CAP
+          : (hdCfg.MOBILE_MAX_LIGHTER_CALLS !== undefined ? hdCfg.MOBILE_MAX_LIGHTER_CALLS : 4);
+        if (frameLighterBudget > mobLighterCap) {
+          frameLighterBudget = mobLighterCap;
+        }
       }
 
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);

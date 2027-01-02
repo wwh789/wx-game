@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.26';
+  Game.VERSION = '2.27';
   Game.CONFIG = {
-    VERSION: '2.26',
-    FULL_VERSION: 'v2.26.2',
+    VERSION: '2.27',
+    FULL_VERSION: 'v2.27.0',
     // v2.25 集中动态文案（版本标识、Boss 登场口径与未接广告 SDK 时的纯免费替代文案，禁止模板写死）
     UI_COPY: {
       LOBBY_SUBTITLE: '约 3 分钟一局 · 最后 40 秒迎战关底 Boss',
@@ -71,6 +71,7 @@
       DESIGN_HEIGHT: 960,
       MAX_DPR: 1.5,
       MOBILE_MAX_DPR: 1.0,
+      MOBILE_SEVERE_DPR: 0.90,
       MOBILE_MAX_SHORT_EDGE: 900,
       LOW_PERF_DPR: 1.0,
       CRITICAL_LOW_FPS_DPR: 0.85,
@@ -215,6 +216,20 @@
       MIN_CONSECUTIVE_LOW_FRAMES_T1: 12,
       MIN_CONSECUTIVE_LOW_FRAMES_T2: 15,
       MIN_CONSECUTIVE_LOW_FRAMES_T3: 18,
+      // v2.27 P0-2：真机主动分级降特效（移动专属 54/48/42 FPS 提前护航，目标真机均 >=55 FPS、最低 >=45 FPS，桌面防误降不变）
+      MOBILE_TARGET_AVG_FPS: 55,
+      MOBILE_TARGET_MIN_FPS: 45,
+      MOBILE_T1_FPS_THRESHOLD: 54,
+      MOBILE_T2_FPS_THRESHOLD: 48,
+      MOBILE_T3_FPS_THRESHOLD: 42,
+      MOBILE_MIN_CONSEC_T1: 10,
+      MOBILE_MIN_CONSEC_T2: 12,
+      MOBILE_MIN_CONSEC_T3: 14,
+      MOBILE_T1_TRIGGER_DURATION: 0.35,
+      MOBILE_T2_TRIGGER_DURATION: 0.40,
+      MOBILE_T3_TRIGGER_DURATION: 0.45,
+      MOBILE_T2_FRAME_TIME_MS: 20.5,
+      MOBILE_T3_FRAME_TIME_MS: 23.5,
       DESKTOP_LOW_FPS_THRESHOLD: 48,
       DESKTOP_FRAME_TIME_BUDGET_MS: 22.5,
       DESKTOP_FRAME_TIME_WARN_MS: 21.0,
@@ -253,10 +268,13 @@
       SEVERE_PARTICLE_HARD_CAP: 10, // 2 档强降载粒子硬上限 10
       CRITICAL_PARTICLE_HARD_CAP: 6, // v2.16 P1-6：FPS < 30 3 档极速降载粒子硬上限 6
       MOBILE_PARTICLE_HARD_CAP: 12, // v2.15：移动端密怪/低帧粒子硬上限 12
+      MOBILE_T1_PARTICLE_CAP: 10, // v2.27 P0-2：真机 1 档粒子压至 10
+      MOBILE_T2_PARTICLE_CAP: 8, // v2.27 P0-2：真机 2 档粒子压至 8，保底 >=45 FPS
       BOSS_MOBILE_PARTICLE_CAP: 10, // v2.15：移动端 Boss 决战期粒子硬上限 10，确保 >= 50 FPS
       DISABLE_DOT_SECONDARY_PARTICLES: true, // 关闭满级地面 DoT 区域相关的次级零星火星/冰屑/电弧粒子
       MOBILE_SKIP_ZONE_LIGHTER: true, // 移动端/降载档地面 DoT 改走低透明 source-over，省下 Mali/华为 GPU 高开销 lighter 填充率
       MOBILE_MAX_LIGHTER_CALLS: 4, // v2.8 移动端单帧 lighter 上限 4 次，大幅降低 Android Skia 渲染通道刷新
+      MOBILE_T1_LIGHTER_CAP: 2, // v2.27 P0-2：真机 1 档单帧 lighter 压至 2 次，2 档归 0
       MAX_LIGHTER_CALLS_PER_FRAME: 16, // 单帧 globalCompositeOperation = 'lighter' 严格上限
       ULTRA_MAX_LIGHTER_CALLS: 8, // 1 档/极限高密度单帧 lighter 上限 8
       SEVERE_MAX_LIGHTER_CALLS: 0, // v2.8 2 档强降载零 lighter 刷新，全走高亮 source-over 保真机 >=50 FPS
@@ -352,19 +370,22 @@
         INTERSTITIAL_MIN_INTERVAL_SEC: 180,
         NEWBIE_FREE_RUNS: 3
       },
-      // v2.25 个人主体纯 IAA 广告框架策略预留（默认全部关闭、严禁接真实 SDK、严禁 Banner、选卡/Boss 战绝不插广告；未接 SDK 时前端零广告文案）
+      // v2.27 P0-1 个人主体纯 IAA 广告三点位预留（全部默认关闭、不接真实 SDK、无 Banner、战斗零广告弹窗、未接 SDK 零广告文案）
       AD_FRAMEWORK: {
         ENABLED: false,
         SDK_CONNECTED: false,
         FREE_COPY_WHEN_DISABLED: true,
         BANNER_ENABLED: false,
+        IN_COMBAT_AD_MODAL_ALLOWED: false,
         IN_UPGRADE_MODAL_ALLOWED: false,
         IN_BOSS_FIGHT_ALLOWED: false,
         REWARDED: {
-          PLACEMENTS: ['revive', 'chest_reroll', 'result_double'],
+          PLACEMENTS: ['revive', 'result_double', 'opening_blessing'],
           REVIVE_MAX_PER_RUN: 1,
+          RESULT_DOUBLE_MAX_PER_RUN: 1,
           RESULT_DOUBLE_GOLD_ENABLED: false,
           RESULT_DOUBLE_GOLD_ONLY: true,
+          OPENING_BLESSING_DAILY_MAX_RUNS: 3,
           CHEST_REROLL_MAX_PER_RUN: 1,
           MAX_PER_RUN: 2,
           MIN_INTERVAL_SECONDS: 90,
@@ -2496,8 +2517,8 @@
       REINFORCE_BATCH_P2: 5,
       REINFORCE_RADIUS_MIN: 210,
       REINFORCE_RADIUS_MAX: 285,
-      SPAWN_PLAYER_HEAL_RATIO: 0.22, // v2.25：Boss 登场低血温和托底 22%（上限 72%，既防残血暴毙又避免随机流免费满血躺赢）
-      SPAWN_PLAYER_HEAL_MAX_RATIO: 0.72,
+      SPAWN_PLAYER_HEAL_RATIO: 0.28, // v2.27：配合开局加密温和托底 28%（上限 80%），保熟练走位三星率且不让随机流躺赢
+      SPAWN_PLAYER_HEAL_MAX_RATIO: 0.80,
       SPAWN_PLAYER_SHIELD_SECONDS: 2.0, // Boss 登场清场同步赋予 2.0 秒护盾无敌保护
       KILL_SHARDS_REWARD: 20, // 斩杀关底 Boss 固定战利品：+20 猫神外观碎片
       KILL_BANNER_TITLE: '👑 关底 Boss 斩杀！',
@@ -2593,10 +2614,22 @@
         HOMING_COLOR: '#C86CFF'
       },
 
+      // v2.27 P1-2：Boss 反风筝追压（远距贴边拉扯 >265px 时平滑提速 + 加速技能回复 + 弹幕微预判拦截，保留中距公平走位）
+      ANTI_KITE: {
+        ENABLED: true,
+        TRIGGER_DIST: 265,
+        BUILDUP_SECONDS: 2.4,
+        DECAY_RATE: 1.6,
+        MAX_SPEED_BONUS: 0.22,
+        COOLDOWN_ACCEL_MULT: 1.24,
+        LEAD_PREDICT_SECONDS: 0.16,
+        LEAD_MIN_KITE_SECONDS: 1.4
+      },
+
       // v2.25 P0-3：Boss 二阶段专属记忆点技能「暗影环爆」（1.05s 红圈蓄力预警 -> 范围冲击 + 8 向慢速环弹，完全可走位躲避，死亡瞬清）
       RING_NOVA: {
         ENABLED: true,
-        INITIAL_COOLDOWN: 1.8,
+        INITIAL_COOLDOWN: 2.0,
         COOLDOWN: 6.4,
         WINDUP_DURATION: 1.05,
         RADIUS: 150,
@@ -2611,10 +2644,12 @@
         BORDER_COLOR: 'rgba(255, 92, 128, 0.98)'
       },
 
-      // 血量降至 50% 以下触发二阶段：激活 28% 减伤护盾 + 冲锋收招 2.2s 破防爆发窗口 + 最后 12% 终结斩杀提速（绝不磨 60s）
+      // 血量降至 50% 以下触发二阶段：激活 28% 减伤护盾 + 3.5s 移速/起手平滑过渡 + 冲锋收招 2.2s 破防爆发窗口 + 终结斩杀
       PHASE2: {
         HP_RATIO_THRESHOLD: 0.5,
         DAMAGE_REDUCTION: 0.28,
+        TRANSITION_RAMP_SECONDS: 3.5, // v2.27 P1-2：二阶段移速由 P1 平滑升至 P2，避免瞬时移速/技能叠加尖峰
+        TRANSITION_CHARGE_BREATHER: 1.20, // v2.27 P1-2：吼叫转阶段后留出 1.20s 读招空窗再起手首次二阶段冲锋
         HIGH_STAGE_DAMAGE_START: 6, // v2.15 P0-2：第 6 关起 Boss 二阶段接触伤害下调 10%
         HIGH_STAGE_DAMAGE_MULT: 0.90,
         ROAR_ARMOR_DURATION: 2.6,
@@ -3352,14 +3387,17 @@
       },
 
       SHADOW_COLOR: 'rgba(5, 7, 14, 0.46)',
-      // v2.15 P0-3：3 类普通怪脚底高对比亮色光圈配置（批量绘制零卡顿，暗色地面高可读）
+      // v2.27 P1-4：3 类普通怪 + 精英怪专属高对比亮色脚底色环（批处理绘制零卡顿，暗色地面高可读）
       FOOT_RING_COLORS: {
-        swarmFill: 'rgba(196, 108, 248, 0.24)',
-        swarmStroke: 'rgba(234, 174, 255, 0.74)',
-        chargerFill: 'rgba(255, 96, 68, 0.28)',
-        chargerStroke: 'rgba(255, 146, 102, 0.88)',
-        tankFill: 'rgba(255, 204, 78, 0.26)',
-        tankStroke: 'rgba(255, 224, 118, 0.88)'
+        swarmFill: 'rgba(196, 108, 248, 0.26)',
+        swarmStroke: 'rgba(232, 186, 255, 0.84)',
+        chargerFill: 'rgba(255, 96, 68, 0.30)',
+        chargerStroke: 'rgba(255, 152, 104, 0.94)',
+        tankFill: 'rgba(255, 204, 78, 0.28)',
+        tankStroke: 'rgba(255, 228, 122, 0.94)',
+        eliteFill: 'rgba(255, 76, 224, 0.30)',
+        eliteStroke: 'rgba(255, 198, 255, 0.96)',
+        eliteInnerStroke: 'rgba(255, 228, 120, 0.92)'
       },
 
       TYPES: {
@@ -3454,13 +3492,19 @@
     // 3 分钟刷怪曲线配置（v2.13：前 30s 顺畅保首升，60s+ 稳稳维持 40+ 同屏存活，110~150s 怪潮配精英波无空窗）
     SPAWN: {
       MATCH_DURATION: 180,
-      START_TARGET_COUNT: 10,
+      START_TARGET_COUNT: 14,
       END_TARGET_COUNT: 140,
       HARD_CAP: 240,
       SPAWN_MARGIN_MIN: 46,
       SPAWN_MARGIN_MAX: 118,
       MAX_SPAWN_PER_FRAME: 10,
-      OPENING_BREATHER_SECONDS: 4, // 0~4s 温和开局，4s 后即时补足怪量保前 30s 首升
+      OPENING_BREATHER_SECONDS: 2.0, // v2.27 P1-1：缩短开局空窗至 2s，迅速进入爽快割草节奏
+      // v2.27 P1-1：0~55s 分段开局密度托底（解决开局前 35s 偏空，平滑衔接 55s 42+ 中后期托底）
+      OPENING_FLOOR: [
+        { until: 15, floorCount: 13, rateMult: 2.3 },
+        { until: 35, floorCount: 20, rateMult: 2.2 },
+        { until: 55, floorCount: 30, rateMult: 2.4 }
+      ],
       CATCHUP_RATIO_THRESHOLD: 0.82, // 存活低于目标 82% 即启动补刷，防止强构筑把屏清秃
       CATCHUP_RATE_MULT: 2.4, // 常规缺怪补刷提速 2.4 倍
       MIDLATE_FLOOR_START: 55, // 55s 起启用中后期 40+ 同屏存活托底补刷
@@ -3469,9 +3513,9 @@
       BOSS_CATCHUP_RATIO_THRESHOLD: 0.72, // Boss 战小怪低于目标 72% 即加速补刷，杜绝空场
       BOSS_CATCHUP_RATE_MULT: 1.9,
       REPOSITION_DISTANCE: 860,
-      // v2.25 P0-3：经验豆掉率温和收紧（100% -> 74% -> 56% -> 38%），稳控第 1 关局终 Lv.16~18
+      // v2.27：配合开局密度加密温和收紧掉豆率（96% -> 74% -> 56% -> 38%），保持第 1 关稳收 Lv.16~18
       SWARM_GEM_DROP_TIMELINE: [
-        { time: 0, chance: 1.00 },
+        { time: 0, chance: 0.96 },
         { time: 50, chance: 0.74 },
         { time: 100, chance: 0.56 },
         { time: 140, chance: 0.38 }
@@ -3506,10 +3550,10 @@
         }
       },
       TIMELINE: [
-        { time: 0, targetCount: 10, spawnRate: 2.6, weights: { swarm: 0.96, tank: 0.02, charger: 0.02 } },
-        { time: 4.99, targetCount: 11, spawnRate: 2.8, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
-        { time: 5, targetCount: 15, spawnRate: 3.8, weights: { swarm: 0.86, tank: 0.08, charger: 0.06 } },
-        { time: 30, targetCount: 30, spawnRate: 7.2, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
+        { time: 0, targetCount: 14, spawnRate: 4.0, weights: { swarm: 0.96, tank: 0.02, charger: 0.02 } },
+        { time: 4.99, targetCount: 16, spawnRate: 4.6, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
+        { time: 5, targetCount: 20, spawnRate: 5.4, weights: { swarm: 0.88, tank: 0.07, charger: 0.05 } },
+        { time: 30, targetCount: 34, spawnRate: 8.6, weights: { swarm: 0.76, tank: 0.13, charger: 0.11 } },
         { time: 60, targetCount: 54, spawnRate: 13.5, weights: { swarm: 0.70, tank: 0.16, charger: 0.14 } },
         { time: 90, targetCount: 74, spawnRate: 18.5, weights: { swarm: 0.62, tank: 0.19, charger: 0.19 } },
         { time: 110, targetCount: 92, spawnRate: 21.5, weights: { swarm: 0.57, tank: 0.22, charger: 0.21 } },
