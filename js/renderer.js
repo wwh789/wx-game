@@ -3149,22 +3149,88 @@
 
     rigAnim.isHurtFlash = isHurtFlash;
 
-    c.save();
+    var baseHeroAlpha = 1;
     if (isInvuln && !isHurtFlash) {
       var blinkSprite = Math.sin(p.invulnTimer * pCfg.INVULN_BLINK_FREQ) > 0;
-      c.globalAlpha = blinkSprite ? 1 : pCfg.INVULN_MIN_ALPHA;
+      baseHeroAlpha = blinkSprite ? 1 : pCfg.INVULN_MIN_ALPHA;
     } else if (isHurtFlash) {
-      c.globalAlpha = 0.92;
+      baseHeroAlpha = 0.92;
     }
 
-    c.translate(screenX, footY - hopY);
-    c.transform(1, 0, -(p.leanSkew || 0), 1, 0, 0);
-    c.rotate(tilt);
-    c.scale(sxScale, syScale);
-    if (Game.CharacterRig) {
+    var evoState = state.evolution;
+    var evoTransTimer = (evoState && evoState.transitionTimer) || 0;
+    var evoTransDur = (evoState && evoState.transitionDuration) || 0;
+
+    if (evoTransTimer > 0 && evoTransDur > 0 && Game.CharacterRig) {
+      // v2.19.2 变身平滑缩放+叠影飞升过渡（防止 Lv.10 二头身到 Lv.15 3.5 头身战神终阶单帧突兀跳变）
+      var evoCfg = cfg.EVOLUTION || {};
+      var evoProg = 1 - evoTransTimer / evoTransDur;
+      if (evoProg < 0) evoProg = 0;
+      if (evoProg > 1) evoProg = 1;
+      var isLv15Ascend = stageIdx >= 3;
+      var startSc = isLv15Ascend ? (evoCfg.LV15_START_SCALE || 0.72) : (evoCfg.MID_START_SCALE || 0.84);
+      var invU = 1 - evoProg;
+      var easeCubic = 1 - invU * invU * invU;
+      var overShoot = Math.sin(evoProg * Math.PI) * (isLv15Ascend ? 0.08 : 0.05);
+      var morphScale = startSc + (1 - startSc) * easeCubic + overShoot;
+      var ascendLift = isLv15Ascend ? ((1 - easeCubic) * (evoCfg.ASCEND_LIFT_PX || 10)) : 0;
+      var fadeEnd = evoCfg.PREV_FADE_END_RATIO || 0.46;
+      var prevIdxRender = (evoState.prevStageIndex !== undefined && evoState.prevStageIndex < stageIdx)
+        ? evoState.prevStageIndex
+        : Math.max(0, stageIdx - 1);
+
+      // 1) 前一阶形态柔光微扩渐隐（前 46% 窗口内丝滑退场，零单帧硬切）
+      if (evoProg < fadeEnd) {
+        var prevRatio = evoProg / fadeEnd;
+        var prevGrow = 1 + prevRatio * 0.08;
+        c.save();
+        c.globalAlpha = baseHeroAlpha * (1 - prevRatio) * 0.86;
+        c.translate(screenX, footY - hopY);
+        c.transform(1, 0, -(p.leanSkew || 0), 1, 0, 0);
+        c.rotate(tilt);
+        c.scale(sxScale * prevGrow, syScale * prevGrow);
+        Game.CharacterRig.drawHero(c, prevIdxRender, rigAnim);
+        c.restore();
+      }
+
+      // 2) 飞升光环罩（遮罩二头身向 3.5 头身战神骨骼拔高的衔接瞬间，零 shadowBlur）
+      if (evoProg < 0.74 && !frameSevereLowPerf) {
+        var glowAlpha = Math.sin((evoProg / 0.74) * Math.PI) * (evoCfg.ASCEND_GLOW_ALPHA || 0.34);
+        var glowR = drawH * (0.42 + easeCubic * 0.34);
+        c.save();
+        c.globalAlpha = glowAlpha;
+        c.fillStyle = (skinSpec && skinSpec.auraGlow) || 'rgba(255, 224, 112, 0.36)';
+        c.beginPath();
+        c.ellipse(screenX, footY - hopY - drawH * 0.48 + ascendLift, glowR * 0.92, glowR * 1.06, 0, 0, TWO_PI);
+        c.fill();
+        c.strokeStyle = (skinSpec && skinSpec.accentColor) || '#FFE680';
+        c.lineWidth = 2.4;
+        c.stroke();
+        c.restore();
+      }
+
+      // 3) 新阶形态从前一阶视觉高度平滑拔高放大并凌空浮起
+      var newAlpha = evoProg < 0.24 ? (0.36 + (evoProg / 0.24) * 0.64) : 1;
+      c.save();
+      c.globalAlpha = baseHeroAlpha * newAlpha;
+      c.translate(screenX, footY - hopY + ascendLift);
+      c.transform(1, 0, -(p.leanSkew || 0), 1, 0, 0);
+      c.rotate(tilt);
+      c.scale(sxScale * morphScale, syScale * morphScale);
       Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
+      c.restore();
+    } else {
+      c.save();
+      c.globalAlpha = baseHeroAlpha;
+      c.translate(screenX, footY - hopY);
+      c.transform(1, 0, -(p.leanSkew || 0), 1, 0, 0);
+      c.rotate(tilt);
+      c.scale(sxScale, syScale);
+      if (Game.CharacterRig) {
+        Game.CharacterRig.drawHero(c, stageIdx, rigAnim);
+      }
+      c.restore();
     }
-    c.restore();
 
     // v2.6 常驻高对比头顶橘猫定位标（▼亮金箭头 + 深色粗描边，Lv.6+ 满屏特效下 0.1 秒锁定猫身中心）
     var markerBob = Math.sin(p.idleTime * 6.2) * 2.4;
@@ -3265,6 +3331,16 @@
     var orbitStyle = (skinSpec && skinSpec.orbitStyle) || 'default';
     var skinAccent = (skinSpec && skinSpec.accentColor) || '#74E0FF';
     var skinAuraGlow = (skinSpec && skinSpec.auraGlow) || 'rgba(116, 224, 255, 0.36)';
+    var heroStageIdx = (state.evolution && state.evolution.stageIndex) || 0;
+    var wpnTierIdx = heroStageIdx >= 3 ? 2 : (heroStageIdx === 2 ? 1 : 0);
+    var wpnSheetCfg = swordCfg.skinWeaponSheet || {};
+    var isModeledSkinWpn = !!(orbitStyle !== 'default' && skinSpec && skinSpec.weaponSheetPath);
+    var tierTrailWMult = isModeledSkinWpn && wpnSheetCfg.tierTrailWidthMults
+      ? (wpnSheetCfg.tierTrailWidthMults[wpnTierIdx] || 1)
+      : 1;
+    var tierTrailArcMult = isModeledSkinWpn && wpnSheetCfg.tierTrailArcMults
+      ? (wpnSheetCfg.tierTrailArcMults[wpnTierIdx] || 1)
+      : 1;
 
     c.save();
     c.lineCap = 'round';
@@ -3287,9 +3363,9 @@
 
       // 纯视觉长度放大 20%（适配新序列帧角色尺寸，不改变碰撞数值）
       var visHalfLen = (sw.length * 0.5) * lenMult;
-      var trailArc = isMax ? swordCfg.maxTrailArcRad : swordCfg.trailArcRad;
+      var trailArc = (isMax ? swordCfg.maxTrailArcRad : swordCfg.trailArcRad) * tierTrailArcMult;
       var trailSegs = isMax ? swordCfg.maxTrailSegments : swordCfg.trailSegments;
-      var trailWMult = isMax ? (swordCfg.maxTrailWidthMult || 1.12) : 1;
+      var trailWMult = (isMax ? (swordCfg.maxTrailWidthMult || 1.12) : 1) * tierTrailWMult;
 
       // 局部坐标系尺寸（严格规范：剑柄在 -X、护手在 -X 近原点、剑身与剑尖沿 +X 朝外刺出）
       var hiltEndX = -visHalfLen * 0.56;
@@ -3317,13 +3393,20 @@
       if (fastArcTrail) {
         c.globalCompositeOperation = 'source-over';
         c.strokeStyle = orbitStyle !== 'default'
-          ? (isMax ? skinAccent : skinAuraGlow)
+          ? ((isMax || wpnTierIdx >= 1) ? skinAccent : skinAuraGlow)
           : (isMax ? 'rgba(255, 214, 92, 0.52)' : 'rgba(116, 224, 255, 0.48)');
-        c.lineWidth = isMax ? 7.5 : 5.5;
+        c.lineWidth = (isMax ? 7.5 : 5.5) * tierTrailWMult;
         c.lineCap = 'round';
         c.beginPath();
         c.arc(pScreenX, pScreenY, trailMidR, trailHeadAngle - trailArc * 0.72, trailHeadAngle);
         c.stroke();
+        if (isModeledSkinWpn && wpnTierIdx >= 2) {
+          c.strokeStyle = '#FFFBE6';
+          c.lineWidth = 2.4;
+          c.beginPath();
+          c.arc(pScreenX, pScreenY, trailMidR, trailHeadAngle - trailArc * 0.46, trailHeadAngle);
+          c.stroke();
+        }
       } else {
       if (!compactTrail) {
         // 1a. 极浅深蓝/暗棕轮廓垫底（仅桌面非高密度绘制）
@@ -3374,10 +3457,40 @@
       c.restore();
       }
 
-      // 2. 径向放射状环绕武器本体（默认仙侠飞剑 + 6 款皮肤专属环绕武器，严格只换外观、零数值与判定改动）
+      // 2. 径向放射状环绕武器本体（默认皮肤保持原仙侠飞剑；6 款皮肤优先绘制 3 阶专属建模透明图，随 Lv.1/Lv.10/Lv.15 升级体积与光效，零数值判定改动）
       c.save();
       c.translate(sx, sy);
       c.rotate(angle);
+
+      if (isModeledSkinWpn && Game.CharacterRig && Game.CharacterRig.drawSkinOrbitWeapon) {
+        var tierScMult = (wpnSheetCfg.tierScaleMults && wpnSheetCfg.tierScaleMults[wpnTierIdx]) || 1.0;
+        var wpnDrawSz = sw.length * (wpnSheetCfg.baseDrawMult || 1.48) * tierScMult * (isMax ? 1.08 : 1.0);
+        if (wpnTierIdx >= 2 && !skipOuterGlow) {
+          // Lv.15 战神终阶武器华丽化：受预算约束的 lighter 能量神芒光环 + 叠光外廓（零 shadowBlur）
+          c.save();
+          setLighterWithBudget(c);
+          c.globalAlpha = wpnSheetCfg.lv15AuraAlpha || 0.38;
+          var auraSz = wpnDrawSz * (wpnSheetCfg.lv15AuraScale || 1.15);
+          Game.CharacterRig.drawSkinOrbitWeapon(c, skinSpec.id, wpnTierIdx, auraSz, true);
+          c.strokeStyle = skinAccent;
+          c.lineWidth = 2.0;
+          c.beginPath();
+          c.ellipse(wpnDrawSz * 0.04, 0, wpnDrawSz * 0.46, wpnDrawSz * 0.22, 0, 0, TWO_PI);
+          c.stroke();
+          c.restore();
+        } else if (wpnTierIdx === 1 && !skipOuterGlow) {
+          c.save();
+          setLighterWithBudget(c);
+          c.globalAlpha = 0.22;
+          Game.CharacterRig.drawSkinOrbitWeapon(c, skinSpec.id, wpnTierIdx, wpnDrawSz * 1.08, true);
+          c.restore();
+        }
+        c.globalCompositeOperation = 'source-over';
+        if (Game.CharacterRig.drawSkinOrbitWeapon(c, skinSpec.id, wpnTierIdx, wpnDrawSz, false)) {
+          c.restore();
+          continue;
+        }
+      }
 
       if (orbitStyle === 'kunai') {
         // 黑猫刺客：暗红苦无 / 飞镖（径向朝外刺出）

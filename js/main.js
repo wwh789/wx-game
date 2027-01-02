@@ -673,11 +673,23 @@
         lastClearMetrics: null
       },
       evolution: {
+        prevStageIndex: 0,
         stageIndex: 0,
-        stageName: cfg.EVOLUTION_STAGES[0].name,
+        stageName: (function () {
+          var eqId = typeof loaded.equippedSkin === 'string' ? loaded.equippedSkin : 'default';
+          var skList = (cfg.SHOP && cfg.SHOP.SKINS) || [];
+          for (var si = 0; si < skList.length; si++) {
+            if (skList[si] && skList[si].id === eqId && skList[si].tierNames && skList[si].tierNames[0]) {
+              return skList[si].tierNames[0];
+            }
+          }
+          return cfg.EVOLUTION_STAGES[0].name;
+        })(),
         bannerTitle: '',
         bannerSubtitle: '',
-        bannerTimer: 0
+        bannerTimer: 0,
+        transitionDuration: 0,
+        transitionTimer: 0
       },
       boss: {
         name: stageSpec ? stageSpec.bossName : cfg.BOSS.NAME,
@@ -2856,6 +2868,73 @@
     return { ok: true, skin: spec, action: 'equipped' };
   }
 
+  function runQaAction(action) {
+    if (!state || !state.meta) return { ok: false };
+    var skins = (Game.CONFIG.SHOP && Game.CONFIG.SHOP.SKINS) || [];
+    if (action === 'gold') {
+      state.meta.gold = (state.meta.gold || 0) + 2500;
+      saveMetaProgress(state.meta);
+      if (Game.UI) {
+        Game.UI.forceRefresh(state);
+        if (state.pauseReason === 'ready') Game.UI.showReadyModal(state);
+      }
+      return { ok: true, gold: state.meta.gold, msg: '🧪 测试已注入 +2500 喵币' };
+    }
+    if (action === 'next_skin') {
+      var paidIds = [];
+      for (var i = 0; i < skins.length; i++) {
+        if (skins[i] && !skins[i].isDefault) {
+          paidIds.push(skins[i].id);
+          if (state.meta.unlockedSkins.indexOf(skins[i].id) === -1) {
+            state.meta.unlockedSkins.push(skins[i].id);
+          }
+        }
+      }
+      var curIdx = paidIds.indexOf(state.meta.equippedSkin);
+      var nextId = paidIds[(curIdx + 1) % paidIds.length] || 'default';
+      handleEquipShopSkin(nextId);
+      if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded) {
+        Game.CharacterRig.ensureSkinTierLoaded(nextId, 2);
+        Game.CharacterRig.ensureSkinTierLoaded(nextId, 3);
+      }
+      return { ok: true, skinId: nextId };
+    }
+    if (action === 'lv10') {
+      state.progression.level = 10;
+      state.evolution.stageIndex = 1;
+      state.player.hp = state.player.maxHp;
+      if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded && state.meta.equippedSkin !== 'default') {
+        Game.CharacterRig.ensureSkinTierLoaded(state.meta.equippedSkin, 2);
+        Game.CharacterRig.ensureSkinTierLoaded(state.meta.equippedSkin, 3);
+      }
+      if (Game.Combat && Game.Combat.checkAndTriggerEvolution) {
+        Game.Combat.checkAndTriggerEvolution(state);
+      }
+      requestRedraw();
+      if (Game.UI) Game.UI.forceRefresh(state);
+      return { ok: true, level: 10, stageIndex: state.evolution.stageIndex };
+    }
+    if (action === 'lv15') {
+      state.progression.level = 15;
+      if (state.evolution.stageIndex >= 3) {
+        state.evolution.stageIndex = 2;
+      }
+      state.player.hp = state.player.maxHp;
+      state.player.invulnTimer = Math.max(state.player.invulnTimer || 0, 4.0);
+      if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded && state.meta.equippedSkin !== 'default') {
+        Game.CharacterRig.ensureSkinTierLoaded(state.meta.equippedSkin, 2);
+        Game.CharacterRig.ensureSkinTierLoaded(state.meta.equippedSkin, 3);
+      }
+      if (Game.Combat && Game.Combat.checkAndTriggerEvolution) {
+        Game.Combat.checkAndTriggerEvolution(state);
+      }
+      requestRedraw();
+      if (Game.UI) Game.UI.forceRefresh(state);
+      return { ok: true, level: 15, stageIndex: state.evolution.stageIndex };
+    }
+    return { ok: false };
+  }
+
   function getFpsMetrics() {
     var fpsVal = (state && state.debug && state.debug.fps !== undefined) ? state.debug.fps : 60;
     var p95Val = (state && state.debug && state.debug.p95FrameMs !== undefined)
@@ -2974,6 +3053,7 @@
     buyShopItem: handleBuyShopItem,
     buyShopSkin: handleBuyShopSkin,
     equipShopSkin: handleEquipShopSkin,
+    runQaAction: runQaAction,
     getEquippedSkin: function () { return (state && state.meta && state.meta.equippedSkin) || 'default'; },
     getUltimateTelemetry: function () { return (state && state.ultimate && state.ultimate.lastClearMetrics) || null; },
     getRetentionSummary: getRetentionSummary,

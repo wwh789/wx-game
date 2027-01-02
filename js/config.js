@@ -7,7 +7,7 @@
   Game.VERSION = '2.19';
   Game.CONFIG = {
     VERSION: '2.19',
-    FULL_VERSION: 'v2.19.1',
+    FULL_VERSION: 'v2.19.2',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -554,7 +554,8 @@
           auraColor: '#E63946',
           auraGlow: 'rgba(230, 57, 70, 0.36)',
           orbitStyle: 'kunai',
-          orbitLabel: '暗红飞镖/苦无',
+          orbitLabel: '魔刃飞镖',
+          weaponSheetPath: 'assets/sprites/wpn_shadow_assassin.png?v=2.19.2',
           ultStyle: 'assassin',
           ultLabel: '暗红冲击波+飞镖残影',
           desc: '纯黑短毛配红围巾与背刃；环绕苦无暗红刃光、脚底暗红光环、暗红清波',
@@ -563,7 +564,7 @@
             'assets/sprites/skin_shadow_assassin_lv1.png',
             'assets/sprites/skin_shadow_assassin_lv5.png',
             'assets/sprites/skin_shadow_assassin_lv10.png',
-            'assets/sprites/skin_shadow_assassin_lv15.png'
+            'assets/sprites/skin_shadow_assassin_lv15.png?v=2.19.2'
           ],
           tierNames: ['黑猫刺客', '暗影忍猫', '血月影皇', '幽冥暗尊']
         },
@@ -577,7 +578,8 @@
           auraColor: '#E8F2FF',
           auraGlow: 'rgba(226, 240, 255, 0.34)',
           orbitStyle: 'chef',
-          orbitLabel: '菜刀/平底锅',
+          orbitLabel: '火焰锅铲菜刀',
+          weaponSheetPath: 'assets/sprites/wpn_cow_chef.png?v=2.19.2',
           ultStyle: 'chef',
           ultLabel: '蒸汽白雾+锅盖飞旋',
           desc: '黑白奶牛纹配厨师帽与围裙；环绕菜刀与平底锅、脚底蒸汽环、蒸汽锅盖清波',
@@ -586,7 +588,7 @@
             'assets/sprites/skin_cow_chef_lv1.png',
             'assets/sprites/skin_cow_chef_lv5.png',
             'assets/sprites/skin_cow_chef_lv10.png',
-            'assets/sprites/skin_cow_chef_lv15.png?v=2.19.1'
+            'assets/sprites/skin_cow_chef_lv15.png?v=2.19.2'
           ],
           tierNames: ['奶牛猫厨师', '中华小厨猫', '御膳大厨猫', '食神喵大帝']
         },
@@ -600,7 +602,8 @@
           auraColor: '#FFD23F',
           auraGlow: 'rgba(255, 210, 63, 0.38)',
           orbitStyle: 'fortune',
-          orbitLabel: '金元宝/铜钱',
+          orbitLabel: '金元宝铜钱',
+          weaponSheetPath: 'assets/sprites/wpn_fortune_cat.png?v=2.19.2',
           ultStyle: 'fortune',
           ultLabel: '金币雨+金色光圈',
           desc: '橘猫戴财神帽抱金元宝；环绕金元宝与铜钱、脚底金币光环、金币雨清波',
@@ -609,7 +612,7 @@
             'assets/sprites/skin_fortune_cat_lv1.png',
             'assets/sprites/skin_fortune_cat_lv5.png',
             'assets/sprites/skin_fortune_cat_lv10.png',
-            'assets/sprites/skin_fortune_cat_lv15.png'
+            'assets/sprites/skin_fortune_cat_lv15.png?v=2.19.2'
           ],
           tierNames: ['财神橘猫', '招财橘掌柜', '金玉财王猫', '圣尊大财神']
         },
@@ -623,7 +626,8 @@
           auraColor: '#7CC6FF',
           auraGlow: 'rgba(124, 198, 255, 0.36)',
           orbitStyle: 'astro',
-          orbitLabel: '小卫星/星球',
+          orbitLabel: '星际小卫星',
+          weaponSheetPath: 'assets/sprites/wpn_astronaut_cat.png?v=2.19.2',
           ultStyle: 'astro',
           ultLabel: '星环扩散',
           desc: '橘猫透明头盔配白色宇航服；环绕小卫星与星球、脚底星环光环、星环扩散清波',
@@ -632,7 +636,7 @@
             'assets/sprites/skin_astronaut_cat_lv1.png',
             'assets/sprites/skin_astronaut_cat_lv5.png',
             'assets/sprites/skin_astronaut_cat_lv10.png',
-            'assets/sprites/skin_astronaut_cat_lv15.png'
+            'assets/sprites/skin_astronaut_cat_lv15.png?v=2.19.2'
           ],
           tierNames: ['宇航员猫', '星际探险猫', '星舰指挥猫', '银河星神猫']
         },
@@ -646,7 +650,8 @@
           auraColor: '#3DF5FF',
           auraGlow: 'rgba(61, 245, 255, 0.38)',
           orbitStyle: 'mecha',
-          orbitLabel: '青色激光刃/浮游炮',
+          orbitLabel: '浮游激光刃',
+          weaponSheetPath: 'assets/sprites/wpn_mecha_cat.png?v=2.19.2',
           ultStyle: 'mecha',
           ultLabel: '青色电磁脉冲',
           desc: '银灰机甲外壳配青色发光眼与机械尾；环绕激光刃与浮游炮、电路光环、电磁脉冲',
@@ -655,7 +660,7 @@
             'assets/sprites/skin_mecha_cat_lv1.png',
             'assets/sprites/skin_mecha_cat_lv5.png',
             'assets/sprites/skin_mecha_cat_lv10.png',
-            'assets/sprites/skin_mecha_cat_lv15.png'
+            'assets/sprites/skin_mecha_cat_lv15.png?v=2.19.2'
           ],
           tierNames: ['机甲猫', '脉冲机甲猫', '钛金重装猫', '量子机神猫']
         },
@@ -669,7 +674,8 @@
           auraColor: '#5EF0CC',
           auraGlow: 'rgba(94, 240, 204, 0.38)',
           orbitStyle: 'taoist',
-          orbitLabel: '青白小飞剑',
+          orbitLabel: '太极仙剑',
+          weaponSheetPath: 'assets/sprites/wpn_taoist_sword.png?v=2.19.2',
           ultStyle: 'taoist',
           ultLabel: '太极阵图+剑气',
           desc: '雪白仙猫青色道袍背小飞剑；环绕青白小飞剑、脚底太极光环、太极剑气清波',
@@ -678,9 +684,9 @@
             'assets/sprites/skin_taoist_sword_lv1.png',
             'assets/sprites/skin_taoist_sword_lv5.png',
             'assets/sprites/skin_taoist_sword_lv10.png',
-            'assets/sprites/skin_taoist_sword_lv15.png'
+            'assets/sprites/skin_taoist_sword_lv15.png?v=2.19.2'
           ],
-          stageDrawSizes: [80, 78, 108, 120],
+          stageDrawSizes: [80, 78, 98, 106],
           tierNames: ['道袍剑仙猫', '青袍剑道猫', '太极剑尊猫', '九霄剑圣猫']
         }
       ]
@@ -1301,7 +1307,14 @@
       SHAKE_DURATION: 0.28,
       SPARK_COUNT: 26,
       SPARK_COLOR: '#FFE680',
-      BANNER_DURATION: 2.4
+      BANNER_DURATION: 2.4,
+      // v2.19.2 形态进化平滑缩放+叠影过渡（消除 Lv.10 二头身到 Lv.15 3.5 头身战神终阶体型跳变突兀感）
+      TRANSITION_DURATION: 0.64,
+      LV15_START_SCALE: 0.72,
+      MID_START_SCALE: 0.84,
+      PREV_FADE_END_RATIO: 0.46,
+      ASCEND_LIFT_PX: 10,
+      ASCEND_GLOW_ALPHA: 0.34
     },
 
     // 经验豆掉落、磁吸拾取、超 40 颗批量 15 合 1 飞吸与升级曲线配置（v2.1：保留 Lv.1->4 极速爽感，Lv.5 起拉高约 40%，终局稳在 Lv.12~13 显著减少弹窗打断）
@@ -1590,6 +1603,16 @@
         maxTrailCoreColor: 'rgba(255, 253, 232, 0.92)',
         maxStarSparkCount: 2,
         maxStarSparkColor: '#FFE066',
+        // v2.19.2 6 款皮肤专属 1×3 三阶建模环绕武器（基础阶 Lv.1~9 -> 加强阶 Lv.10~14 -> 战神华丽终阶 Lv.15+，纯外观零数值改动）
+        skinWeaponSheet: {
+          frameCount: 3,
+          baseDrawMult: 1.48,
+          tierScaleMults: [1.00, 1.15, 1.32],
+          tierTrailWidthMults: [1.00, 1.18, 1.42],
+          tierTrailArcMults: [1.00, 1.12, 1.28],
+          lv15AuraScale: 1.15,
+          lv15AuraAlpha: 0.38
+        },
         levels: [
           { count: 2, damage: 28, radiusOffset: 0, angularSpeed: 3.15, bladeLength: 32, hitInterval: 0.27, upgradeDesc: '召唤 2 把径向仙侠光剑剑尖朝外护体击退' },
           { count: 3, damage: 34, radiusOffset: 2, angularSpeed: 3.45, bladeLength: 33, hitInterval: 0.25, upgradeDesc: '飞剑 +1（共 3 把），剑身更修长、伤害提升' },

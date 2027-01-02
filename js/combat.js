@@ -1469,12 +1469,17 @@
     var skinSpec = getEquippedSkinSpec(state);
     var formTitle = (skinSpec && skinSpec.tierNames && skinSpec.tierNames[targetIdx]) || stageSpec.name;
     var player = state.player;
+    var prevIdx = state.evolution.stageIndex || 0;
+    var transDur = evoCfg.TRANSITION_DURATION || 0.64;
 
+    state.evolution.prevStageIndex = prevIdx;
     state.evolution.stageIndex = targetIdx;
     state.evolution.stageName = formTitle;
     state.evolution.bannerTitle = '形态进化 · ' + formTitle;
     state.evolution.bannerSubtitle = stageSpec.bannerSubtitle || ('已达到 Lv.' + state.progression.level);
     state.evolution.bannerTimer = evoCfg.BANNER_DURATION;
+    state.evolution.transitionDuration = transDur;
+    state.evolution.transitionTimer = transDur;
 
     if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded && skinSpec && !skinSpec.isDefault) {
       Game.CharacterRig.ensureSkinTierLoaded(skinSpec.id, targetIdx);
@@ -5870,9 +5875,15 @@
       }
     }
 
-    if (state.evolution && state.evolution.bannerTimer > 0) {
-      state.evolution.bannerTimer -= dt;
-      if (state.evolution.bannerTimer < 0) state.evolution.bannerTimer = 0;
+    if (state.evolution) {
+      if (state.evolution.bannerTimer > 0) {
+        state.evolution.bannerTimer -= dt;
+        if (state.evolution.bannerTimer < 0) state.evolution.bannerTimer = 0;
+      }
+      if (state.evolution.transitionTimer > 0) {
+        state.evolution.transitionTimer -= dt;
+        if (state.evolution.transitionTimer < 0) state.evolution.transitionTimer = 0;
+      }
     }
 
     if (state.camera && state.camera.shakeTimer > 0) {
@@ -6666,11 +6677,16 @@
         }
         if (state.evolution) {
           var firstStage = Game.CONFIG.EVOLUTION_STAGES[0];
+          var resetSkinSpec = getEquippedSkinSpec(state);
+          var firstFormTitle = (resetSkinSpec && resetSkinSpec.tierNames && resetSkinSpec.tierNames[0]) || (firstStage ? firstStage.name : '');
+          state.evolution.prevStageIndex = 0;
           state.evolution.stageIndex = 0;
-          state.evolution.stageName = firstStage ? firstStage.name : '';
+          state.evolution.stageName = firstFormTitle;
           state.evolution.bannerTitle = '';
           state.evolution.bannerSubtitle = '';
           state.evolution.bannerTimer = 0;
+          state.evolution.transitionDuration = 0;
+          state.evolution.transitionTimer = 0;
         }
         state.synergies = { stormFlame: false, frostBlade: false, bladeChakram: false, starLotus: false };
         state.eliteWaves = { triggeredMask: 0, bossEscortSpawned: false, hsSupplyMask: 0 };

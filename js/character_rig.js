@@ -18,6 +18,7 @@
   var heroSlots = null;
   var enemySlots = null;
   var skinSlots = {};
+  var skinWeaponSlots = {};
   var skinLazyScheduled = {};
   var equippedSkinId = 'default';
   var initialized = false;
@@ -102,12 +103,107 @@
     return slot;
   }
 
+  function ensureSkinWeaponLoaded(skinId) {
+    var skinSpec = getSkinSpecById(skinId);
+    if (!skinSpec || !skinSpec.weaponSheetPath) {
+      return null;
+    }
+    var wSlot = skinWeaponSlots[skinId];
+    if (!wSlot) {
+      wSlot = {
+        skinId: skinId,
+        path: skinSpec.weaponSheetPath,
+        img: null,
+        outlineCanvas: null,
+        loading: false,
+        loaded: false,
+        failed: false,
+        retryCount: 0,
+        frameW: 96,
+        frameH: 96
+      };
+      skinWeaponSlots[skinId] = wSlot;
+    }
+    if (wSlot.loaded || wSlot.loading || wSlot.failed) {
+      return wSlot;
+    }
+    wSlot.loading = true;
+    var wImg = new Image();
+    wSlot.img = wImg;
+    wImg.onload = function () {
+      if (wImg.naturalWidth > 0 && wImg.naturalHeight > 0) {
+        wSlot.frameW = Math.floor(wImg.naturalWidth / 3);
+        wSlot.frameH = wImg.naturalHeight;
+        // onload 一次性离屏烘焙亮边衬底（零每帧 ctx.filter / 零 shadowBlur），深浅地形均清晰锐利
+        try {
+          var ww = wImg.naturalWidth;
+          var wh = wImg.naturalHeight;
+          var woc = document.createElement('canvas');
+          woc.width = ww;
+          woc.height = wh;
+          var woctx = woc.getContext('2d');
+          if (woctx) {
+            var wsil = document.createElement('canvas');
+            wsil.width = ww;
+            wsil.height = wh;
+            var wsctx = wsil.getContext('2d');
+            if (wsctx) {
+              wsctx.drawImage(wImg, 0, 0);
+              wsctx.globalCompositeOperation = 'source-in';
+              wsctx.fillStyle = '#FFF7D4';
+              wsctx.fillRect(0, 0, ww, wh);
+              var wDirs = [[-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5]];
+              for (var wdi = 0; wdi < wDirs.length; wdi++) {
+                woctx.drawImage(wsil, wDirs[wdi][0], wDirs[wdi][1]);
+              }
+              woctx.drawImage(wImg, 0, 0);
+              wSlot.outlineCanvas = woc;
+            }
+          }
+        } catch (errWpn) {
+          wSlot.outlineCanvas = null;
+        }
+        wSlot.loaded = true;
+        wSlot.loading = false;
+        notifyRedraw();
+      }
+    };
+    wImg.onerror = function () {
+      wSlot.loading = false;
+      wSlot.failed = true;
+    };
+    wImg.src = wSlot.path;
+    return wSlot;
+  }
+
+  function drawSkinOrbitWeapon(c, skinId, wpnTierIdx, drawSize, useRawImg) {
+    var wSlot = ensureSkinWeaponLoaded(skinId);
+    if (!wSlot || !wSlot.loaded) {
+      return false;
+    }
+    var src = useRawImg ? (wSlot.img || wSlot.outlineCanvas) : (wSlot.outlineCanvas || wSlot.img);
+    if (!src) {
+      return false;
+    }
+    var tier = wpnTierIdx < 0 ? 0 : (wpnTierIdx > 2 ? 2 : wpnTierIdx);
+    var fw = wSlot.frameW || 96;
+    var fh = wSlot.frameH || 96;
+    // 局部 -X 为刀柄端（朝向主角）、+X 为刀尖端（径向朝外刺出）
+    c.drawImage(
+      src,
+      tier * fw, 0, fw, fh,
+      -drawSize * 0.46, -drawSize * 0.5, drawSize, drawSize
+    );
+    return true;
+  }
+
   function setEquippedSkin(skinId) {
     var resolved = getSkinSpecById(skinId) ? skinId : 'default';
     equippedSkinId = resolved;
     if (resolved !== 'default') {
-      // 未穿戴皮肤零预加载；仅穿戴后懒加载该皮肤 1 阶（高阶在开战/变身时再加载）
+      // 未穿戴皮肤零预加载；仅穿戴后懒加载该皮肤 1 阶与专属 3 阶环绕武器图（高阶在开战/变身时再加载）
       ensureSkinTierLoaded(resolved, 0);
+      ensureSkinWeaponLoaded(resolved);
     }
     notifyRedraw();
     return equippedSkinId;
@@ -1050,6 +1146,8 @@
     setEquippedSkin: setEquippedSkin,
     getEquippedSkin: function () { return equippedSkinId; },
     ensureSkinTierLoaded: ensureSkinTierLoaded,
+    ensureSkinWeaponLoaded: ensureSkinWeaponLoaded,
+    drawSkinOrbitWeapon: drawSkinOrbitWeapon,
     releaseEnemyStageCache: releaseEnemyStageCache,
     scheduleStageBossLazyLoad: scheduleStageBossLazyLoad,
     scheduleLazyLoads: function () {
@@ -1153,6 +1251,16 @@
         skinStats[sKey] = sMeta;
       }
 
+      var weaponRequested = 0;
+      var weaponLoaded = 0;
+      var wKeys = Object.keys(skinWeaponSlots);
+      for (var wk = 0; wk < wKeys.length; wk++) {
+        var ws = skinWeaponSlots[wKeys[wk]];
+        if (!ws) continue;
+        if (ws.loading || ws.loaded || ws.failed) weaponRequested += 1;
+        if (ws.loaded) weaponLoaded += 1;
+      }
+
       var bossSlot = enemySlots && enemySlots.boss;
       return {
         activeStage: activeStageNum,
@@ -1161,6 +1269,8 @@
         equippedSkin: equippedSkinId,
         skinRequested: skinRequested,
         skinLoaded: skinLoaded,
+        weaponRequested: weaponRequested,
+        weaponLoaded: weaponLoaded,
         skins: skinStats,
         totalSheets: Object.keys(details).length,
         loadedSheets: loadedCount,

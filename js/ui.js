@@ -659,16 +659,25 @@
       } else {
         var curLvHud = state.progression ? state.progression.level : 1;
         var evoList = Game.CONFIG.EVOLUTION_STAGES || [];
+        var eqSkinHud = getEquippedSkinSpecUi(state);
         var nextEvoHud = null;
+        var nextEvoIdx = -1;
         for (var eh = 0; eh < evoList.length; eh++) {
           if (evoList[eh].level > curLvHud) {
             nextEvoHud = evoList[eh];
+            nextEvoIdx = eh;
             break;
           }
         }
+        var nextTierTitle = (nextEvoHud && eqSkinHud && eqSkinHud.tierNames && eqSkinHud.tierNames[nextEvoIdx])
+          ? eqSkinHud.tierNames[nextEvoIdx]
+          : (nextEvoHud ? nextEvoHud.name : '');
+        var apexTierTitle = (eqSkinHud && eqSkinHud.tierNames && eqSkinHud.tierNames[evoList.length - 1])
+          ? eqSkinHud.tierNames[evoList.length - 1]
+          : '圣尊橘神';
         evoText = nextEvoHud
-          ? ('距' + nextEvoHud.name + '差' + (nextEvoHud.level - curLvHud) + '级')
-          : '圣尊橘神已觉醒';
+          ? ('距' + nextTierTitle + '差' + (nextEvoHud.level - curLvHud) + '级')
+          : (apexTierTitle + '已觉醒');
       }
       if (evoText !== lastNextEvoText || hasSyn !== lastNextEvoIsSynergy) {
         lastNextEvoText = evoText;
@@ -1126,17 +1135,24 @@
     }
     if (lobbyOrbitPreviewEl) {
       var orbStyle = skin.orbitStyle || 'default';
-      var prevStyle = lobbyOrbitPreviewEl.getAttribute
-        ? lobbyOrbitPreviewEl.getAttribute('data-orbit-style')
-        : lobbyOrbitPreviewEl._orbitStyle;
-      if (prevStyle !== orbStyle) {
-        lobbyOrbitPreviewEl._orbitStyle = orbStyle;
+      var wpnPath = skin.weaponSheetPath || '';
+      var cacheKey = orbStyle + '|' + wpnPath;
+      var prevStyle = lobbyOrbitPreviewEl._orbitCacheKey;
+      if (prevStyle !== cacheKey) {
+        lobbyOrbitPreviewEl._orbitCacheKey = cacheKey;
         if (lobbyOrbitPreviewEl.setAttribute) {
           lobbyOrbitPreviewEl.setAttribute('data-orbit-style', orbStyle);
         }
-        lobbyOrbitPreviewEl.innerHTML =
-          '<span class="lobby-orbit-node is-node-a">' + buildOrbitWeaponSvg(orbStyle, 0) + '</span>' +
-          '<span class="lobby-orbit-node is-node-b">' + buildOrbitWeaponSvg(orbStyle, 1) + '</span>';
+        if (wpnPath) {
+          var wpnNodeHtml = '<span class="lobby-orbit-wpn-sprite" style="background-image:url(\'' + wpnPath + '\')"></span>';
+          lobbyOrbitPreviewEl.innerHTML =
+            '<span class="lobby-orbit-node is-node-a">' + wpnNodeHtml + '</span>' +
+            '<span class="lobby-orbit-node is-node-b">' + wpnNodeHtml + '</span>';
+        } else {
+          lobbyOrbitPreviewEl.innerHTML =
+            '<span class="lobby-orbit-node is-node-a">' + buildOrbitWeaponSvg(orbStyle, 0) + '</span>' +
+            '<span class="lobby-orbit-node is-node-b">' + buildOrbitWeaponSvg(orbStyle, 1) + '</span>';
+        }
       }
     }
   }
@@ -1330,6 +1346,31 @@
       posterDownloadBtnEl = document.getElementById('btn-poster-download');
       posterCloseBtnEl = document.getElementById('btn-poster-close');
       resultShareBtnEl = document.getElementById('btn-result-share');
+
+      // 仅在 URL 显式携带 ?qa=1 测试参数时展示本地测试加速条（正常玩家版默认完全隐藏，零付费/广告影响）
+      var qaAccelBarEl = document.getElementById('qa-accel-bar');
+      if (qaAccelBarEl && window.location && typeof window.location.search === 'string' && window.location.search.indexOf('qa=1') !== -1) {
+        qaAccelBarEl.classList.remove('is-hidden');
+        qaAccelBarEl.addEventListener('pointerdown', stopPointerPropagation);
+        qaAccelBarEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var targetBtn = e.target;
+          while (targetBtn && targetBtn !== qaAccelBarEl) {
+            if (targetBtn.getAttribute) {
+              var qaAct = targetBtn.getAttribute('data-qa-act');
+              if (qaAct && Game.Main && Game.Main.runQaAction) {
+                var qaRes = Game.Main.runQaAction(qaAct);
+                syncLobbySkinPedestal(lastUiStateRef || state);
+                if (shopModalEl && !shopModalEl.classList.contains('is-hidden')) {
+                  renderShopModal(lastUiStateRef || state, qaRes && qaRes.msg ? qaRes.msg : '');
+                }
+                return;
+              }
+            }
+            targetBtn = targetBtn.parentNode;
+          }
+        });
+      }
 
       skillBarEl = document.getElementById('skill-bar');
       passiveBarEl = document.getElementById('passive-bar');
@@ -1830,6 +1871,12 @@
             } else {
               skinBtnHtml = '<button class="shop-buy-btn' + (canBuySkin ? ' is-ready' : '') + '" type="button" data-buy-skin="' + skin.id + '"' + (canBuySkin ? '' : ' disabled') + '>🪙 ' + skin.price + ' 解锁</button>';
             }
+            var tierChainText = (skin.tierNames && skin.tierNames.length >= 4)
+              ? skin.tierNames.join(' → ')
+              : '灵猫 → 剑侠猫 → 霸王猫 → 圣尊橘神';
+            var wpnPreviewRow = skin.weaponSheetPath
+              ? ('<div class="shop-skin-wpn-row"><span class="shop-wpn-label">⚔ 3阶武器(基础→10→15)：</span><span class="shop-wpn-strip" style="background-image:url(\'' + skin.weaponSheetPath + '\')"></span></div>')
+              : '';
             skHtml +=
               '<div class="shop-skin-card' + (isEq ? ' is-equipped' : (isOwnedSkin ? ' is-owned' : '')) + '" style="border-color:' + (isEq ? '#7cf5bd' : skin.accentColor) + '">' +
                 '<div class="shop-skin-head">' +
@@ -1843,7 +1890,9 @@
                   '</div>' +
                   skinBtnHtml +
                 '</div>' +
-                '<div class="shop-skin-ult-line">✨ 清波变体：' + (skin.ultLabel || '金色哈气清波') + ' · 随等级 4 阶形态变身</div>' +
+                '<div class="shop-skin-evo-line">🔥 4阶成长：' + tierChainText + '</div>' +
+                wpnPreviewRow +
+                '<div class="shop-skin-ult-line">✨ 清波变体：' + (skin.ultLabel || '金色哈气清波') + '</div>' +
               '</div>';
           }
           shopSkinsListEl.innerHTML = skHtml;
