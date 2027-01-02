@@ -1,7 +1,7 @@
-# 《橘猫割草》项目交接文档（v2.21.0）
+# 《橘猫割草》项目交接文档（v2.22.0）
 
 > **更新时间**：2027-01-02  
-> **当前线上版本**：`v2.21.0`（`Game.VERSION = '2.21'`）  
+> **当前线上版本**：`v2.22.0`（`Game.VERSION = '2.22'`）  
 > **最新分支**：`main`（GitHub Pages 自动部署）  
 > **GitHub 仓库**：https://github.com/wwh789/wx-game  
 > **GitHub Pages 在线试玩**：https://wwh789.github.io/wx-game/（`status: built`，已生效）
@@ -131,25 +131,24 @@
 
 ---
 
-## 七、v2.21.0 最新升级摘要与剩余低优先级项
+## 七、v2.22.0 最新修复摘要与剩余低优先级项
 
-- **v2.21.0 新增内容（纯程序化动态、零新位图、零双披风/双头巾重影）**：
-  1. **二阶弹簧惯性物理（[js/main.js](file:///d:/workers/game-橘猫割草/js/main.js)）**：预分配零 GC `state.player.rigPhysics`（速度滞后矢量 `velLagX/Y` + 转向甩尾脉冲 `turnWhip` + 待机微风/呼吸/光环/羽翼独立相位 + Lv.15 悬空滑翔压弯），待机也不再硬锁静态第 0 帧。
-  2. **骨骼式非重叠分区变形与 60FPS 翼面扇动（[js/character_rig.js](file:///d:/workers/game-橘猫割草/js/character_rig.js)）**：覆盖全 7 款 × 4 阶共 28 个形态（脚底蹬地/悬空腿后曳 + 躯干呼吸布料波 + 头部/高厨师帽延迟软体回弹 + 7 翼面肩关节 60FPS 铰链扇动 + 5 顶层光环/头顶太极三剑独立浮动 + 6 贴身披风/仙绫/小卫星原位 S 波变形）；2/3 档低帧降载自动回退单次快速绘制。
-  3. **`onload` 一次性静布清除 + 无缝替换布料**：对 7 个突出披风/头带/围巾形态在烘焙亮金描边与受击红光之前清除原图静态布料（HTTP 走色域精准像素掩码 + 2px 深描边外扩清除；`file://` 走安全 `clearRect` 降级），并以 6 节点 S 波动态披风/飘带无缝替换，杜绝双披风/双头巾重影；同步补大厅神坛 `.lobby-cat-sprite` 柔和呼吸动画、商城窄屏 `· Lv.15加华` 单行适配及 `?qa=1` 顶置避让。
-- **v2.20.0 已落地**：大招按钮随皮肤动态换名/图标/配色 + 6 皮肤高清建模武器双环齐射 + Lv.15 战神大招华丽加码。
-- **可选后续项（P2，无 P0/P1）**：
-  1. 6 款皮肤 Lv.10 过渡形态是否也重绘为 3.5 头身成年战士（当前保持 Lv.15 战神 + 0.64s 平滑升阶过渡）。
-  2. 旧存档 `showFps: true` 迁移（仅影响 v2.16 之前留存本地缓存的老浏览器）。
+- **v2.22.0 核心修复（根治奇遇宝箱/升级偶发不触发选卡）**：
+  1. **奇遇宝箱主动拾取即吃即开**：解除 `SHARED_CHEST_LEVELUP_COOLDOWN` 长冷却绑定（不再因刚升完级被锁 6~18 秒），新增 `CHEST_BYPASS_MODAL_BUDGET: true` 保证主动拾取的奇遇宝箱/应急箱/赐福 100% 稳定触发三选一、绝不被常规升级上限吞没。
+  2. **缩短升级节流并抬高选卡预算**：`MAX_MODALS_PER_RUN` 从 `15` 提至 `22` 且与宝箱独立计数；Lv.5~9 升级间隔从 `12s` 缩至 `4.0s`，Lv.10+ 从 `18s` 缩至 `6.5s`（保留防同帧连弹与复活后 5 秒安全保护）；满额自动强化同步弹非阻塞 Toast 透明告知。
+  3. **左上角「待选强化」非阻塞胶囊（`#hud-pending-reward-btn`）**：任何处于短冷却或复活保护期的待开宝箱/升级均清晰显示剩余秒数，**点击即可立即开启三选一**，彻底消除“吞卡/假死”体感。
+  4. **顺手修复 `v2.21.0` 2 条 P2**：`drawHeroSubSlice` / `drawSpriteFrame` 补源图宽高 `>0` 与 `[0, 1]` 边界夹紧杜绝 `DOMException`；`?qa=1` 条移至右上 `top: 86px` 避开升级/进化横幅。
+- **v2.21.0 / v2.20.0 已落地**：全 28 形态二阶弹簧物理 + 骨骼/翼面/光环非重叠变形 + `onload` 静布清除无缝替换；大招按钮皮肤同步 + 高清建模武器双环齐射 + Lv.15 战神大招加华。
 
 ---
 
 ## 八、运行时调试接口速查
 
 ```js
-Game.VERSION                          // '2.21'
-Game.Main.getVersion()                // '2.21'
-Game.CONFIG.FULL_VERSION              // 'v2.21.0'
+Game.VERSION                          // '2.22'
+Game.Main.getVersion()                // '2.22'
+Game.CONFIG.FULL_VERSION              // 'v2.22.0'
+Game.Main.openPendingRewardNow()      // 立即打开当前排队待选的升级/宝箱三选一
 Game.CharacterRig.getRigDebugInfo(skinId, stageIdx) // 28 形态骨骼/掩码/布料替换调试状态
 Game.Main.getEquippedSkin()           // 当前穿戴皮肤 ID
 Game.Main.buyShopSkin(skinId)         // 购买并穿戴皮肤

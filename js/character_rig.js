@@ -917,33 +917,68 @@
     if (!src) {
       return false;
     }
+    var srcW = src.naturalWidth !== undefined ? src.naturalWidth : (src.width || 0);
+    var srcH = src.naturalHeight !== undefined ? src.naturalHeight : (src.height || 0);
     var fw = slot.frameW;
     var fh = slot.frameH;
+    if (srcW <= 0 || srcH <= 0 || fw <= 0 || fh <= 0) {
+      return false;
+    }
     var anchorY = slot.spec.anchorY || 0.90;
+    var sx0 = frameIdx * fw;
+    if (sx0 < 0 || sx0 + fw > srcW) {
+      sx0 = Math.max(0, Math.min(srcW - fw, sx0));
+    }
 
     c.drawImage(
       src,
-      frameIdx * fw, 0, fw, fh,
+      sx0, 0, Math.min(fw, srcW), Math.min(fh, srcH),
       -drawW * 0.5, -drawH * anchorY, drawW, drawH
     );
     return true;
   }
 
   function drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, u0, v0, u1, v1) {
-    if (u1 <= u0 + 0.002 || v1 <= v0 + 0.002) {
+    if (!src || fw <= 0 || fh <= 0) {
       return;
     }
-    var sx = frameX + u0 * fw;
-    var sy = v0 * fh;
-    var sw = (u1 - u0) * fw;
-    var sh = (v1 - v0) * fh;
+    var srcW = src.naturalWidth !== undefined ? src.naturalWidth : (src.width || 0);
+    var srcH = src.naturalHeight !== undefined ? src.naturalHeight : (src.height || 0);
+    if (srcW <= 0 || srcH <= 0) {
+      return;
+    }
+    var cu0 = u0 < 0 ? 0 : (u0 > 1 ? 1 : u0);
+    var cv0 = v0 < 0 ? 0 : (v0 > 1 ? 1 : v0);
+    var cu1 = u1 < 0 ? 0 : (u1 > 1 ? 1 : u1);
+    var cv1 = v1 < 0 ? 0 : (v1 > 1 ? 1 : v1);
+    if (cu1 <= cu0 + 0.002 || cv1 <= cv0 + 0.002) {
+      return;
+    }
+    var sx = frameX + cu0 * fw;
+    var sy = cv0 * fh;
+    var sw = (cu1 - cu0) * fw;
+    var sh = (cv1 - cv0) * fh;
+    if (sx < 0) {
+      sw += sx;
+      sx = 0;
+    }
+    if (sy < 0) {
+      sh += sy;
+      sy = 0;
+    }
+    if (sx + sw > srcW) {
+      sw = srcW - sx;
+    }
+    if (sy + sh > srcH) {
+      sh = srcH - sy;
+    }
     if (sw <= 0.5 || sh <= 0.5) {
       return;
     }
-    var dx = (u0 - 0.5) * drawW;
-    var dy = (v0 - anchorY) * drawH;
-    var dw = (u1 - u0) * drawW;
-    var dh = (v1 - v0) * drawH;
+    var dx = (cu0 - 0.5) * drawW;
+    var dy = (cv0 - anchorY) * drawH;
+    var dw = (cu1 - cu0) * drawW;
+    var dh = (cv1 - cv0) * drawH;
     c.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
   }
 

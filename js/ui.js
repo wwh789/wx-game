@@ -46,6 +46,8 @@
   var stageBufferBannerEl = null;
   var perfToastEl = null;
   var lastPerfToastKey = '';
+  var pendingRewardBtnEl = null;
+  var lastPendingRewardSig = '';
   var autoFullscreenAttempted = false;
 
   var readyModalEl = null;
@@ -556,6 +558,7 @@
     lastOnbLaserVisible = null;
     lastStageBufferVisible = null;
     lastStageBufferText = '';
+    lastPendingRewardSig = '';
     hudRefreshTimer = 0;
   }
 
@@ -744,6 +747,36 @@
         perfToastEl.classList.toggle('is-hidden', !pToastVisible);
         if (pToastVisible) {
           perfToastEl.textContent = state.perf.criticalToastText;
+        }
+      }
+    }
+
+    // 8. v2.22 待选升级/宝箱非阻塞提示胶囊（任何因节流或复活保护暂缓的奖励都清晰可见，点击立开）
+    if (pendingRewardBtnEl) {
+      var pChests = (state.chest && ((state.chest.pendingOpens || 0) + (state.chest.weaponRescuePendingOpens || 0))) || 0;
+      var pLvs = (state.progression && state.progression.pendingLevelUps) || 0;
+      var pTotal = pChests + pLvs;
+      var showPendingBtn = !!(pTotal > 0 && !state.paused && !(state.result && state.result.finished));
+      var pLabel = '';
+      if (showPendingBtn) {
+        var lockRem = (state.uiPacing && state.uiPacing.postReviveLockTimer) || 0;
+        var lvCdRem = (state.uiPacing && state.uiPacing.levelUpCooldown) || 0;
+        if (lockRem > 0.1) {
+          pLabel = '🎁 待选×' + pTotal + ' · 保护 ' + Math.ceil(lockRem) + 's（点此立开）';
+        } else if (pChests > 0) {
+          pLabel = '🎁 奇遇宝箱待开×' + pChests + '（点此立开）';
+        } else if (lvCdRem > 0.1) {
+          pLabel = '✨ 升级待选×' + pLvs + ' · ' + Math.ceil(lvCdRem) + 's（点此立开）';
+        } else {
+          pLabel = '✨ 强化待选×' + pTotal + '（点此立开）';
+        }
+      }
+      var pSig = showPendingBtn ? pLabel : '';
+      if (pSig !== lastPendingRewardSig) {
+        lastPendingRewardSig = pSig;
+        pendingRewardBtnEl.classList.toggle('is-hidden', !showPendingBtn);
+        if (showPendingBtn) {
+          pendingRewardBtnEl.textContent = pLabel;
         }
       }
     }
@@ -1284,6 +1317,7 @@
       onboardingLaserEl = document.getElementById('onboarding-laser-hint');
       stageBufferBannerEl = document.getElementById('stage-buffer-banner');
       perfToastEl = document.getElementById('perf-toast');
+      pendingRewardBtnEl = document.getElementById('hud-pending-reward-btn');
       var onbCfg = Game.CONFIG.ONBOARDING;
       if (onbCfg) {
         if (onboardingMoveEl && onbCfg.MOVE_TIP_TEXT) {
@@ -2638,6 +2672,27 @@
       }
 
       detectAndMarkTouchDevice();
+
+      if (pendingRewardBtnEl) {
+        pendingRewardBtnEl.addEventListener('pointerdown', stopPointerPropagation);
+        pendingRewardBtnEl.addEventListener('mousedown', stopPointerPropagation);
+        pendingRewardBtnEl.addEventListener('touchstart', function (e) {
+          e.stopPropagation();
+          if (e.cancelable) {
+            e.preventDefault();
+          }
+          if (cbs.onOpenPendingReward) {
+            cbs.onOpenPendingReward();
+          }
+        }, { passive: false });
+        pendingRewardBtnEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+          pendingRewardBtnEl.blur();
+          if (cbs.onOpenPendingReward) {
+            cbs.onOpenPendingReward();
+          }
+        });
+      }
 
       if (ultBtnEl) {
         ultBtnEl.addEventListener('pointerdown', stopPointerPropagation);

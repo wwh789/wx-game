@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.21';
+  Game.VERSION = '2.22';
   Game.CONFIG = {
-    VERSION: '2.21',
-    FULL_VERSION: 'v2.21.0',
+    VERSION: '2.22',
+    FULL_VERSION: 'v2.22.0',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -81,23 +81,26 @@
       }
     },
 
-    // 关卡开局缓冲、弹窗总预算(<=15)、Lv.5-9 >=12s、宝箱与升级共享冷却、复活后5秒禁弹（v2.15）
+    // v2.22 选卡队列节奏优化：奇遇宝箱主动拾取即吃即开（不受升级冷却/15次预算吞没）、升级节流缩短至 4s/6.5s、单局上限抬升至 22 次并配待选胶囊一键立开
     UI_QUEUE: {
-      MAX_MODALS_PER_RUN: 15, // P0-1：单局三选一/宝箱弹窗硬预算 <= 15 次（超额自动转化智能强化防断流）
+      MAX_MODALS_PER_RUN: 22, // 升级弹窗预算 22 次（奇遇宝箱/应急箱/开局赐福独立计入绝不吞没）
+      CHEST_IMMEDIATE_ON_PICKUP: true, // 主动拾取奇遇宝箱立即弹出三选一，不再被普通升级冷却锁死
+      CHEST_BYPASS_MODAL_BUDGET: true, // 奇遇宝箱始终触发选卡，绝不被常规升级上限静默吞掉
+      POST_CHEST_MIN_GAP_SECONDS: 0.35, // 同帧连吃两箱时的极短防重入保护（0.35s）
       STAGE_ENTRY_BUFFER_SECONDS: 1.0, // 重开或进入下一关时的 1 秒非阻塞开局缓冲
       CHAIN_INPUT_GUARD_SECONDS: 0.35, // 连续弹窗切入下一张选卡时前 0.35s 禁误触
       RESULT_INPUT_GUARD_SECONDS: 0.65, // 结算页弹出前 0.65s 禁误触，防连点跳过星级与复盘信息
-      LEVELUP_MIN_INTERVAL_SECONDS: 12.0, // P0-1：Lv.5~9 相邻两次升级/宝箱弹窗最小战斗间隔 >= 12.0s
-      LEVELUP_PACING_START_LEVEL: 5, // Lv.1~4 立即弹出保前 30s 爽感，Lv.5 起生效节流与共享冷却
-      MID_MERGE_START_LEVEL: 5, // Lv.5+ 冷却期内累积多级自动合并为单次弹窗
-      LATE_MERGE_START_LEVEL: 10, // Lv.10+ 启用 18s 延迟与多级合并，显著减少后期打断
-      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 18.0, // Lv.10+ 常规升级与宝箱共享最小间隔 18s
+      LEVELUP_MIN_INTERVAL_SECONDS: 4.0, // Lv.5~9 常规升级最小战斗间隔 4.0s（期间左上角胶囊可一键立开）
+      LEVELUP_PACING_START_LEVEL: 5, // Lv.1~4 立即弹出保前 30s 爽感，Lv.5 起轻节流防连弹
+      MID_MERGE_START_LEVEL: 5, // Lv.5+ 极短冷却期内若一次吸豆跳多级自动合并为单次强化
+      LATE_MERGE_START_LEVEL: 10, // Lv.10+ 轻节流 6.5s（不再 18s 久等假死）
+      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 6.5, // Lv.10+ 常规升级最小间隔 6.5s（胶囊可点立开）
       LATE_MAX_MERGE_LEVELS: 3, // 单次弹窗最多合并 3 级（手选 1 项 + 自动升主力武器）
-      NO_CHAIN_CHEST_AND_LEVELUP: true, // 宝箱与升级严禁连续连弹
-      SHARED_CHEST_LEVELUP_COOLDOWN: true, // P0-1：宝箱与升级共享同一冷却通道
-      POST_MODAL_COOLDOWN_SECONDS: 6.0, // Lv.1~4 宝箱与升级共享最短 6.0s 冷却（Lv.5~9 为 12s，Lv.10+ 为 18s）
-      POST_REVIVE_MODAL_LOCK_SECONDS: 5.0, // P0-1：复活后 5.0 秒全局禁弹（根治复活后立即弹宝箱 bug）
-      BOSS_PENDING_BURST_THRESHOLD: 4, // Boss 战期间积攒 >=4 级才提前打断冷却（仍受复活 5s 锁与 15 次预算限制）
+      NO_CHAIN_CHEST_AND_LEVELUP: true, // 刚关完宝箱不与普通升级同帧连弹（留 2.5s 喘息）
+      SHARED_CHEST_LEVELUP_COOLDOWN: false, // 解除宝箱被普通升级冷却锁死的问题
+      POST_MODAL_COOLDOWN_SECONDS: 2.5, // 关完宝箱后给普通升级 2.5s 战斗喘息
+      POST_REVIVE_MODAL_LOCK_SECONDS: 5.0, // 复活后 5.0 秒安全保护期（显示待选胶囊，保护结束自动弹出或点击立开）
+      BOSS_PENDING_BURST_THRESHOLD: 3, // Boss 战期间积攒 >=3 级立刻提前弹出
       RESUME_INVULN_SECONDS: 0.50 // 关闭升级/宝箱弹窗回归战斗时的 0.5s 短暂无敌保护
     },
 

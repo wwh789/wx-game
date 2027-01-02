@@ -10,11 +10,11 @@
   <link rel="preload" as="image" href="assets/sprites/cat_lv1.png">
   <link rel="preload" as="image" href="assets/maps/lobby_bg.jpg">
   <link rel="preload" as="image" href="assets/portraits/boss_shadow.jpg">
-  <link rel="stylesheet" href="style.css?v=2.21.0">
+  <link rel="stylesheet" href="style.css?v=2.22.0">
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame" data-version="2.21">
+    <div id="game-frame" data-version="2.22">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -73,6 +73,9 @@
         <span id="hud-next-evo" class="hud-evo-badge">距剑侠猫差4级</span>
         <span id="hud-atk-bonus" class="hud-atk-badge">永久攻击 +0%</span>
       </div>
+
+      <!-- v2.22 待选升级/宝箱非阻塞提示胶囊（冷却或复活保护期内可见，点击可立即开启三选一） -->
+      <button id="hud-pending-reward-btn" class="hud-pending-reward-btn is-hidden" type="button" aria-label="点击立即开启待选强化">✨ 待选强化（点此立开）</button>
 
       <!-- 关底 Boss 大血条（倒计时剩余 30 秒时于顶部经验条下方居中展开） -->
       <div id="boss-hud" class="is-hidden" aria-label="关底 Boss 血条">
@@ -189,7 +192,7 @@
 
           <div class="lobby-hero-stage">
             <div class="lobby-title-block">
-              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.21.0</span></span>
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.22.0</span></span>
               <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
               <div id="lobby-subtitle" class="lobby-subtitle">约 3 分钟一局 · 02:30 迎战关底 Boss</div>
             </div>
@@ -544,14 +547,14 @@
   </div>
 
   <!-- 按依赖顺序以传统 script 标签加载，确保双击 file:// 无跨域报错（带版本号参数防线上 CDN/浏览器旧缓存） -->
-  <script src="js/config.js?v=2.21.0"></script>
-  <script src="js/pool_grid.js?v=2.21.0"></script>
-  <script src="js/audio.js?v=2.21.0"></script>
-  <script src="js/input.js?v=2.21.0"></script>
-  <script src="js/combat.js?v=2.21.0"></script>
-  <script src="js/character_rig.js?v=2.21.0"></script>
-  <script src="js/renderer.js?v=2.21.0"></script>
-  <script src="js/ui.js?v=2.21.0"></script>
-  <script src="js/main.js?v=2.21.0"></script>
+  <script src="js/config.js?v=2.22.0"></script>
+  <script src="js/pool_grid.js?v=2.22.0"></script>
+  <script src="js/audio.js?v=2.22.0"></script>
+  <script src="js/input.js?v=2.22.0"></script>
+  <script src="js/combat.js?v=2.22.0"></script>
+  <script src="js/character_rig.js?v=2.22.0"></script>
+  <script src="js/renderer.js?v=2.22.0"></script>
+  <script src="js/ui.js?v=2.22.0"></script>
+  <script src="js/main.js?v=2.22.0"></script>
 </body>
 </html>
