@@ -862,7 +862,7 @@
             for (var cxi = cMinX; cxi <= cMaxX; cxi++) {
               var hVal = ((cxi * 73856093) ^ (cyi * 19349663)) >>> 0;
               var mod = hVal % 10;
-              if (mod >= 6) continue;
+              if (mod >= 7) continue;
               var wx = (cxi + 0.22 + ((hVal >> 4) & 7) * 0.08) * cellSz - viewLeftP;
               var wy = (cyi + 0.22 + ((hVal >> 8) & 7) * 0.08) * cellSz - viewTopP;
               if (wx < -130 || wx > w + 130 || wy < -130 || wy > h + 130) continue;
@@ -870,14 +870,14 @@
               var ry = rx * 0.66;
               if (mod < 2) {
                 // 区域柔和暖色/生态色差光斑
-                c.globalAlpha = dpCfg.PATCH_ALPHA || 0.135;
+                c.globalAlpha = dpCfg.PATCH_ALPHA || 0.165;
                 c.fillStyle = stageTone ? accentCol : (isFurnace ? '#FF9E58' : accentCol);
                 c.beginPath();
                 c.ellipse(wx, wy, rx * 1.32, ry * 1.18, 0, 0, TWO_PI);
                 c.fill();
               } else if (mod < 4) {
                 // 古代雕纹石阵地标（同心圆环 + 十字刻线 + 柔光中心，大幅强化走位参照与场景故事感）
-                var lmAlpha = dpCfg.LANDMARK_ALPHA || 0.22;
+                var lmAlpha = dpCfg.LANDMARK_ALPHA || 0.27;
                 c.globalAlpha = lmAlpha * 0.52;
                 c.fillStyle = accentCol;
                 c.beginPath();
@@ -903,15 +903,15 @@
                 c.moveTo(wx, wy + ry * 0.32);
                 c.lineTo(wx, wy + ry * 0.72);
                 c.stroke();
-              } else {
+              } else if (mod < 6) {
                 // 微光石台火盆光池（打破空暗平地，呈现温暖柔和的局部照明层次）
                 var flickerL = 0.88 + Math.sin(nowAmb * 3.4 + (hVal & 31)) * 0.12;
-                c.globalAlpha = (dpCfg.BRAZIER_GLOW_ALPHA || 0.19) * flickerL;
+                c.globalAlpha = (dpCfg.BRAZIER_GLOW_ALPHA || 0.23) * flickerL;
                 c.fillStyle = warmLightCol;
                 c.beginPath();
                 c.ellipse(wx, wy, rx * 0.95, ry * 0.86, 0, 0, TWO_PI);
                 c.fill();
-                c.globalAlpha = (dpCfg.SPOT_ALPHA || 0.165) * 1.35 * flickerL;
+                c.globalAlpha = (dpCfg.SPOT_ALPHA || 0.185) * 1.35 * flickerL;
                 c.fillStyle = '#FFF3CE';
                 c.beginPath();
                 c.ellipse(wx, wy, 10, 7, 0, 0, TWO_PI);
@@ -920,6 +920,25 @@
                 c.lineWidth = 2.0;
                 c.beginPath();
                 c.ellipse(wx, wy, 14, 10, 0, 0, TWO_PI);
+                c.stroke();
+              } else {
+                // v2.25 P2-1：区域符文残碑/菱形石刻装饰，进一步打破平面单调感（零 shadowBlur）
+                var pilAlpha = dpCfg.PILLAR_ALPHA || 0.24;
+                c.globalAlpha = pilAlpha * 0.55;
+                c.fillStyle = accentCol;
+                c.beginPath();
+                c.moveTo(wx, wy - 18);
+                c.lineTo(wx + 24, wy);
+                c.lineTo(wx, wy + 18);
+                c.lineTo(wx - 24, wy);
+                c.closePath();
+                c.fill();
+                c.globalAlpha = pilAlpha;
+                c.strokeStyle = landmarkCol;
+                c.lineWidth = 1.4;
+                c.stroke();
+                c.beginPath();
+                c.arc(wx, wy, 5.5, 0, TWO_PI);
                 c.stroke();
               }
             }
@@ -5527,8 +5546,14 @@
     if (!Game.Combat) {
       return;
     }
+    // v2.25 P0-2：Boss 斩杀后（defeated=true）严格零红色预警/零冲锋红线/零 Boss 弹幕残留
+    if (state && state.boss && state.boss.defeated) {
+      state.boss.lastFrameTelegraphCount = 0;
+      return;
+    }
     var pool = Game.Combat.getEnemyPool();
     if (!pool || pool.activeCount === 0) {
+      if (state && state.boss) state.boss.lastFrameTelegraphCount = 0;
       return;
     }
 
@@ -5542,14 +5567,16 @@
     var bossChargeCfg = bossCfg.CHARGE;
     var bossVis = bossCfg.VISUAL;
     var windupState = Game.Combat.AI_STATE.WINDUP;
+    var ringNovaState = Game.Combat.AI_STATE.RING_NOVA_WINDUP;
     var skipOuterGlow = isOuterGlowSkipped(state);
     var t = (state && state.elapsedTime) || 0;
+    var drawnTelegraphs = 0;
 
     var items = pool.items;
     var count = pool.activeCount;
 
     // 1. 关底 Boss 脚底常驻高对比脉冲危险红圈（严格置顶压过满级火海/冰阵/电网/飞剑，确保任何特效下位置与判定清晰）
-    var activeBoss = state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
+    var activeBoss = state.boss && state.boss.active && !state.boss.defeated && state.boss.entity && state.boss.entity.active && state.boss.entity.hp > 0
       ? state.boss.entity
       : null;
     if (activeBoss) {
@@ -5590,6 +5617,43 @@
         c.ellipse(0, 0, ringR * 0.82, ringR * 0.36, 0, 0, TWO_PI);
         c.stroke();
         c.restore();
+
+        // 1b. v2.25 P0-3：Boss 二阶段专属「暗影环爆」圆形蓄力红圈预警（死亡瞬清，零 shadowBlur）
+        if (activeBoss.aiState === ringNovaState && bossCfg.RING_NOVA) {
+          var rnCfg = bossCfg.RING_NOVA;
+          var rnRad = activeBoss.ringNovaRadius || rnCfg.RADIUS || 146;
+          var rnProg = Math.max(0, Math.min(1, activeBoss.ringNovaProgress || 0));
+          var rnDark = (cfg.VFX_LAYER_OPACITY && cfg.VFX_LAYER_OPACITY.TELEGRAPH_OUTLINE_DARK) || 'rgba(14, 4, 10, 0.88)';
+          drawnTelegraphs += 1;
+          c.save();
+          c.fillStyle = rnCfg.FILL_COLOR || 'rgba(255, 26, 70, 0.16)';
+          c.beginPath();
+          c.arc(bsx, bsy, rnRad, 0, TWO_PI);
+          c.fill();
+          if (rnProg > 0.02) {
+            c.fillStyle = rnCfg.CHARGE_COLOR || 'rgba(255, 42, 86, 0.36)';
+            c.beginPath();
+            c.arc(bsx, bsy, rnRad * rnProg, 0, TWO_PI);
+            c.fill();
+          }
+          c.strokeStyle = rnDark;
+          c.lineWidth = 5.4;
+          c.beginPath();
+          c.arc(bsx, bsy, rnRad, 0, TWO_PI);
+          c.stroke();
+          c.strokeStyle = rnProg > 0.78 && Math.sin(rnProg * 44) > 0 ? '#FFF2F6' : (rnCfg.BORDER_COLOR || 'rgba(255, 92, 128, 0.98)');
+          c.lineWidth = 2.8;
+          c.beginPath();
+          c.arc(bsx, bsy, rnRad, 0, TWO_PI);
+          c.stroke();
+          c.strokeStyle = 'rgba(255, 232, 142, 0.94)';
+          c.lineWidth = 2.0;
+          c.setLineDash([8, 6]);
+          c.beginPath();
+          c.arc(bsx, bsy, rnRad * Math.max(0.18, rnProg), 0, TWO_PI);
+          c.stroke();
+          c.restore();
+        }
       }
     }
 
@@ -5625,6 +5689,10 @@
       if ((e.type !== 'charger' && e.type !== 'boss') || e.aiState !== windupState) {
         continue;
       }
+      if (e.type === 'boss' && (!e.active || e.hp <= 0 || !activeBoss)) {
+        continue;
+      }
+      drawnTelegraphs += 1;
 
       var isBossLine = e.type === 'boss';
       var isPrimary = isBossLine || i === primaryIndex;
@@ -5775,6 +5843,13 @@
         c.restore();
       }
     }
+
+    if (state && state.boss) {
+      state.boss.lastFrameTelegraphCount = drawnTelegraphs;
+      if (state.boss.defeated && drawnTelegraphs > 0) {
+        state.boss.postDeathRedTelegraphFrames = (state.boss.postDeathRedTelegraphFrames || 0) + 1;
+      }
+    }
   }
 
   Game.Renderer = {
@@ -5890,12 +5965,14 @@
         if (zPoolScan) frameActiveZoneCount = zPoolScan.activeCount || 0;
         var ePoolScan = Game.Combat.getEnemyPool ? Game.Combat.getEnemyPool() : null;
         var windupScan = Game.Combat.AI_STATE ? Game.Combat.AI_STATE.WINDUP : 1;
-        if (ePoolScan && ePoolScan.activeCount > 0) {
+        var ringScan = Game.Combat.AI_STATE && Game.Combat.AI_STATE.RING_NOVA_WINDUP !== undefined ? Game.Combat.AI_STATE.RING_NOVA_WINDUP : 3;
+        var bossDeadScan = !!(state && state.boss && state.boss.defeated);
+        if (!bossDeadScan && ePoolScan && ePoolScan.activeCount > 0) {
           var eArrScan = ePoolScan.items;
           var eLenScan = ePoolScan.activeCount;
           for (var es = 0; es < eLenScan; es++) {
             var ee = eArrScan[es];
-            if ((ee.type === 'charger' || ee.type === 'boss') && ee.aiState === windupScan) {
+            if ((ee.type === 'charger' || ee.type === 'boss') && (ee.aiState === windupScan || ee.aiState === ringScan)) {
               frameHasDangerTelegraph = true;
               break;
             }

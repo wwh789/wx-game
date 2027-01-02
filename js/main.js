@@ -510,8 +510,16 @@
         lastLighterCalls: 0,
         lastGroundZoneTextures: 0,
         lowFpsAccum: 0,
+        severeFpsAccum: 0,
         criticalFpsAccum: 0,
         recoverFpsAccum: 0,
+        consecutiveLowFrames: 0,
+        consecutiveSevereFrames: 0,
+        consecutiveCriticalFrames: 0,
+        activePlaySeconds: 0,
+        degradeTier: savedSettings.perfMode === 'eco' ? 1 : 0,
+        degradeReason: savedSettings.perfMode === 'eco' ? 'manual_eco' : 'none',
+        degradeHistory: [],
         criticalToastTimer: 0,
         criticalToastText: '',
         criticalToastShown: false,
@@ -1518,7 +1526,8 @@
       saveMetaProgress(state.meta);
     } else {
       state.chest.rerollUsed += 1;
-      if (state.combat) {
+      var adFwR = Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_FRAMEWORK;
+      if (state.combat && adFwR && adFwR.ENABLED && adFwR.SDK_CONNECTED) {
         state.combat.rewardedAdsUsed = (state.combat.rewardedAdsUsed || 0) + 1;
       }
     }
@@ -1557,7 +1566,10 @@
       return false;
     }
     if (state.combat) {
-      state.combat.rewardedAdsUsed = (state.combat.rewardedAdsUsed || 0) + 1;
+      var adFwCheck = Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_FRAMEWORK;
+      if (adFwCheck && adFwCheck.ENABLED && adFwCheck.SDK_CONNECTED) {
+        state.combat.rewardedAdsUsed = (state.combat.rewardedAdsUsed || 0) + 1;
+      }
     }
     var hadBlessRes = !!(state.meta.pendingNextRunBlessing || (state.meta.pendingBlessingCount || 0) >= maxBlessRes);
     state.result.blessingClaimed = true;
@@ -1660,7 +1672,10 @@
       return;
     }
     if (state.combat) {
-      state.combat.rewardedAdsUsed = (state.combat.rewardedAdsUsed || 0) + 1;
+      var adFwCheck = Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_FRAMEWORK;
+      if (adFwCheck && adFwCheck.ENABLED && adFwCheck.SDK_CONNECTED) {
+        state.combat.rewardedAdsUsed = (state.combat.rewardedAdsUsed || 0) + 1;
+      }
     }
     if (Game.Combat) {
       Game.Combat.revivePlayer(state);
@@ -1814,10 +1829,18 @@
       if (state.perf) {
         if (patch.perfMode === 'eco') {
           state.perf.lowPerfMode = true;
+          state.perf.degradeTier = Math.max(state.perf.degradeTier || 0, 1);
+          state.perf.degradeReason = 'manual_eco';
           if (state.debug) state.debug.lowPerfMode = true;
         } else {
           state.perf.lowPerfMode = false;
           state.perf.severeLowFpsMode = false;
+          state.perf.criticalLowFpsMode = false;
+          state.perf.degradeTier = 0;
+          state.perf.degradeReason = 'none';
+          state.perf.consecutiveLowFrames = 0;
+          state.perf.consecutiveSevereFrames = 0;
+          state.perf.consecutiveCriticalFrames = 0;
           if (state.debug) state.debug.lowPerfMode = false;
         }
       }
@@ -2088,86 +2111,185 @@
       dbg.sampleTimer = 0;
     }
 
-    // 动态降质保护（v2.16 统一口径 + FPS<30 3 档极速降载：关阴影/粒子<=6/降 DPR 0.85 并轻提示）
+    // v2.25 P1-2：自动降载必须满足「开局宽限期后 + 连续掉帧帧数门控 + 持续时长」才触发，桌面开局绝不误降并完整记录降载原因
+    function recordDegradeTransition(fromTier, toTier, reason, consecFrames) {
+      if (!state.perf) return;
+      state.perf.degradeTier = toTier;
+      state.perf.degradeReason = reason;
+      if (!Array.isArray(state.perf.degradeHistory)) {
+        state.perf.degradeHistory = [];
+      }
+      state.perf.degradeHistory.push({
+        time: Math.round((state.elapsedTime || 0) * 10) / 10,
+        fromTier: fromTier,
+        toTier: toTier,
+        reason: reason,
+        fps: unifiedFpsRounded,
+        p95Ms: Math.round(p95Ms * 10) / 10,
+        avgMs: Math.round((state.perf.avgFrameMs || curFrameMs) * 10) / 10,
+        consecutiveFrames: consecFrames || 0,
+        isMobile: !!state.perf.isMobile
+      });
+      if (state.perf.degradeHistory.length > 16) {
+        state.perf.degradeHistory.shift();
+      }
+    }
+
+    if (state.perf && !state.paused) {
+      state.perf.activePlaySeconds = (state.perf.activePlaySeconds || 0) + sampleDt;
+    }
+
     if (guardCfg && state.perf && !state.paused && fpsRingSum >= minWindowSec && fpsRingCount >= 6) {
+      var isMobP = !!state.perf.isMobile;
+      var isManualEco = !!(state.settings && state.settings.perfMode === 'eco');
+      var graceSec = isMobP
+        ? (guardCfg.STARTUP_GRACE_SECONDS_MOBILE !== undefined ? guardCfg.STARTUP_GRACE_SECONDS_MOBILE : 1.5)
+        : (guardCfg.STARTUP_GRACE_SECONDS_DESKTOP !== undefined ? guardCfg.STARTUP_GRACE_SECONDS_DESKTOP : 3.5);
+      var inStartupGrace = (state.perf.activePlaySeconds || 0) < graceSec;
+
+      if (inStartupGrace) {
+        state.perf.lowFpsAccum = 0;
+        state.perf.severeFpsAccum = 0;
+        state.perf.criticalFpsAccum = 0;
+        state.perf.consecutiveLowFrames = 0;
+        state.perf.consecutiveSevereFrames = 0;
+        state.perf.consecutiveCriticalFrames = 0;
+        dbg.lowPerfMode = !!state.perf.lowPerfMode;
+        return;
+      }
+
+      var lowThresh = isMobP ? (guardCfg.LOW_FPS_THRESHOLD || 52) : (guardCfg.DESKTOP_LOW_FPS_THRESHOLD || 48);
       var severeThresh = guardCfg.SEVERE_LOW_FPS_THRESHOLD || 44;
       var critThresh = guardCfg.CRITICAL_LOW_FPS_THRESHOLD || 30;
-      var critDur = guardCfg.CRITICAL_LOW_FPS_TRIGGER_DURATION || 0.55;
-      var enterSevereNow = (state.perf.lowPerfMode && (unifiedFps < severeThresh || (state.perf.isMobile && p95Ms >= 26))) || unifiedFps < critThresh;
-      state.perf.severeLowFpsMode = !!enterSevereNow;
-      if (enterSevereNow && !state.perf.lowPerfMode) {
-        state.perf.lowPerfMode = true;
-        dbg.lowPerfMode = true;
-      }
-      if (unifiedFps < critThresh) {
-        state.perf.criticalFpsAccum = (state.perf.criticalFpsAccum || 0) + sampleDt;
-        if (!state.perf.criticalLowFpsMode && state.perf.criticalFpsAccum >= critDur) {
-          state.perf.criticalLowFpsMode = true;
-          state.perf.severeLowFpsMode = true;
-          state.perf.lowPerfMode = true;
-          dbg.lowPerfMode = true;
-          if (Game.Renderer && Game.Renderer.setDprCap) {
-            Game.Renderer.setDprCap((cfg.CANVAS && cfg.CANVAS.CRITICAL_LOW_FPS_DPR) || 0.85);
-          }
-          if (!state.perf.criticalToastShown) {
-            state.perf.criticalToastShown = true;
-            state.perf.criticalToastText = guardCfg.CRITICAL_TOAST_TEXT || '⚡ 已自动开启流畅降载（关阴影/减粒子/降分辨率保帧）';
-            state.perf.criticalToastTimer = 3.2;
-          }
-        }
-      } else if (unifiedFps >= severeThresh) {
-        state.perf.criticalFpsAccum = Math.max(0, (state.perf.criticalFpsAccum || 0) - sampleDt);
-        if (state.perf.criticalLowFpsMode) {
-          state.perf.criticalRecoverAccum = (state.perf.criticalRecoverAccum || 0) + sampleDt;
-          if (state.perf.criticalRecoverAccum >= (guardCfg.RECOVER_DURATION || 4.0)) {
-            state.perf.criticalLowFpsMode = false;
-            state.perf.criticalRecoverAccum = 0;
-            if (Game.Renderer && Game.Renderer.setDprCap) {
-              var restoredCap = (state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.MOBILE_MAX_DPR)
-                ? cfg.CANVAS.MOBILE_MAX_DPR
-                : (cfg.CANVAS ? cfg.CANVAS.MAX_DPR : 1.5);
-              Game.Renderer.setDprCap(restoredCap);
-            }
-          }
-        }
-      }
-      var budgetMs = guardCfg.FRAME_TIME_BUDGET_MS || 20.0;
-      var warnMs = guardCfg.FRAME_TIME_WARN_MS || 18.5;
-      var recoverMs = guardCfg.FRAME_TIME_RECOVER_MS || 17.5;
-      var frameTimeExceeded = p95Ms >= budgetMs || state.perf.avgFrameMs >= warnMs;
-      var isLowFps = unifiedFps < guardCfg.LOW_FPS_THRESHOLD;
-      var triggerDur = frameTimeExceeded
-        ? (guardCfg.FRAME_TIME_TRIGGER_DURATION || 0.6)
-        : guardCfg.LOW_FPS_TRIGGER_DURATION;
+      var critDur = guardCfg.CRITICAL_LOW_FPS_TRIGGER_DURATION || 0.60;
+      var budgetMs = isMobP ? (guardCfg.FRAME_TIME_BUDGET_MS || 18.0) : (guardCfg.DESKTOP_FRAME_TIME_BUDGET_MS || 22.5);
+      var warnMs = isMobP ? (guardCfg.FRAME_TIME_WARN_MS || 17.2) : (guardCfg.DESKTOP_FRAME_TIME_WARN_MS || 21.0);
+      var recoverMs = guardCfg.FRAME_TIME_RECOVER_MS || 16.8;
+      var minConsecT1 = guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T1 || 12;
+      var minConsecT2 = guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T2 || 15;
+      var minConsecT3 = guardCfg.MIN_CONSECUTIVE_LOW_FRAMES_T3 || 18;
 
-      if (isLowFps || frameTimeExceeded) {
+      var curFrameSlowT1 = curFrameMs >= budgetMs || unifiedFps < lowThresh;
+      var frameTimeExceeded = isMobP
+        ? (p95Ms >= budgetMs || state.perf.avgFrameMs >= warnMs)
+        : (p95Ms >= budgetMs && state.perf.avgFrameMs >= warnMs);
+      var isLowFps = unifiedFps < lowThresh;
+
+      if (curFrameSlowT1 && (isLowFps || frameTimeExceeded)) {
+        state.perf.consecutiveLowFrames = (state.perf.consecutiveLowFrames || 0) + 1;
         state.perf.lowFpsAccum += sampleDt;
         state.perf.recoverFpsAccum = 0;
-        if (!state.perf.lowPerfMode && state.perf.lowFpsAccum >= triggerDur) {
-          state.perf.lowPerfMode = true;
-          dbg.lowPerfMode = true;
-          dbg.fps = unifiedFpsRounded;
-          dbg.fpsText = 'FPS: ' + dbg.fps + ' [LP]';
-          var skipMidResize = !!(state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.DISABLE_MID_COMBAT_DPR_RESIZE);
-          if (!skipMidResize && Game.Renderer && Game.Renderer.setDprCap) {
-            Game.Renderer.setDprCap(cfg.CANVAS.LOW_PERF_DPR || 1.0);
-          }
-          if (typeof console !== 'undefined' && console.info) {
-            console.info(
-              '[PerfGuard] lowPerfMode ON (unifiedFps=' + unifiedFpsRounded +
-              ', p95Ms=' + p95Ms.toFixed(1) + ', avgMs=' + state.perf.avgFrameMs.toFixed(1) + ')'
-            );
+      } else {
+        state.perf.consecutiveLowFrames = 0;
+        state.perf.lowFpsAccum = 0;
+      }
+
+      var isSevereFrame = unifiedFps < severeThresh || (isMobP && curFrameMs >= 26 && p95Ms >= 26);
+      if (isSevereFrame) {
+        state.perf.consecutiveSevereFrames = (state.perf.consecutiveSevereFrames || 0) + 1;
+        state.perf.severeFpsAccum = (state.perf.severeFpsAccum || 0) + sampleDt;
+      } else {
+        state.perf.consecutiveSevereFrames = 0;
+        state.perf.severeFpsAccum = 0;
+      }
+
+      if (unifiedFps < critThresh && curFrameMs >= 30) {
+        state.perf.consecutiveCriticalFrames = (state.perf.consecutiveCriticalFrames || 0) + 1;
+        state.perf.criticalFpsAccum = (state.perf.criticalFpsAccum || 0) + sampleDt;
+      } else {
+        state.perf.consecutiveCriticalFrames = 0;
+        state.perf.criticalFpsAccum = Math.max(0, (state.perf.criticalFpsAccum || 0) - sampleDt);
+      }
+
+      // 3 档极速降载（必须连续 >=18 帧且持续 >=0.60s FPS<30，杜绝单帧 GC 误判）
+      if (
+        !state.perf.criticalLowFpsMode &&
+        state.perf.consecutiveCriticalFrames >= minConsecT3 &&
+        state.perf.criticalFpsAccum >= critDur
+      ) {
+        var prevT3 = state.perf.degradeTier || 0;
+        state.perf.criticalLowFpsMode = true;
+        state.perf.severeLowFpsMode = true;
+        state.perf.lowPerfMode = true;
+        dbg.lowPerfMode = true;
+        recordDegradeTransition(prevT3, 3, 'sustained_critical_fps_t3', state.perf.consecutiveCriticalFrames);
+        if (Game.Renderer && Game.Renderer.setDprCap) {
+          Game.Renderer.setDprCap((cfg.CANVAS && cfg.CANVAS.CRITICAL_LOW_FPS_DPR) || 0.85);
+        }
+        if (!state.perf.criticalToastShown) {
+          state.perf.criticalToastShown = true;
+          state.perf.criticalToastText = guardCfg.CRITICAL_TOAST_TEXT || '⚡ 已自动开启流畅降载（关阴影/减粒子/降分辨率保帧）';
+          state.perf.criticalToastTimer = 3.2;
+        }
+      } else if (state.perf.criticalLowFpsMode && unifiedFps >= severeThresh) {
+        state.perf.criticalRecoverAccum = (state.perf.criticalRecoverAccum || 0) + sampleDt;
+        if (state.perf.criticalRecoverAccum >= (guardCfg.RECOVER_DURATION || 4.0)) {
+          state.perf.criticalLowFpsMode = false;
+          state.perf.criticalRecoverAccum = 0;
+          recordDegradeTransition(3, state.perf.severeLowFpsMode ? 2 : 1, 'recovered_from_critical_t3', 0);
+          if (Game.Renderer && Game.Renderer.setDprCap) {
+            var restoredCap = (state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.MOBILE_MAX_DPR)
+              ? cfg.CANVAS.MOBILE_MAX_DPR
+              : (cfg.CANVAS ? cfg.CANVAS.MAX_DPR : 1.5);
+            Game.Renderer.setDprCap(restoredCap);
           }
         }
-      } else if (unifiedFps >= guardCfg.RECOVER_FPS_THRESHOLD && p95Ms < recoverMs) {
-        state.perf.lowFpsAccum = 0;
-        if (state.perf.lowPerfMode) {
+      }
+
+      // 2 档强力降载（必须连续 >=15 帧且持续 >=0.55s FPS<44）
+      if (
+        !state.perf.severeLowFpsMode &&
+        state.perf.consecutiveSevereFrames >= minConsecT2 &&
+        state.perf.severeFpsAccum >= 0.55
+      ) {
+        var prevT2 = state.perf.degradeTier || 0;
+        state.perf.severeLowFpsMode = true;
+        state.perf.lowPerfMode = true;
+        dbg.lowPerfMode = true;
+        recordDegradeTransition(prevT2, 2, 'sustained_severe_fps_t2', state.perf.consecutiveSevereFrames);
+      } else if (state.perf.severeLowFpsMode && !state.perf.criticalLowFpsMode && unifiedFps >= lowThresh) {
+        state.perf.severeLowFpsMode = false;
+        recordDegradeTransition(2, state.perf.lowPerfMode ? 1 : 0, 'recovered_from_severe_t2', 0);
+      }
+
+      // 1 档轻量降载（必须连续 >=12 帧且持续达标；桌面需 0.90s，移动需 0.45~0.60s）
+      var triggerDur = isMobP
+        ? (frameTimeExceeded ? (guardCfg.FRAME_TIME_TRIGGER_DURATION || 0.45) : (guardCfg.LOW_FPS_TRIGGER_DURATION || 0.60))
+        : (guardCfg.DESKTOP_TRIGGER_DURATION || 0.90);
+
+      if (
+        !state.perf.lowPerfMode &&
+        state.perf.consecutiveLowFrames >= minConsecT1 &&
+        state.perf.lowFpsAccum >= triggerDur
+      ) {
+        state.perf.lowPerfMode = true;
+        dbg.lowPerfMode = true;
+        dbg.fps = unifiedFpsRounded;
+        dbg.fpsText = 'FPS: ' + dbg.fps + ' [LP]';
+        var reasonT1 = isLowFps ? 'sustained_low_fps_t1' : 'sustained_frame_time_t1';
+        recordDegradeTransition(0, 1, reasonT1, state.perf.consecutiveLowFrames);
+        var skipMidResize = !!(state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.DISABLE_MID_COMBAT_DPR_RESIZE);
+        if (!skipMidResize && Game.Renderer && Game.Renderer.setDprCap) {
+          Game.Renderer.setDprCap(cfg.CANVAS.LOW_PERF_DPR || 1.0);
+        }
+        if (typeof console !== 'undefined' && console.info) {
+          console.info(
+            '[PerfGuard] lowPerfMode ON reason=' + reasonT1 +
+            ' (unifiedFps=' + unifiedFpsRounded + ', consec=' + state.perf.consecutiveLowFrames +
+            ', p95Ms=' + p95Ms.toFixed(1) + ', avgMs=' + state.perf.avgFrameMs.toFixed(1) + ')'
+          );
+        }
+      } else if (!isManualEco && unifiedFps >= guardCfg.RECOVER_FPS_THRESHOLD && p95Ms < recoverMs) {
+        if (state.perf.lowPerfMode && !state.perf.criticalLowFpsMode) {
           state.perf.recoverFpsAccum += sampleDt;
           var recoverDur = guardCfg.RECOVER_DURATION || 4.0;
           if (state.perf.recoverFpsAccum >= recoverDur) {
+            var prevTRec = state.perf.degradeTier || 1;
             state.perf.lowPerfMode = false;
+            state.perf.severeLowFpsMode = false;
             dbg.lowPerfMode = false;
             state.perf.recoverFpsAccum = 0;
+            recordDegradeTransition(prevTRec, 0, 'recovered_normal', 0);
             dbg.fps = unifiedFpsRounded;
             dbg.fpsText = 'FPS: ' + dbg.fps;
             var skipMidRecoverResize = !!(state.perf.isMobile && cfg.CANVAS && cfg.CANVAS.DISABLE_MID_COMBAT_DPR_RESIZE);
@@ -2179,8 +2301,6 @@
             }
           }
         }
-      } else {
-        state.perf.lowFpsAccum = Math.max(0, state.perf.lowFpsAccum - sampleDt * 0.5);
       }
       dbg.lowPerfMode = !!state.perf.lowPerfMode;
     }
@@ -2549,7 +2669,16 @@
     var curMs = nowMs();
     if (curMs - lastRecoveryNoticeMs >= 4000) {
       lastRecoveryNoticeMs = curMs;
-      if (state.boss && state.boss.bannerTimer <= 0) {
+      if (Game.Combat && Game.Combat.enqueueTopBanner) {
+        Game.Combat.enqueueTopBanner(state, {
+          kind: 'boss',
+          title: wdCfg.RECOVERY_TITLE || '画面已自动恢复',
+          subtitle: wdCfg.RECOVERY_SUBTITLE || '检测到短暂渲染波动，已重新同步镜头与画布',
+          tone: 'warning',
+          duration: wdCfg.RECOVERY_BANNER_DURATION || 2.6,
+          priority: 1
+        });
+      } else if (state.boss && state.boss.bannerTimer <= 0) {
         state.boss.bannerTitle = wdCfg.RECOVERY_TITLE || '画面已自动恢复';
         state.boss.bannerSubtitle = wdCfg.RECOVERY_SUBTITLE || '检测到短暂渲染波动，已重新同步镜头与画布';
         state.boss.bannerTone = 'warning';
@@ -3060,12 +3189,19 @@
     var p95Val = (state && state.debug && state.debug.p95FrameMs !== undefined)
       ? state.debug.p95FrameMs
       : ((state && state.perf && state.perf.p95FrameMs) ? Math.round(state.perf.p95FrameMs * 10) / 10 : 16.7);
+    var p = (state && state.perf) || {};
     return {
       fps: fpsVal,
       p95FrameMs: p95Val,
-      lowPerfMode: !!(state && state.perf && state.perf.lowPerfMode),
-      severeLowFpsMode: !!(state && state.perf && state.perf.severeLowFpsMode),
-      criticalLowFpsMode: !!(state && state.perf && state.perf.criticalLowFpsMode),
+      lowPerfMode: !!p.lowPerfMode,
+      severeLowFpsMode: !!p.severeLowFpsMode,
+      criticalLowFpsMode: !!p.criticalLowFpsMode,
+      degradeTier: p.degradeTier || 0,
+      degradeReason: p.degradeReason || 'none',
+      consecutiveLowFrames: p.consecutiveLowFrames || 0,
+      activePlaySeconds: Math.round((p.activePlaySeconds || 0) * 100) / 100,
+      isMobile: !!p.isMobile,
+      degradeHistory: Array.isArray(p.degradeHistory) ? p.degradeHistory.slice() : [],
       windowSeconds: (Game.CONFIG && Game.CONFIG.LOOP && Game.CONFIG.LOOP.FPS_WINDOW_SECONDS) || 0.5
     };
   }
@@ -3133,6 +3269,16 @@
       visibleRatio: b.visibleRatio !== undefined ? b.visibleRatio : 1,
       edgeArrowVisible: !!b.edgeArrowVisible,
       edgeArrowFrames: b.edgeArrowFrames || 0,
+      p1Charges: b.p1Charges || 0,
+      p1Barrages: b.p1Barrages || 0,
+      p2Charges: b.p2Charges || 0,
+      p2Barrages: b.p2Barrages || 0,
+      p2RingNovas: b.p2RingNovas || 0,
+      p1SkillCycles: b.p1SkillCycles || 0,
+      p2SkillCycles: b.p2SkillCycles || 0,
+      telegraphsClearedAtDeath: !!b.telegraphsClearedAtDeath,
+      postDeathRedTelegraphFrames: b.postDeathRedTelegraphFrames || 0,
+      lastFrameTelegraphCount: b.lastFrameTelegraphCount || 0,
       playerDamageTaken: b.playerDamageTaken || 0,
       maxSingleHitRatio: b.maxSingleHitRatio || 0,
       maxBurstInWindowRatio: b.maxBurstInWindowRatio || 0,
@@ -3169,9 +3315,10 @@
 
   Game.state = state;
   Game.Main = {
-    version: (Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.24',
-    getVersion: function () { return (Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.24'; },
-    getFullVersion: function () { return (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + ((Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.24')); },
+    version: (Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.25',
+    getVersion: function () { return (Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.25'; },
+    getFullVersion: function () { return (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + ((Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.25')); },
+    stepFpsSampleForTest: function (stepDt) { return updateFps(stepDt); },
     getAudioStats: function () { return Game.Audio && Game.Audio.getDebugStats ? Game.Audio.getDebugStats() : null; },
     start: start,
     stop: stop,

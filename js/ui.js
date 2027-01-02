@@ -100,6 +100,7 @@
   var shopPaneSkinsEl = null;
   var shopSkillsListEl = null;
   var shopItemsListEl = null;
+  var shopSkillsSkinTeaserEl = null;
   var shopSkinShowcaseEl = null;
   var shopSkinsListEl = null;
   var shopFeedbackEl = null;
@@ -138,7 +139,9 @@
   var recordsTotalStarsEl = null;
   var recordsMilestonesEl = null;
   var recordsCodexBarEl = null;
+  var recordsSynergiesEl = null;
   var recordsStarsGridEl = null;
+  var lobbyStageTraitsEl = null;
   var recordsBoardListEl = null;
   var recordsCloseBtnEl = null;
 
@@ -433,6 +436,11 @@
     }
   }
 
+  function isAdSdkActive() {
+    var fw = Game.CONFIG && Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_FRAMEWORK;
+    return !!(fw && fw.ENABLED === true && fw.SDK_CONNECTED === true);
+  }
+
   function cancelReviveTimer() {
     if (reviveTimerId) {
       window.clearTimeout(reviveTimerId);
@@ -443,7 +451,9 @@
     if (reviveBtnEl) {
       reviveBtnEl.disabled = false;
       reviveBtnEl.classList.remove('is-loading');
-      reviveBtnEl.textContent = '看广告复活（50%血 + 清怪 + 3秒无敌）';
+      reviveBtnEl.textContent = isAdSdkActive()
+        ? '看广告复活（50%血 + 清怪 + 3秒无敌）'
+        : '免费庇佑复活（50%血 + 清怪 + 3秒无敌）';
     }
     if (reviveSkipBtnEl) {
       reviveSkipBtnEl.disabled = false;
@@ -476,6 +486,12 @@
     var weapons = (state && state.weapons) || {};
     var activeSyns = (state && state.synergies) || {};
     var unlockedShop = (state && state.meta && state.meta.unlockedSkills) || [];
+    var actSynCount = Game.Combat && Game.Combat.countActiveSynergies
+      ? Game.Combat.countActiveSynergies(state)
+      : 0;
+    var secWinOpen = Game.Combat && Game.Combat.isSecondSynergyWindowOpen
+      ? Game.Combat.isSecondSynergyWindowOpen(state)
+      : true;
     var html = '';
     for (var i = 0; i < synCfg.ORDER.length; i++) {
       var key = synCfg.ORDER[i];
@@ -496,24 +512,27 @@
       var wB = spec.weapons[1];
       var lvA = weapons[wA] || 0;
       var lvB = weapons[wB] || 0;
-      var req = spec.minLevel || 3;
-      var nameA = (wCfg[wA] && (wCfg[wA].shortName || wCfg[wA].name)) || wA;
-      var nameB = (wCfg[wB] && (wCfg[wB].shortName || wCfg[wB].name)) || wB;
-      var isAct = !!activeSyns[key] || (lvA >= req && lvB >= req);
+      var isAct = !!activeSyns[key];
+      var isSecondGate = !isAct && actSynCount >= 1;
+      var req = isSecondGate
+        ? Math.max(spec.minLevel || 3, synCfg.SECOND_MIN_LEVEL || 4)
+        : (spec.minLevel || 3);
+      var nameA = (wCfg[wA] && (wCfg[wA].name || wCfg[wA].shortName)) || wA;
+      var nameB = (wCfg[wB] && (wCfg[wB].name || wCfg[wB].shortName)) || wB;
       var statusText = '';
       if (isAct) {
-        statusText = '已成型';
+        statusText = '已共鸣';
+      } else if (lvA >= req && lvB >= req && isSecondGate && !secWinOpen) {
+        statusText = '配方已齐 · Boss前(最后45s)解锁';
       } else {
-        var missingPieces = (lvA === 0 ? 1 : 0) + (lvB === 0 ? 1 : 0);
-        var missingLvs = Math.max(0, req - lvA) + Math.max(0, req - lvB);
-        var nextAction = lvA === 0
-          ? ('先解锁' + nameA)
-          : (lvB === 0
-            ? ('先解锁' + nameB)
-            : (lvA < req ? ('下步升' + nameA + '至Lv.' + req) : ('下步升' + nameB + '至Lv.' + req)));
-        statusText = missingPieces > 0
-          ? ('差' + missingPieces + '张成型 · ' + nextAction)
-          : ('差' + missingLvs + '级成型 · ' + nextAction);
+        var missingParts = [];
+        if (lvA < req) {
+          missingParts.push(nameA + (lvA === 0 ? '(未解锁)' : ('(' + lvA + '/' + req + ')')));
+        }
+        if (lvB < req) {
+          missingParts.push(nameB + (lvB === 0 ? '(未解锁)' : ('(' + lvB + '/' + req + ')')));
+        }
+        statusText = '差：' + missingParts.join(' + ') + (isSecondGate ? ' · Boss前解锁' : '');
       }
       html +=
         '<span class="upgrade-synergy-pill' + (isAct ? ' is-active' : '') + '">' +
@@ -893,9 +912,11 @@
       }
     }
 
-    // Boss 出场与二阶段瘦身提示横幅（自动避让 Boss 血条，绝不挡上半屏）
+    // v2.25 P1-1：顶部横幅严格单条互斥（开局缓冲 > 进化/Boss 统一单槽，绝不叠两层）
+    var stageBufOn = !!(state && state.stageBufferTimer > 0 && !state.paused);
+    var evoActiveNow = !!(state && state.evolution && state.evolution.bannerTimer > 0 && state.evolution.bannerTitle);
     var hasBossBar = !!(boss && boss.active && !boss.defeated);
-    var bannerVisible = !!(boss && boss.bannerTimer > 0 && boss.bannerTitle);
+    var bannerVisible = !stageBufOn && !evoActiveNow && !!(boss && boss.bannerTimer > 0 && boss.bannerTitle);
     if (bossBannerEl) {
       bossBannerEl.classList.toggle('has-boss-hud', hasBossBar);
     }
@@ -926,11 +947,12 @@
 
   function renderEvolutionBanner(state) {
     var evo = state.evolution;
+    var stageBufOnE = !!(state && state.stageBufferTimer > 0 && !state.paused);
     var hasBossBarE = !!(state && state.boss && state.boss.active && !state.boss.defeated);
     if (evoBannerEl) {
       evoBannerEl.classList.toggle('has-boss-hud', hasBossBarE);
     }
-    var visible = !!(evo && evo.bannerTimer > 0 && evo.bannerTitle);
+    var visible = !stageBufOnE && !!(evo && evo.bannerTimer > 0 && evo.bannerTitle);
     if (visible !== lastEvoBannerVisible) {
       lastEvoBannerVisible = visible;
       if (evoBannerEl) {
@@ -1406,6 +1428,7 @@
       lobbyOrbitPreviewEl = document.getElementById('lobby-orbit-preview');
       lobbyStageThumbEl = document.getElementById('lobby-stage-thumb');
       lobbyStageBossEl = document.getElementById('lobby-stage-boss');
+      lobbyStageTraitsEl = document.getElementById('lobby-stage-traits');
       lobbyStageProgressEl = document.getElementById('lobby-stage-progress');
       lobbyCheckInDotEl = document.getElementById('lobby-checkin-dot');
       lobbyCheckInLabelEl = document.getElementById('lobby-checkin-label');
@@ -1470,6 +1493,7 @@
       shopPaneSkinsEl = document.getElementById('shop-pane-skins');
       shopSkillsListEl = document.getElementById('shop-skills-list');
       shopItemsListEl = document.getElementById('shop-items-list');
+      shopSkillsSkinTeaserEl = document.getElementById('shop-skills-skin-teaser');
       shopSkinShowcaseEl = document.getElementById('shop-skin-showcase');
       shopSkinsListEl = document.getElementById('shop-skins-list');
       shopFeedbackEl = document.getElementById('shop-feedback');
@@ -1504,6 +1528,7 @@
       recordsTotalStarsEl = document.getElementById('records-total-stars');
       recordsMilestonesEl = document.getElementById('records-milestones');
       recordsCodexBarEl = document.getElementById('records-codex-bar');
+      recordsSynergiesEl = document.getElementById('records-synergies-list');
       recordsStarsGridEl = document.getElementById('records-stars-grid');
       recordsBoardListEl = document.getElementById('records-board-list');
       recordsCloseBtnEl = document.getElementById('btn-records-close');
@@ -1675,6 +1700,55 @@
             '收藏图鉴：形态 ' + cx.forms + '/' + cx.formsTotal +
             ' · 觉醒武器 ' + cx.maxWeapons + '/' + cx.maxWeaponsTotal +
             ' · 关底 Boss ' + cx.bosses + '/' + cx.bossesTotal;
+        }
+        // v2.25 P1-3：图鉴明示全 4 条武器共鸣配方及距共鸣具体差哪张卡
+        if (recordsSynergiesEl) {
+          var synCfgR = Game.CONFIG.SYNERGIES || {};
+          var wCfgR = Game.CONFIG.WEAPONS || {};
+          var wStateR = (st && st.weapons) || {};
+          var synStateR = (st && st.synergies) || {};
+          var unlockedShopR = Array.isArray(meta.unlockedSkills) ? meta.unlockedSkills : [];
+          var synOrderR = synCfgR.ORDER || [];
+          var synHtmlR = '';
+          for (var sri = 0; sri < synOrderR.length; sri++) {
+            var srk = synOrderR[sri];
+            var srSpec = synCfgR[srk];
+            if (!srSpec || !srSpec.weapons || srSpec.weapons.length < 2) continue;
+            var rwA = srSpec.weapons[0];
+            var rwB = srSpec.weapons[1];
+            var rSpecA = wCfgR[rwA] || {};
+            var rSpecB = wCfgR[rwB] || {};
+            var rNameA = rSpecA.name || rwA;
+            var rNameB = rSpecB.name || rwB;
+            var rLvA = wStateR[rwA] || 0;
+            var rLvB = wStateR[rwB] || 0;
+            var rReq = srSpec.minLevel || 3;
+            var rAct = !!synStateR[srk];
+            var rShopLocked = [];
+            if (rSpecA.isShopSkill && unlockedShopR.indexOf(rwA) === -1) rShopLocked.push(rNameA);
+            if (rSpecB.isShopSkill && unlockedShopR.indexOf(rwB) === -1) rShopLocked.push(rNameB);
+            var rStatus = '';
+            if (rAct) {
+              rStatus = '⚡ 本局已激活';
+            } else if (rShopLocked.length > 0) {
+              rStatus = '差商城解锁：【' + rShopLocked.join('】【') + '】';
+            } else {
+              var missR = [];
+              if (rLvA < rReq) missR.push('【' + rNameA + '】' + (rLvA === 0 ? '未获取' : (rLvA + '/' + rReq)));
+              if (rLvB < rReq) missR.push('【' + rNameB + '】' + (rLvB === 0 ? '未获取' : (rLvB + '/' + rReq)));
+              rStatus = missR.length > 0 ? ('距成型差：' + missR.join(' + ')) : '已达标（局内自动激活）';
+            }
+            synHtmlR +=
+              '<div class="codex-syn-card' + (rAct ? ' is-active' : '') + '" style="border-color:' + (srSpec.accentColor || '#ffd859') + '">' +
+                '<div class="codex-syn-top">' +
+                  '<strong class="codex-syn-name">' + (srSpec.badgeText || srSpec.name) + '</strong>' +
+                  '<span class="codex-syn-recipe">' + rNameA + ' + ' + rNameB + '</span>' +
+                '</div>' +
+                '<div class="codex-syn-status">' + rStatus + '</div>' +
+                '<div class="codex-syn-desc">' + (srSpec.desc || '') + '</div>' +
+              '</div>';
+          }
+          recordsSynergiesEl.innerHTML = synHtmlR;
         }
         if (recordsStarsGridEl) {
           var gHtml = '';
@@ -2043,20 +2117,19 @@
               var iconSvg = ICONS[sk.key] || ICONS.orbitSword;
               var tierCls = sk.styleClass || 'is-style-chakram';
               var btnHtml = owned
-                ? '<button class="shop-buy-btn is-owned" type="button" disabled>已解锁 · 已入卡池</button>'
-                : ('<button class="shop-buy-btn' + (canBuy ? ' is-ready' : '') + '" type="button" data-buy-skill="' + sk.key + '"' + (canBuy ? '' : ' disabled') + '>🪙 ' + sk.price + ' 解锁</button>');
+                ? '<button class="shop-buy-btn is-owned" type="button" disabled>已解锁</button>'
+                : ('<button class="shop-buy-btn' + (canBuy ? ' is-ready' : '') + '" type="button" data-buy-skill="' + sk.key + '"' + (canBuy ? '' : ' disabled') + '>🪙 ' + sk.price + '</button>');
+              // v2.25 P2-2：流派卡紧凑两行 + 标签化（第1行：名称/流派徽章/定位标签/按钮；第2行：核心机制与满级共鸣摘要）
               sHtml +=
-                '<div class="shop-skill-card' + (owned ? ' is-owned' : '') + '" style="border-color:' + (owned ? 'rgba(116,245,180,0.62)' : sk.accentColor) + '">' +
+                '<div class="shop-skill-card is-compact-2line' + (owned ? ' is-owned' : '') + '" style="border-color:' + (owned ? 'rgba(116,245,180,0.62)' : sk.accentColor) + '">' +
                   '<div class="shop-skill-head">' +
                     '<span class="shop-skill-icon" style="color:' + sk.accentColor + '">' + iconSvg + '</span>' +
                     '<div class="shop-skill-meta">' +
-                      '<div class="shop-skill-title-row"><strong>' + sk.name + '</strong><span class="shop-tier-badge ' + tierCls + '">' + sk.tier + '</span></div>' +
-                      '<div class="shop-skill-role">' + sk.roleTag + '</div>' +
+                      '<div class="shop-skill-title-row"><strong>' + sk.name + '</strong><span class="shop-tier-badge ' + tierCls + '">' + sk.tier + '</span><span class="shop-role-pill">' + sk.roleTag.split('·')[0].trim() + '</span></div>' +
+                      '<div class="shop-skill-summary-2line">' + sk.compareNote + ' · ' + sk.awakeningNote + '</div>' +
                     '</div>' +
                     btnHtml +
                   '</div>' +
-                  '<div class="shop-skill-compare">' + sk.compareNote + '</div>' +
-                  '<div class="shop-skill-awake">' + sk.awakeningNote + '</div>' +
                 '</div>';
             }
             shopSkillsListEl.innerHTML = sHtml;
@@ -2076,6 +2149,32 @@
                 '</div>';
             }
             shopItemsListEl.innerHTML = iHtml;
+          }
+          // v2.25 P2-2：流派页底部补猫尊皮肤 Lv.15 精选速览卡，消除留白并一键直达皮肤展台
+          if (shopSkillsSkinTeaserEl) {
+            var teaserSkins = [];
+            for (var tsi = 0; tsi < skins.length && teaserSkins.length < 4; tsi++) {
+              if (skins[tsi] && !skins[tsi].isDefault) teaserSkins.push(skins[tsi]);
+            }
+            var tHtml =
+              '<div class="shop-teaser-head">' +
+                '<span class="shop-teaser-title">🐱 猫尊皮肤精选 · 含专属武器与清波特效</span>' +
+                '<button class="shop-teaser-jump-btn" type="button" data-jump-skins="1">全部皮肤 →</button>' +
+              '</div>' +
+              '<div class="shop-teaser-grid">';
+            for (var ti = 0; ti < teaserSkins.length; ti++) {
+              var ts = teaserSkins[ti];
+              var tsLv15 = (ts.stagePaths && ts.stagePaths[3]) || ts.previewPath;
+              var tsOwned = ownedSkins.indexOf(ts.id) !== -1;
+              tHtml +=
+                '<button class="shop-teaser-card" type="button" data-jump-skin-id="' + ts.id + '" style="border-color:' + ts.accentColor + '">' +
+                  '<span class="shop-teaser-sprite" style="background-image:url(\'' + tsLv15 + '\')"></span>' +
+                  '<span class="shop-teaser-name">' + ts.name + '</span>' +
+                  '<span class="shop-teaser-price">' + (tsOwned ? '已拥有' : ('🪙' + ts.price)) + '</span>' +
+                '</button>';
+            }
+            tHtml += '</div>';
+            shopSkillsSkinTeaserEl.innerHTML = tHtml;
           }
         } else if (shopSkinsListEl) {
           // v2.23 P1-2：仅切换至「猫尊皮肤」页签时按需渲染；顶部增设 136px 4 阶大展台（默认展示 Lv.15 终阶大图 + 放大预览）
@@ -2212,6 +2311,8 @@
               : ('🔒 过第' + (stNum - 1) + '关');
             var pUrl = stItem.bossPortrait || stItem.mapTile || '';
             var pCol = stItem.portraitAccent || '#ffd16b';
+            var traitTxt = stItem.enemyTrait || '';
+            var recTxt = stItem.recommendedBuild || '';
             gHtml +=
               '<button class="stage-card-btn' + (isCur ? ' is-selected' : '') + (unlocked ? '' : ' is-locked') + '" type="button" data-stage="' + stNum + '"' + (unlocked ? '' : ' disabled') + '>' +
               '<div class="stage-card-top"><span class="stage-card-num">第' + stNum + '关</span><span class="stage-card-stars">' + starLine + '</span></div>' +
@@ -2219,6 +2320,12 @@
                 '<span class="stage-card-avatar" style="background-image:url(\'' + pUrl + '\');border-color:' + pCol + '"></span>' +
                 '<div class="stage-card-text"><div class="stage-card-name">' + stItem.arenaName + '</div><div class="stage-card-boss">' + stItem.bossName + '</div></div>' +
               '</div>' +
+              (traitTxt || recTxt
+                ? ('<div class="stage-card-tags">' +
+                    (traitTxt ? '<span class="stage-trait-tag">⚔ ' + traitTxt + '</span>' : '') +
+                    (recTxt ? '<span class="stage-rec-tag">✨ ' + recTxt + '</span>' : '') +
+                  '</div>')
+                : '') +
               '</button>';
           }
           stageSelectGridEl.innerHTML = gHtml;
@@ -2347,6 +2454,16 @@
                     break;
                   }
                 }
+                return;
+              }
+              var jumpSkinId = t.getAttribute('data-jump-skin-id');
+              if (jumpSkinId || t.getAttribute('data-jump-skins')) {
+                e.stopPropagation();
+                if (jumpSkinId) {
+                  inspectedSkinId = jumpSkinId;
+                  inspectedSkinStageIdx = 3;
+                }
+                setShopTab('skins', lastUiStateRef || state);
                 return;
               }
               var stageAttr = t.getAttribute('data-skin-stage');
@@ -2865,8 +2982,12 @@
           rerollLoading = true;
           chestRerollBtnEl.disabled = true;
           chestRerollBtnEl.classList.add('is-loading');
-          chestRerollBtnEl.textContent = '模拟广告加载中...';
-          var adDur = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.REROLL_AD_DURATION) || 0.5;
+          var adOn = isAdSdkActive();
+          var copyCfgR = (Game.CONFIG && Game.CONFIG.UI_COPY) || {};
+          chestRerollBtnEl.textContent = adOn
+            ? (copyCfgR.CHEST_REROLL_AD_LOADING || '广告加载中...')
+            : (copyCfgR.CHEST_REROLL_FREE_LOADING || '正在刷新奖励...');
+          var adDur = adOn ? ((Game.CONFIG.CHEST && Game.CONFIG.CHEST.REROLL_AD_DURATION) || 0.5) : 0.14;
           var loadMs = Math.max(0, Math.round(adDur * 1000));
           var snapshotChoices = activeChoices ? activeChoices.slice() : [];
           rerollTimerId = window.setTimeout(function () {
@@ -2892,8 +3013,12 @@
           blessingLoading = true;
           resultBlessingBtnEl.disabled = true;
           resultBlessingBtnEl.classList.add('is-loading');
-          resultBlessingBtnEl.textContent = '模拟广告加载中...';
-          var adDur = (Game.CONFIG.RESULT_INCENTIVE && Game.CONFIG.RESULT_INCENTIVE.BLESSING_AD_DURATION) || 0.5;
+          var adOnB = isAdSdkActive();
+          var copyCfgB = (Game.CONFIG && Game.CONFIG.UI_COPY) || {};
+          resultBlessingBtnEl.textContent = adOnB
+            ? (copyCfgB.BLESSING_AD_LOADING || '广告加载中...')
+            : (copyCfgB.BLESSING_FREE_LOADING || '赐福激活中...');
+          var adDur = adOnB ? ((Game.CONFIG.RESULT_INCENTIVE && Game.CONFIG.RESULT_INCENTIVE.BLESSING_AD_DURATION) || 0.5) : 0.14;
           var loadMs = Math.max(0, Math.round(adDur * 1000));
           blessingTimerId = window.setTimeout(function () {
             blessingTimerId = 0;
@@ -2918,11 +3043,15 @@
           reviveLoading = true;
           reviveBtnEl.disabled = true;
           reviveBtnEl.classList.add('is-loading');
-          reviveBtnEl.textContent = '模拟广告加载中...';
+          var adOnRev = isAdSdkActive();
+          var copyCfgRev = (Game.CONFIG && Game.CONFIG.UI_COPY) || {};
+          reviveBtnEl.textContent = adOnRev
+            ? (copyCfgRev.REVIVE_AD_LOADING || '广告加载中...')
+            : (copyCfgRev.REVIVE_FREE_LOADING || '猫神庇佑激活中...');
           if (reviveSkipBtnEl) {
             reviveSkipBtnEl.disabled = true;
           }
-          var loadMs = Math.max(0, Math.round(Game.CONFIG.REVIVE.AD_LOAD_DURATION * 1000));
+          var loadMs = Math.max(0, Math.round((adOnRev ? Game.CONFIG.REVIVE.AD_LOAD_DURATION : 0.18) * 1000));
           reviveTimerId = window.setTimeout(function () {
             reviveTimerId = 0;
             reviveLoading = false;
@@ -3228,6 +3357,13 @@
       if (lobbyStageBossEl) {
         lobbyStageBossEl.textContent = 'Boss · ' + (stageInfo.bossName || '暗影猫王');
       }
+      if (lobbyStageTraitsEl) {
+        var traitPart = stageInfo.enemyTrait || '';
+        var recPart = stageInfo.recommendedBuild || '';
+        lobbyStageTraitsEl.textContent = traitPart && recPart
+          ? (traitPart + ' · ' + recPart)
+          : (traitPart || recPart);
+      }
       if (lobbyStageThumbEl) {
         var portraitSrc = stageInfo.bossPortrait || stageInfo.mapTile;
         if (portraitSrc) {
@@ -3508,17 +3644,24 @@
         var maxRerolls = (Game.CONFIG.CHEST && Game.CONFIG.CHEST.MAX_REROLLS_PER_RUN) || 1;
         var usedRerolls = (state && state.chest && state.chest.rerollUsed) || 0;
         var freeTickets = (state && state.meta && state.meta.bonusRerolls) || 0;
+        var adSdkOn = isAdSdkActive();
         var maxRewarded = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
         var adUsedRun = (state && state.combat && state.combat.rewardedAdsUsed) || 0;
-        var remAdRerolls = adUsedRun < maxRewarded ? Math.max(0, maxRerolls - usedRerolls) : 0;
-        var showReroll = isChest && (freeTickets > 0 || remAdRerolls > 0);
+        var remRunRerolls = (!adSdkOn || adUsedRun < maxRewarded) ? Math.max(0, maxRerolls - usedRerolls) : 0;
+        var showReroll = isChest && (freeTickets > 0 || remRunRerolls > 0);
         chestRerollBtnEl.classList.toggle('is-hidden', !showReroll);
         chestRerollBtnEl.classList.remove('is-loading');
         chestRerollBtnEl.disabled = !showReroll;
         if (showReroll) {
-          chestRerollBtnEl.textContent = freeTickets > 0
-            ? ('免费刷新奖励（刷新券剩余 ' + freeTickets + ' 张）')
-            : ('看广告刷新奖励（本局剩余 ' + remAdRerolls + ' 次）');
+          var copyU = (Game.CONFIG && Game.CONFIG.UI_COPY) || {};
+          if (freeTickets > 0) {
+            chestRerollBtnEl.textContent = (copyU.CHEST_REROLL_TICKET_FMT || '免费刷新奖励（刷新券剩余 {rem} 张）').replace('{rem}', String(freeTickets));
+          } else if (adSdkOn) {
+            chestRerollBtnEl.textContent = (copyU.CHEST_REROLL_AD_FMT || '看广告刷新奖励（本局剩余 {rem} 次）').replace('{rem}', String(remRunRerolls));
+          } else {
+            // v2.25 P0-1：广告 SDK 未接（ENABLED=false）严禁出现「看广告刷新奖励」文案，改用纯免费刷新
+            chestRerollBtnEl.textContent = (copyU.CHEST_REROLL_FREE_FMT || '免费刷新奖励（本局剩余 {rem} 次）').replace('{rem}', String(remRunRerolls));
+          }
         }
       }
 
@@ -3617,11 +3760,24 @@
       var restoreRatio = (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.HP_RESTORE_RATIO > 0) ? Game.CONFIG.REVIVE.HP_RESTORE_RATIO : 0.50;
       var restorePct = Math.round(restoreRatio * 100);
       var restoredHpVal = Math.max(1, Math.min(maxHpVal, Math.round(maxHpVal * restoreRatio)));
+      var adSdkRev = isAdSdkActive();
+      var copyRev = (Game.CONFIG && Game.CONFIG.UI_COPY) || {};
       if (reviveDescEl) {
-        reviveDescEl.textContent = '观看模拟广告即可恢复 ' + restorePct + '% 生命（' + restoredHpVal + '/' + maxHpVal + ' HP），清空周围小怪与全场冲锋预警/影卫，获得 3 秒无敌保护';
+        var revDescTpl = adSdkRev
+          ? (copyRev.REVIVE_AD_DESC_FMT || '观看激励广告即可恢复 {pct}% 生命（{cur}/{max} HP），清空周围小怪与全场冲锋预警/影卫，获得 3 秒无敌保护')
+          : (copyRev.REVIVE_FREE_DESC_FMT || '激活猫神庇佑即可免费恢复 {pct}% 生命（{cur}/{max} HP），清空周围小怪与全场冲锋预警/影卫，获得 3 秒无敌保护');
+        reviveDescEl.textContent = revDescTpl
+          .replace('{pct}', String(restorePct))
+          .replace('{cur}', String(restoredHpVal))
+          .replace('{max}', String(maxHpVal));
       }
       if (reviveBtnEl) {
-        reviveBtnEl.textContent = '看广告复活（恢复至 ' + restoredHpVal + '/' + maxHpVal + ' HP + 3秒无敌）';
+        var revBtnTpl = adSdkRev
+          ? (copyRev.REVIVE_AD_BTN_FMT || '看广告复活（恢复至 {cur}/{max} HP + 3秒无敌）')
+          : (copyRev.REVIVE_FREE_BTN_FMT || '免费庇佑复活（恢复至 {cur}/{max} HP + 3秒无敌）');
+        reviveBtnEl.textContent = revBtnTpl
+          .replace('{cur}', String(restoredHpVal))
+          .replace('{max}', String(maxHpVal));
       }
       if (state) {
         lastHpText = '';
@@ -3975,19 +4131,27 @@
         resultDoubleBtnEl.disabled = !doubleRewardEnabled;
       }
 
-      // 结算页可选模拟激励：看广告领下局赐福（严格遵守每局激励广告上限 <=2 次，绝不弹窗强制）
+      // 结算页可选赐福（未接广告 SDK 时展示纯免费领取文案，零广告字样；接 SDK 后受每局激励上限 <=2 次管控）
       var hasBlessing = !!(res && res.blessingClaimed) || !!(state.meta && state.meta.pendingNextRunBlessing);
+      var adSdkRes = isAdSdkActive();
+      var copyRes = (Game.CONFIG && Game.CONFIG.UI_COPY) || {};
       var maxAdPerRun = (Game.CONFIG.RETENTION && Game.CONFIG.RETENTION.AD_POLICY && Game.CONFIG.RETENTION.AD_POLICY.MAX_REWARDED_PER_RUN) || 2;
       var adUsedNow = (state && state.combat && state.combat.rewardedAdsUsed) || 0;
-      var canShowBlessingAd = !hasBlessing && adUsedNow < maxAdPerRun;
+      var canShowBlessingAd = !hasBlessing && (!adSdkRes || adUsedNow < maxAdPerRun);
       if (resultBlessingBtnEl) {
         resultBlessingBtnEl.classList.toggle('is-hidden', !canShowBlessingAd);
         resultBlessingBtnEl.classList.remove('is-loading');
         resultBlessingBtnEl.disabled = !canShowBlessingAd;
-        resultBlessingBtnEl.textContent = '看广告领下局赐福：下局开局免费三选一';
+        resultBlessingBtnEl.textContent = adSdkRes
+          ? (copyRes.BLESSING_AD_BTN || '看广告领下局赐福：下局开局免费三选一')
+          : (copyRes.BLESSING_FREE_BTN || '免费领下局赐福：下局开局免费三选一');
       }
       if (resultBlessingStatusEl) {
         resultBlessingStatusEl.classList.toggle('is-hidden', !hasBlessing);
+      }
+      // v2.25 P1-4：结算与战报弹窗期间自动隐藏 ?qa=1 测试加速条，绝不遮挡结算/分享界面
+      if (qaAccelBarEl && qaModeEnabled) {
+        qaAccelBarEl.classList.add('is-hidden');
       }
 
       if (nextStageBtnEl && restartBtnEl) {
@@ -4062,6 +4226,9 @@
       blessingLoading = false;
       if (resultModalEl) {
         resultModalEl.classList.add('is-hidden');
+      }
+      if (qaAccelBarEl && qaModeEnabled && readyModalEl && readyModalEl.classList.contains('is-hidden')) {
+        qaAccelBarEl.classList.remove('is-hidden');
       }
     }
   };

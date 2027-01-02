@@ -4,15 +4,30 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.24';
+  Game.VERSION = '2.25';
   Game.CONFIG = {
-    VERSION: '2.24',
-    FULL_VERSION: 'v2.24.0',
-    // v2.24 P2：集中动态文案（版本标识与 Boss 登场口径统一读取 config，禁止模板写死）
+    VERSION: '2.25',
+    FULL_VERSION: 'v2.25.0',
+    // v2.25 集中动态文案（版本标识、Boss 登场口径与未接广告 SDK 时的纯免费替代文案，禁止模板写死）
     UI_COPY: {
       LOBBY_SUBTITLE: '约 3 分钟一局 · 最后 40 秒迎战关底 Boss',
       MOVE_TIP_TEMPLATE: '拖动屏幕移动 · 最后 40 秒迎战{bossName}，击杀通关',
-      BOSS_WINDOW_LABEL: '最后 40 秒'
+      BOSS_WINDOW_LABEL: '最后 40 秒',
+      CHEST_REROLL_FREE_FMT: '免费刷新奖励（本局剩余 {rem} 次）',
+      CHEST_REROLL_TICKET_FMT: '免费刷新奖励（刷新券剩余 {rem} 张）',
+      CHEST_REROLL_AD_FMT: '看广告刷新奖励（本局剩余 {rem} 次）',
+      CHEST_REROLL_FREE_LOADING: '正在刷新奖励...',
+      CHEST_REROLL_AD_LOADING: '广告加载中...',
+      REVIVE_FREE_DESC_FMT: '激活猫神庇佑即可免费恢复 {pct}% 生命（{cur}/{max} HP），清空周围小怪与全场冲锋预警/影卫，获得 3 秒无敌保护',
+      REVIVE_AD_DESC_FMT: '观看激励广告即可恢复 {pct}% 生命（{cur}/{max} HP），清空周围小怪与全场冲锋预警/影卫，获得 3 秒无敌保护',
+      REVIVE_FREE_BTN_FMT: '免费庇佑复活（恢复至 {cur}/{max} HP + 3秒无敌）',
+      REVIVE_AD_BTN_FMT: '看广告复活（恢复至 {cur}/{max} HP + 3秒无敌）',
+      REVIVE_FREE_LOADING: '猫神庇佑激活中...',
+      REVIVE_AD_LOADING: '广告加载中...',
+      BLESSING_FREE_BTN: '免费领下局赐福：下局开局免费三选一',
+      BLESSING_AD_BTN: '看广告领下局赐福：下局开局免费三选一',
+      BLESSING_FREE_LOADING: '赐福激活中...',
+      BLESSING_AD_LOADING: '广告加载中...'
     },
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
@@ -90,7 +105,7 @@
     // v2.23 选卡队列节奏重校准：单局常规升级弹窗精简至 <=7 次（总含奇遇宝箱稳控 7~9 次，治 13 次切碎局），
     // 同时保持主动拾取奇遇宝箱 100% 即吃即开 + 多级连升自动合并强化 + 左上角待选胶囊一键立开 + 0.45s 通用防误触
     UI_QUEUE: {
-      MAX_MODALS_PER_RUN: 6, // 常规升级弹窗预算 6 次（奇遇宝箱/应急箱/开局赐福独立计入绝不吞没，单局总弹窗稳控 7~9 次、极端救援 <=10 次）
+      MAX_MODALS_PER_RUN: 8, // v2.25：常规升级弹窗预算 8 次（配 2 箱总弹窗稳控 9~11 次 <=12，保留选卡差异化）
       CHEST_IMMEDIATE_ON_PICKUP: true, // 主动拾取奇遇宝箱立即弹出三选一，绝不被普通升级冷却锁死
       CHEST_BYPASS_MODAL_BUDGET: true, // 奇遇宝箱始终触发选卡，绝不被常规升级上限静默吞掉
       POST_CHEST_MIN_GAP_SECONDS: 0.45, // 同帧连吃两箱时的极短防重入保护（0.45s）
@@ -98,12 +113,12 @@
       MODAL_OPEN_INPUT_GUARD_SECONDS: 0.45, // v2.23 P2：任意升级/宝箱弹窗弹出前 0.45s 禁误触，防拖动摇杆误点选卡
       CHAIN_INPUT_GUARD_SECONDS: 0.45, // 连续弹窗切入下一张选卡时前 0.45s 禁误触
       RESULT_INPUT_GUARD_SECONDS: 0.65, // 结算页弹出前 0.65s 禁误触，防连点跳过星级与复盘信息
-      LEVELUP_MIN_INTERVAL_SECONDS: 14.5, // Lv.4~9 常规升级最小战斗间隔 14.5s（期间连升自动合并，胶囊可点立开）
+      LEVELUP_MIN_INTERVAL_SECONDS: 12.0, // Lv.4~9 常规升级最小战斗间隔 12.0s（期间连升自动合并，胶囊可点立开）
       LEVELUP_PACING_START_LEVEL: 4, // Lv.2~3 前 25s 立即弹出保爽感，Lv.4 起合并节流防切碎局
       MID_MERGE_START_LEVEL: 4, // Lv.4+ 战斗流窗口内多级合并为单次高价值强化（手选 1 项 + 自动升主力）
-      LATE_MERGE_START_LEVEL: 10, // Lv.10+ 战斗流间隔 21.0s，保留中后期完整割草心流
-      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 21.0, // Lv.10+ 常规升级最小间隔 21.0s（胶囊随时可点立开）
-      LATE_MAX_MERGE_LEVELS: 4, // 单次弹窗最多合并 4 级（手选 1 项 + 自动升主力武器 ×3，零丢级）
+      LATE_MERGE_START_LEVEL: 10, // Lv.10+ 战斗流间隔 17.5s，保留中后期完整割草心流
+      LATE_LEVELUP_MIN_INTERVAL_SECONDS: 17.5, // Lv.10+ 常规升级最小间隔 17.5s（胶囊随时可点立开）
+      LATE_MAX_MERGE_LEVELS: 3, // 单次弹窗最多合并 3 级（手选 1 项 + 自动追随已投资项 ×2，零丢级）
       NO_CHAIN_CHEST_AND_LEVELUP: true, // 刚关完宝箱不与普通升级同帧连弹（留 4.0s 喘息）
       SHARED_CHEST_LEVELUP_COOLDOWN: false, // 解除宝箱被普通升级冷却锁死的问题
       POST_MODAL_COOLDOWN_SECONDS: 4.0, // 关完宝箱后给普通升级 4.0s 战斗喘息
@@ -194,10 +209,20 @@
       CRITICAL_LOW_FPS_TRIGGER_DURATION: 0.55,
       CRITICAL_TOAST_TEXT: '⚡ 已自动开启流畅降载（关阴影/减粒子/降分辨率保帧）',
       SEVERE_LOW_FPS_DPS_BONUS: 0.14, // 极端弱机 +14% 伤害补偿，杜绝帧率决定胜负
+      // v2.25 P1-2：连续掉帧门控 + 开局宽限期 + 桌面宽松门槛，彻底杜绝桌面开局抖动误降载并完整记录降载原因
+      STARTUP_GRACE_SECONDS_DESKTOP: 3.5,
+      STARTUP_GRACE_SECONDS_MOBILE: 1.5,
+      MIN_CONSECUTIVE_LOW_FRAMES_T1: 12,
+      MIN_CONSECUTIVE_LOW_FRAMES_T2: 15,
+      MIN_CONSECUTIVE_LOW_FRAMES_T3: 18,
+      DESKTOP_LOW_FPS_THRESHOLD: 48,
+      DESKTOP_FRAME_TIME_BUDGET_MS: 22.5,
+      DESKTOP_FRAME_TIME_WARN_MS: 21.0,
+      DESKTOP_TRIGGER_DURATION: 0.90,
       // v2.15 真机帧时间门槛：更早介入保护，冲击真机决战 >= 50 FPS
-      FRAME_TIME_BUDGET_MS: 18.0, // p95 单帧耗时 >= 18ms 即视为超预算，提前介入降载
-      FRAME_TIME_WARN_MS: 17.2, // 滑动平均单帧耗时 >= 17.2ms 提前计入降载触发
-      FRAME_TIME_TRIGGER_DURATION: 0.35, // 帧时间连续超标 0.35s 立即启降载
+      FRAME_TIME_BUDGET_MS: 18.0, // 移动端 p95 单帧耗时 >= 18ms 即视为超预算
+      FRAME_TIME_WARN_MS: 17.2, // 移动端滑动平均单帧耗时 >= 17.2ms 计入降载触发
+      FRAME_TIME_TRIGGER_DURATION: 0.45, // 帧时间连续超标且满足连续帧门控才启降载
       FRAME_TIME_RECOVER_MS: 16.8, // p95 稳定回落到 16.8ms 以内才恢复高档
       FRAME_TIME_EMA_ALPHA: 0.18,
       LOW_PERF_SKIP_ENEMY_SHADOW_THRESHOLD: 36, // 低帧降质且同屏怪 > 36 时跳过普通怪脚底椭圆阴影批绘制
@@ -327,10 +352,11 @@
         INTERSTITIAL_MIN_INTERVAL_SEC: 180,
         NEWBIE_FREE_RUNS: 3
       },
-      // v2.24 个人主体纯 IAA 广告框架策略预留（默认全部关闭、严禁接真实 SDK、严禁 Banner、选卡/Boss 战绝不插广告）
+      // v2.25 个人主体纯 IAA 广告框架策略预留（默认全部关闭、严禁接真实 SDK、严禁 Banner、选卡/Boss 战绝不插广告；未接 SDK 时前端零广告文案）
       AD_FRAMEWORK: {
         ENABLED: false,
         SDK_CONNECTED: false,
+        FREE_COPY_WHEN_DISABLED: true,
         BANNER_ENABLED: false,
         IN_UPGRADE_MODAL_ALLOWED: false,
         IN_BOSS_FIGHT_ALLOWED: false,
@@ -425,11 +451,15 @@
       ]
     },
 
-    // v2.4 轻量化武器羁绊共鸣（两把对应武器均达 Lv.3+ 自动激活，零新增贴图、显著抬升构筑深度）
+    // v2.25 武器羁绊共鸣（首共鸣双 Lv.3 即激活；第二共鸣需双 Lv.4 配方凑齐且 Boss 前最后 45s 才解锁，压住首局双共鸣通胀）
     SYNERGIES: {
       ENABLED: true,
       ORDER: ['stormFlame', 'frostBlade', 'bladeChakram', 'starLotus'],
       BANNER_DURATION: 2.8,
+      FIRST_MIN_LEVEL: 3,
+      SECOND_REQUIRE_PREBOSS: true,
+      SECOND_MIN_LEVEL: 5,
+      SECOND_UNLOCK_REMAINING_SECONDS: 45, // 倒计时 <= 45s（即 t >= 135s，Boss 登场前 5 秒）且双武器满级才解锁第二共鸣
       stormFlame: {
         id: 'stormFlame',
         name: '雷火共鸣',
@@ -879,12 +909,13 @@
         DECOR_PATCHES: {
           ENABLED: true,
           CELL_SIZE: 248,
-          PATCH_ALPHA: 0.135,
-          SPOT_ALPHA: 0.165,
-          LANDMARK_ALPHA: 0.22,
-          BRAZIER_GLOW_ALPHA: 0.19,
-          AMBIENT_MOTE_COUNT: 10,
-          AMBIENT_MOTE_ALPHA: 0.34
+          PATCH_ALPHA: 0.165,
+          SPOT_ALPHA: 0.185,
+          LANDMARK_ALPHA: 0.27,
+          BRAZIER_GLOW_ALPHA: 0.23,
+          PILLAR_ALPHA: 0.24,
+          AMBIENT_MOTE_COUNT: 12,
+          AMBIENT_MOTE_ALPHA: 0.38
         }
       }
     },
@@ -903,8 +934,8 @@
       BOSS_HIT_INVULN_DURATION: 1.55, // v2.23 P0-2：Boss 受击无敌帧 1.55s，防止冲锋+弹幕连段瞬秒
       MAX_SINGLE_HIT_HP_RATIO: 0.16, // 普通怪单次接触伤害上限 16% 最大生命
       MAX_BOSS_FIGHT_MOB_HIT_HP_RATIO: 0.12, // v2.23 P0-2：Boss 战期间小怪接触伤害封顶 12%，杜绝杂兵单次伤害高于 Boss
-      MAX_BOSS_HIT_HP_RATIO: 0.14, // v2.23 P0-2：Boss 接触/冲锋单次伤害硬封顶 14% 最大生命（治伤害尖峰）
-      MAX_BOSS_PROJECTILE_HP_RATIO: 0.10, // v2.23 P0-2：Boss 远程暗影弹幕单发上限 10% 最大生命
+      MAX_BOSS_HIT_HP_RATIO: 0.18, // v2.25 P0-3：Boss 接触/冲锋/环爆单次伤害封顶 18%（未躲红圈/红线有真实威慑，随机躺赢不再稳三星）
+      MAX_BOSS_PROJECTILE_HP_RATIO: 0.13, // v2.25 P0-3：Boss 远程暗影弹幕单发上限 13% 最大生命
       HIT_FLASH_DURATION: 0.18, // 短暂闪红时长（秒）
       INVULN_BLINK_FREQ: 34, // 无敌帧闪烁频率
       INVULN_MIN_ALPHA: 0.46,
@@ -1395,24 +1426,49 @@
       BOSS_LAZY_LOAD_DELAY_MS: 1200, // 进入战斗后后台异步加载当前关 Boss 贴图
       HERO_HIT_FLASH_TINT: 'rgba(255, 72, 92, 0.56)',
       MONSTER_HIT_FLASH_TINT: 'rgba(255, 255, 255, 0.90)',
-      // v2.16 P1-5：小怪 onload 一次性预烘焙高亮度外描边（熔岩/虚空暗地专属提亮描边色，零每帧 ctx.filter）
+      // v2.25 P2-1：全生态深色怪 onload 一次性离屏烘焙高亮外描边（加宽至 4.0% 显著拉高与暗色地砖对比度，零每帧 ctx.filter）
       ENEMY_OUTLINE_ENABLED: true,
-      ENEMY_OUTLINE_OFFSET_RATIO: 0.032,
+      ENEMY_OUTLINE_OFFSET_RATIO: 0.040,
       ENEMY_OUTLINE_COLORS: {
-        swarm: '#F2CCFF',
-        charger: '#FFB48A',
-        tank: '#FFF099'
+        swarm: '#F8E4FF',
+        charger: '#FFC8A2',
+        tank: '#FFF7BA'
       },
       THEME_ENEMY_OUTLINE_OVERRIDES: {
+        shadow: {
+          swarm: '#E8DCFF',
+          charger: '#FFBA94',
+          tank: '#FFF3A8'
+        },
+        phantom: {
+          swarm: '#D6F5FF',
+          charger: '#FFBE9E',
+          tank: '#FFF4B2'
+        },
+        crimson: {
+          swarm: '#B8F6FF',
+          charger: '#FFE494',
+          tank: '#FFF8C4'
+        },
+        poison: {
+          swarm: '#F2DCFF',
+          charger: '#FFCE96',
+          tank: '#FFF5B6'
+        },
+        frost: {
+          swarm: '#FFE4B8',
+          charger: '#FFA6B8',
+          tank: '#FFF6BA'
+        },
         lava: {
-          swarm: '#FFE48E',
-          charger: '#98F5FF',
-          tank: '#FFF6B8'
+          swarm: '#FFE99E',
+          charger: '#A6F7FF',
+          tank: '#FFF8C6'
         },
         void: {
-          swarm: '#9CF4FF',
-          charger: '#FFD27A',
-          tank: '#FFF2B2'
+          swarm: '#A8F6FF',
+          charger: '#FFDA86',
+          tank: '#FFF6BE'
         }
       },
       // 5 大生态敌人贴图套系（按关懒加载，严禁启动时全量加载）
@@ -1574,15 +1630,15 @@
       ASCEND_GLOW_ALPHA: 0.34
     },
 
-    // 经验豆掉落、磁吸拾取、自动合豆飞吸与升级曲线配置（v2.23 P0-3：Lv.15 累计门槛由 5350 校准至 2550，辅以定期全图收豆与 Boss 前追赶，强/弱手单局 98~138s 均稳进 Lv.15 终阶）
+    // v2.25 P0-3：首局经验曲线收紧（新存档第 1 关 Boss 前稳进 Lv.15，局终收敛至 Lv.16~18 / 2~3 武器 MAX / 最多 1 次共鸣）
     EXP: {
       START_LEVEL: 1,
-      // 累计门槛：Lv.5=106(~32s) / Lv.10=870(~76s) / Lv.15=2550(~98~135s 稳在 Boss 战前化身终阶战神) / Lv.16+=平缓收口
-      LEVEL_THRESHOLDS: [8, 18, 30, 50, 82, 114, 148, 188, 232, 274, 310, 344, 368, 384, 520, 680, 860],
-      GROWTH_BASE_INCREMENT: 210,
-      GROWTH_EXTRA_PER_LEVEL: 30,
+      // 累计门槛：Lv.5=130 / Lv.10=1136 / Lv.15=3686(~118~136s 进终阶) / Lv.16=5236 / Lv.17=8036 / Lv.18=12236（稳控首局 Lv.16~18 与 2~3 武器 MAX）
+      LEVEL_THRESHOLDS: [10, 22, 38, 60, 96, 138, 186, 240, 300, 365, 435, 510, 590, 696, 1550, 2800, 4200, 5800],
+      GROWTH_BASE_INCREMENT: 1100,
+      GROWTH_EXTRA_PER_LEVEL: 220,
 
-      // 地面经验豆硬上限、超 26 颗批量合并飞吸 + 每 34s 全图磁吸清扫 + Boss 前追赶，彻底治走位风筝漏豆导致升不到 Lv.15
+      // 地面经验豆硬上限、超 26 颗批量合并飞吸 + 每 34s 全图磁吸清扫 + Boss 前追赶，确保强/弱手 100% 进 Lv.15 且不超冲 Lv.20
       MAX_GROUND_GEMS: 120,
       AUTO_VACUUM_TRIGGER_COUNT: 26, // 地面豆子超 26 颗即触发远端批量合豆飞吸
       AUTO_VACUUM_MERGE_BATCH: 14, // 单次将最远的 14 颗经验豆合并为 1 颗高价值大金晶直接飞向主角
@@ -1590,24 +1646,24 @@
       PERIODIC_SWEEP_INTERVAL: 34, // 每 34 秒全图自动磁吸清扫一次散落经验豆，防走位风筝漏经验
       PREBOSS_CATCHUP: {
         ENABLED: true,
-        START_ELAPSED: 105, // 105s 起若仍未达 Lv.15，开启温和经验追赶，确保每局 Boss 战前稳定化身终阶
+        START_ELAPSED: 108, // 108s 起若仍未达 Lv.15，开启温和经验追赶，确保每局 Boss 战前稳进终阶
         TARGET_LEVEL: 15,
-        EXP_MULT: 1.45
+        EXP_MULT: 1.42
       },
-      // v2.23 P0-3：时间进度托底经验稳态（治「经验曲线太敏感」：强手不受影响，走位风筝/低击杀手落后进度时提升豆子价值并每 12s 自动飞来一颗灵气金晶，确保强弱手 100% 在 98~138s 进 Lv.15）
+      // 时间进度托底经验稳态（仅落后当前时间段目标等级时触发，绝不推高强手超冲 Lv.19+）
       PACE_FLOOR: {
         ENABLED: true,
-        CHECK_INTERVAL: 11.5, // 每 11.5s 检查是否落后当前时间段目标等级
-        CRYSTAL_EXP_RATIO: 0.52, // 落后进度时飞来一颗高值灵气金晶（补足当前门槛 52% 经验，且绝不超前）
-        BEHIND_GEM_MULT_PER_LV: 0.28, // 每落后 1 级，地面经验豆收益 +28%（封顶 2.4x）
-        MAX_BEHIND_GEM_MULT: 2.40,
+        CHECK_INTERVAL: 12.0,
+        CRYSTAL_EXP_RATIO: 0.48,
+        BEHIND_GEM_MULT_PER_LV: 0.26,
+        MAX_BEHIND_GEM_MULT: 2.20,
         MILESTONES: [
           { time: 30, level: 4 },
-          { time: 50, level: 6 },
-          { time: 72, level: 9 },
-          { time: 94, level: 12 },
-          { time: 114, level: 14 },
-          { time: 130, level: 15 }
+          { time: 52, level: 6 },
+          { time: 76, level: 9 },
+          { time: 100, level: 12 },
+          { time: 120, level: 14 },
+          { time: 134, level: 15 }
         ]
       },
       MERGE_TRIGGER_COUNT: 75,
@@ -1665,7 +1721,7 @@
 
     // 周期性掉落奇遇宝箱（每 DROP_INTERVAL 秒就绪，击杀下一只怪原地掉落，靠近拾取免费三选一；支持每局 1 次模拟广告刷新）
     CHEST: {
-      DROP_INTERVAL: 72, // v2.23 P1-1：宝箱就绪间隔 72s（配精英掉箱上限 1 个，单局稳定 2~3 箱，总弹窗稳控 7~9 次）
+      DROP_INTERVAL: 88, // v2.25 P0-3：宝箱就绪间隔 88s（配精英掉箱上限 1 个，单局稳控 2 箱，总弹窗 <=11 次且首局收口在 2~3 把满级武器）
       BONUS_EXP_RATIO: 0.18, // 拾取奇遇宝箱附赠当前升级门槛 18% 经验，助力稳定冲击 Lv.15 终阶
       MAX_ACTIVE_CHESTS: 2, // 同屏最多同时存在 2 个未拾取宝箱
       MAX_REROLLS_PER_RUN: 1, // 每局限 1 次模拟激励刷新宝箱三选一
@@ -2422,28 +2478,28 @@
       REINFORCE_BATCH_P2: 5,
       REINFORCE_RADIUS_MIN: 210,
       REINFORCE_RADIUS_MAX: 285,
-      SPAWN_PLAYER_HEAL_RATIO: 0.28, // Boss 登场瞬间对低血玩家保底回复 28% 最大生命（上限 78%，防满血溢出）
-      SPAWN_PLAYER_HEAL_MAX_RATIO: 0.78, // v2.14：仅托底至 78%，避免满血状态再额外回满
-      SPAWN_PLAYER_SHIELD_SECONDS: 2.2, // Boss 登场清场同步赋予 2.2 秒护盾无敌保护
+      SPAWN_PLAYER_HEAL_RATIO: 0.22, // v2.25：Boss 登场低血温和托底 22%（上限 72%，既防残血暴毙又避免随机流免费满血躺赢）
+      SPAWN_PLAYER_HEAL_MAX_RATIO: 0.72,
+      SPAWN_PLAYER_SHIELD_SECONDS: 2.0, // Boss 登场清场同步赋予 2.0 秒护盾无敌保护
       KILL_SHARDS_REWARD: 20, // 斩杀关底 Boss 固定战利品：+20 猫神外观碎片
       KILL_BANNER_TITLE: '👑 关底 Boss 斩杀！',
       KILL_BANNER_SUB: '「{bossName}」轰然倒下！获得 +20 猫神碎片战利品！',
-      MAX_HP: 4800, // v2.8：基础血量 4800（配动态武器等级缩放与漏桶，保证 30~42s 决战且新档稳打掉 >=60% 进二阶段）
-      BASE_MAX_HP_CAP: 6000, // v2.9：第 1 关 Boss 缩放封顶 <= 6000（后续关卡按 bossHpMult 等比缩放），杜绝 12k 血条疲劳感
-      DYNAMIC_HP_START_LEVEL: 13,
-      DYNAMIC_HP_PER_LEVEL: 0.08,
-      WEAPON_LV_HP_START: 10, // 总武器等级超过 10 级起每级 +11% Boss 血量（全 4 把 MAX = 20 级时自动抬升至 2.1x）
-      WEAPON_LV_HP_PER_LV: 0.11,
-      WEAPON_LV_HP_MAX_MULT: 2.25,
-      MAX_DPS_RATIO_PER_SEC: 0.0220, // v2.14：常规期稳控承伤节奏（破防窗口 1.45x、最后 12% 1.90x），确保 4xMAX 仍稳打 31~34s 且单局 <= 3 分钟
+      MAX_HP: 4800, // v2.8：基础血量 4800（配温和武器等级缩放与漏桶，成型构筑 >=30s 决战，弱构筑明显更久且承压更高）
+      BASE_MAX_HP_CAP: 6000, // v2.9：第 1 关 Boss 缩放封顶 <= 6000（后续关卡按 bossHpMult 等比缩放）
+      DYNAMIC_HP_START_LEVEL: 14,
+      DYNAMIC_HP_PER_LEVEL: 0.06,
+      WEAPON_LV_HP_START: 12, // 总武器等级超过 12 级起每级 +6%（让高构筑显著拉开与随机散装的击杀耗时差）
+      WEAPON_LV_HP_PER_LV: 0.06,
+      WEAPON_LV_HP_MAX_MULT: 1.65,
+      MAX_DPS_RATIO_PER_SEC: 0.0245, // v2.25：成型构筑 31~35s 斩杀（>=30s），随机散装拖慢吃更多机制轮次
       OVERFLOW_DAMAGE_MULT: 0.08,
       GROUND_DOT_DAMAGE_RESIST: 0.30, // 对冰霜/火海/雷电网地面 DoT 具备 30% 减伤抗性
       VFX_DIM_RADIUS_MULT: 2.15, // 靠近 Boss 碰撞区时的地面特效降透明检测半径倍率
       VFX_DIM_ALPHA_MULT: 0.58, // v2.18：Boss 位于第 6 层天然压过地面特效，温和降至 0.58 兼顾清晰度与 Boss 轮廓
       RADIUS: 42,
       SPEED_P1: 90,
-      SPEED_P2: 106,
-      CONTACT_DAMAGE: 13,
+      SPEED_P2: 108,
+      CONTACT_DAMAGE: 16,
       EXP_VALUE: 25,
       // v2.23 P0-2：Boss 战滑动窗口爆发伤害保护（3.6s 内掉血超 24% 后减伤 50%、硬封顶 34%，受击同步清 78px 重叠弹幕防连段瞬秒）
       BURST_DAMAGE_GUARD: {
@@ -2496,27 +2552,45 @@
         TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.95)'
       },
 
-      // v2.23 P0-2：关底 Boss 远程暗影弹幕校准（降单发尖峰至 7 基础伤 + 10% 上限，保留走位压迫并杜绝连段暴毙）
+      // v2.25 P0-3：关底 Boss 远程暗影弹幕（可清晰走位闪避；提高单发威慑让走位/构筑深度真正拉开 3★ 差距）
       PROJECTILES: {
         ENABLED: true,
-        INITIAL_COOLDOWN: 3.2,
-        COOLDOWN_P1: 4.8,
-        COOLDOWN_P2: 4.2,
+        INITIAL_COOLDOWN: 2.5,
+        COOLDOWN_P1: 4.0,
+        COOLDOWN_P2: 3.5,
         VOLLEY_COUNT_P1: 3,
         VOLLEY_COUNT_P2: 5,
-        FAN_SPREAD_RAD: 0.38,
-        SPEED_P1: 198,
-        SPEED_P2: 222,
-        HOMING_TURN_RATE: 1.05,
+        FAN_SPREAD_RAD: 0.37,
+        SPEED_P1: 210,
+        SPEED_P2: 235,
+        HOMING_TURN_RATE: 1.12,
         HOMING_DURATION: 1.05,
-        RADIUS: 9.0,
+        RADIUS: 9.2,
         LIFE_SECONDS: 3.6,
-        BASE_DAMAGE: 7,
+        BASE_DAMAGE: 9,
         STAGE_DAMAGE_STEP: 0.03,
         CORE_COLOR: '#FFF2F8',
         MID_COLOR: '#FF4B8B',
         RING_COLOR: '#FFD866',
         HOMING_COLOR: '#C86CFF'
+      },
+
+      // v2.25 P0-3：Boss 二阶段专属记忆点技能「暗影环爆」（1.05s 红圈蓄力预警 -> 范围冲击 + 8 向慢速环弹，完全可走位躲避，死亡瞬清）
+      RING_NOVA: {
+        ENABLED: true,
+        INITIAL_COOLDOWN: 1.8,
+        COOLDOWN: 6.4,
+        WINDUP_DURATION: 1.05,
+        RADIUS: 150,
+        DAMAGE: 18,
+        ORB_COUNT: 8,
+        ORB_SPEED: 188,
+        ORB_DAMAGE: 10,
+        ORB_RADIUS: 8.8,
+        ORB_LIFE: 3.2,
+        FILL_COLOR: 'rgba(255, 26, 70, 0.16)',
+        CHARGE_COLOR: 'rgba(255, 42, 86, 0.36)',
+        BORDER_COLOR: 'rgba(255, 92, 128, 0.98)'
       },
 
       // 血量降至 50% 以下触发二阶段：激活 28% 减伤护盾 + 冲锋收招 2.2s 破防爆发窗口 + 最后 12% 终结斩杀提速（绝不磨 60s）
@@ -2548,15 +2622,15 @@
         BURST_SPARK_COLOR: '#FF5C8D'
       },
 
-      // v2.24 P0-2：第 1 关 Boss 缩短低血僵持节奏参数（击杀稳控 24~28s <= 30s 且三星可达，仍保有弹幕/冲锋完整二阶段互动）
+      // v2.25 P0-3：第 1 关 Boss 记忆点节奏校准（成型构筑击杀稳控 31~35s >= 30s，随机散装显著拖慢吃更多机制）
       STAGE1_PACE: {
         ENABLED: true,
-        DPS_BUCKET_MULT: 1.30,
-        PHASE2_DAMAGE_REDUCTION: 0.16,
-        ROAR_ARMOR_DURATION: 1.35,
-        EXECUTE_HP_RATIO: 0.28,
-        EXECUTE_DAMAGE_MULT: 1.60,
-        EXECUTE_BUCKET_MULT: 2.35
+        DPS_BUCKET_MULT: 0.98,
+        PHASE2_DAMAGE_REDUCTION: 0.24,
+        ROAR_ARMOR_DURATION: 1.9,
+        EXECUTE_HP_RATIO: 0.16,
+        EXECUTE_DAMAGE_MULT: 1.40,
+        EXECUTE_BUCKET_MULT: 1.78
       },
 
       // v2.24 最后 18% 残血终结斩杀段（第 1 关提前至 28%）：破盾 + 漏桶放宽 2.1x + 伤害 1.42x，爽快收尾绝不拖磨
@@ -2667,7 +2741,7 @@
     POTION: {
       DROP_CHANCE: 0.015,
       DROP_MAX_HP_RATIO: 0.68, // 玩家血量 >=68% 时普通怪不再额外掉落血瓶，消除 90%+ 满血无压感
-      DROP_BOSS_MULT: 0.35, // Boss 战期间普通杂兵血瓶掉率收敛至 35%，保留 Boss 战受击博弈
+      DROP_BOSS_MULT: 0.08, // v2.25：Boss 战期间大幅收敛杂兵血瓶掉率（8%），杜绝随机硬吃机制靠刷血瓶满血拿三星
       MAX_GROUND_POTIONS: 20,
       HEAL_AMOUNT: 25,
       DROP_SCATTER_RADIUS: 14,
@@ -2681,7 +2755,7 @@
       BOB_AMP: 2.4,
       SPARK_COUNT: 8,
       SPARK_COLOR: '#6EFFA8',
-      // v2.6 低血续航：血量 < 55% 杀坦克/精英 22% 掉小鱼干 + 32s 后血量 < 55% 每 22 杀保底 1 个小鱼干（+22 HP，确保首局 60s 血量 >= 70）
+      // v2.25 低血续航：前 48s 保 37s 血量 >= 60% 参考线（24s 起血 < 65% 触发小鱼干兜底），常规血 < 55% 杀坦克/精英 22% 掉小鱼干
       LOW_HP_FISH_DROP: {
         ENABLED: true,
         HP_RATIO_THRESHOLD: 0.55,
@@ -2689,7 +2763,9 @@
         HEAL_AMOUNT: 22,
         ELIGIBLE_ENEMY_TYPES: ['tank', 'elite'],
         PITY_ENABLED: true,
-        PITY_START_ELAPSED: 32,
+        PITY_START_ELAPSED: 24,
+        EARLY_PITY_END_ELAPSED: 48,
+        EARLY_PITY_HP_RATIO_THRESHOLD: 0.68,
         PITY_HP_RATIO_THRESHOLD: 0.55,
         PITY_KILLS_REQUIRED: 22,
         PITY_COOLDOWN_SECONDS: 11,
@@ -3146,13 +3222,13 @@
       SPEED_START_LEVEL: 7, // Lv.8 起生效：1 + Math.min(0.18, Math.max(0, playerLevel - 7) * 0.015)
       SPEED_PER_LEVEL: 0.015,
       SPEED_MAX_BONUS: 0.18,
-      // v2.13 第 1 关首局平滑减压（前 60s 接触伤 -30%、60~90s -15%；刷怪密度仅前 45s 温和 0.84x 并在 45~60s 线性回升至 1.0x，保证 60s+ 稳定 40+ 怪潮）
+      // v2.25 第 1 关首局平滑减压（0~48s 接触伤 0.52x 稳守 37s 血量 >= 60% 参考线，48~85s 0.78x，85s+ 回归 1.0x 拉开选卡实力差）
       STAGE1_OPENING_EASE: {
         ENABLED: true,
-        DURATION: 90,
-        EARLY_DAMAGE_END: 60,
-        EARLY_DAMAGE_MULT: 0.70,
-        MID_DAMAGE_MULT: 0.85,
+        DURATION: 85,
+        EARLY_DAMAGE_END: 48,
+        EARLY_DAMAGE_MULT: 0.52,
+        MID_DAMAGE_MULT: 0.78,
         DENSITY_MULT: 0.84,
         DENSITY_EASE_END: 45,
         DENSITY_FULL_AT: 60
@@ -3375,11 +3451,12 @@
       BOSS_CATCHUP_RATIO_THRESHOLD: 0.72, // Boss 战小怪低于目标 72% 即加速补刷，杜绝空场
       BOSS_CATCHUP_RATE_MULT: 1.9,
       REPOSITION_DISTANCE: 860,
-      // v2.23 P0-3：稳定中后期经验豆产出（100% -> 85% -> 78%），配合 2102 门槛与定期全图收豆，确保每局必进 Lv.15 终阶
+      // v2.25 P0-3：经验豆掉率温和收紧（100% -> 74% -> 56% -> 38%），稳控第 1 关局终 Lv.16~18
       SWARM_GEM_DROP_TIMELINE: [
         { time: 0, chance: 1.00 },
-        { time: 60, chance: 0.85 },
-        { time: 120, chance: 0.78 }
+        { time: 50, chance: 0.74 },
+        { time: 100, chance: 0.56 },
+        { time: 140, chance: 0.38 }
       ],
       // v2.24 P0-2：中段 Lv.10+ 精英与冲锋怪占比抬升 + 精英暗影矢与重甲冲锋（消除 38s 零承压割草空窗，保留走位互动张力）
       MID_LV10_PRESSURE: {
@@ -3424,21 +3501,23 @@
       ]
     },
 
-    // 1~10 关递进配置（v2.24：全 10 关专属地面关卡色调 floorTone + 第 10 关 Boss 血/围攻密度下调 18%）
+    // 1~10 关递进配置（v2.25：全 10 关提亮地面色调 floorTone + 选关敌人特性 enemyTrait / 推荐流派 recommendedBuild）
     STAGES: [
       {
         stage: 1,
         arenaName: '暗影竞技场',
         bossName: '暗影猫王',
+        enemyTrait: '暗影冲锋 · 扇形弹幕',
+        recommendedBuild: '推荐：冰剑共鸣 / 飞剑优先',
         bossPortrait: 'assets/portraits/boss_shadow.jpg',
         portraitAccent: '#ffc95c',
         enemyTheme: 'shadow',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv1.png',
         enemyHpMult: 1.00,
-        bossHpMult: 0.92,
+        bossHpMult: 1.02,
         spawnDensityMult: 1.00,
-        floorTone: { liftColor: 'rgba(46, 62, 86, 0.17)', patchColor: '#7AC8F5', brazierColor: '#FFE09A', landmarkColor: '#FFD678' },
+        floorTone: { liftColor: 'rgba(58, 76, 104, 0.22)', patchColor: '#86D2FF', brazierColor: '#FFE5A6', landmarkColor: '#FFDE88' },
         theme: {
           bgColor: '#090E14',
           mistCenterColor: 'rgba(18, 42, 54, 0.24)',
@@ -3453,6 +3532,8 @@
         stage: 2,
         arenaName: '幽影回廊',
         bossName: '幽影猫王',
+        enemyTrait: '幽影精英 · 高速影潮',
+        recommendedBuild: '推荐：雷火共鸣 / 连锁清潮',
         bossPortrait: 'assets/portraits/boss_shadow_elite.jpg',
         portraitAccent: '#c985ff',
         enemyTheme: 'phantom',
@@ -3461,7 +3542,7 @@
         enemyHpMult: 1.14,
         bossHpMult: 1.16,
         spawnDensityMult: 1.05,
-        floorTone: { liftColor: 'rgba(62, 46, 94, 0.19)', patchColor: '#C58CFF', brazierColor: '#E5B8FF', landmarkColor: '#D6A4FF' },
+        floorTone: { liftColor: 'rgba(76, 58, 114, 0.23)', patchColor: '#CE9CFF', brazierColor: '#ECD0FF', landmarkColor: '#DFB6FF' },
         theme: {
           bgColor: '#0C0B16',
           mistCenterColor: 'rgba(40, 26, 68, 0.24)',
@@ -3476,6 +3557,8 @@
         stage: 3,
         arenaName: '猩红斗兽场',
         bossName: '猩红影尊',
+        enemyTrait: '狂暴冲锋 · 密集红线',
+        recommendedBuild: '推荐：冰霜控场 / 迅捷移速',
         bossPortrait: 'assets/portraits/boss_crimson.jpg',
         portraitAccent: '#ff5c72',
         enemyTheme: 'crimson',
@@ -3484,7 +3567,7 @@
         enemyHpMult: 1.28,
         bossHpMult: 1.32,
         spawnDensityMult: 1.10,
-        floorTone: { liftColor: 'rgba(76, 44, 56, 0.20)', patchColor: '#FF758B', brazierColor: '#FFB385', landmarkColor: '#FF8D9F' },
+        floorTone: { liftColor: 'rgba(92, 54, 68, 0.24)', patchColor: '#FF889C', brazierColor: '#FFC294', landmarkColor: '#FFA0B0' },
         theme: {
           bgColor: '#120A10',
           mistCenterColor: 'rgba(62, 22, 34, 0.22)',
@@ -3499,6 +3582,8 @@
         stage: 4,
         arenaName: '翠毒古墓',
         bossName: '翠毒魔喵',
+        enemyTrait: '厚血毒坦 · 群体围压',
+        recommendedBuild: '推荐：烈焰火球 / 范围爆破',
         bossPortrait: 'assets/portraits/boss_poison.jpg',
         portraitAccent: '#56f2a6',
         enemyTheme: 'poison',
@@ -3507,7 +3592,7 @@
         enemyHpMult: 1.42,
         bossHpMult: 1.48,
         spawnDensityMult: 1.15,
-        floorTone: { liftColor: 'rgba(34, 72, 64, 0.19)', patchColor: '#56F2A6', brazierColor: '#9CFFE0', landmarkColor: '#7FFFC4' },
+        floorTone: { liftColor: 'rgba(46, 86, 76, 0.23)', patchColor: '#66F6B2', brazierColor: '#AEFFE6', landmarkColor: '#90FFCE' },
         theme: {
           bgColor: '#081211',
           mistCenterColor: 'rgba(18, 52, 46, 0.24)',
@@ -3522,6 +3607,8 @@
         stage: 5,
         arenaName: '霜裂冻原',
         bossName: '霜翼猫皇',
+        enemyTrait: '冰原重甲 · 远程追击',
+        recommendedBuild: '推荐：雷火共鸣 / 疾风攻速',
         bossPortrait: 'assets/portraits/boss_frost.jpg',
         portraitAccent: '#74d8ff',
         enemyTheme: 'frost',
@@ -3530,7 +3617,7 @@
         enemyHpMult: 1.56,
         bossHpMult: 1.64,
         spawnDensityMult: 1.20,
-        floorTone: { liftColor: 'rgba(42, 72, 102, 0.19)', patchColor: '#78DCFF', brazierColor: '#B8F2FF', landmarkColor: '#9AE6FF' },
+        floorTone: { liftColor: 'rgba(54, 86, 118, 0.23)', patchColor: '#88E2FF', brazierColor: '#C6F5FF', landmarkColor: '#A8ECFF' },
         theme: {
           bgColor: '#09111A',
           mistCenterColor: 'rgba(22, 48, 72, 0.24)',
@@ -3545,6 +3632,8 @@
         stage: 6,
         arenaName: '寒冰圣殿',
         bossName: '霜翼猫皇',
+        enemyTrait: '高密度潮 · 双线弹幕',
+        recommendedBuild: '推荐：金轮剑阵 / 冰剑护体',
         bossPortrait: 'assets/portraits/boss_frost.jpg',
         portraitAccent: '#74d8ff',
         enemyTheme: 'frost',
@@ -3553,7 +3642,7 @@
         enemyHpMult: 1.70,
         bossHpMult: 1.62,
         spawnDensityMult: 1.24,
-        floorTone: { liftColor: 'rgba(48, 62, 108, 0.20)', patchColor: '#92C8FF', brazierColor: '#D0EEFF', landmarkColor: '#A8D8FF' },
+        floorTone: { liftColor: 'rgba(60, 78, 126, 0.24)', patchColor: '#A0D2FF', brazierColor: '#D8F2FF', landmarkColor: '#B4E0FF' },
         theme: {
           bgColor: '#081018',
           mistCenterColor: 'rgba(18, 44, 68, 0.24)',
@@ -3568,6 +3657,8 @@
         stage: 7,
         arenaName: '黑曜火山',
         bossName: '炼狱炎魔猫',
+        enemyTrait: '熔岩突袭 · 高压精英',
+        recommendedBuild: '推荐：冰剑共鸣 / 追魂破甲',
         bossPortrait: 'assets/portraits/boss_lava.jpg',
         portraitAccent: '#ff8a42',
         enemyTheme: 'lava',
@@ -3576,7 +3667,7 @@
         enemyHpMult: 1.84,
         bossHpMult: 1.76,
         spawnDensityMult: 1.28,
-        floorTone: { liftColor: 'rgba(78, 54, 48, 0.23)', patchColor: '#FF9A52', brazierColor: '#FFC474', landmarkColor: '#FFAA66' },
+        floorTone: { liftColor: 'rgba(92, 66, 60, 0.26)', patchColor: '#FFA662', brazierColor: '#FFCE84', landmarkColor: '#FFB878' },
         theme: {
           bgColor: '#120B09',
           mistCenterColor: 'rgba(58, 28, 16, 0.24)',
@@ -3591,6 +3682,8 @@
         stage: 8,
         arenaName: '炼狱熔炉',
         bossName: '炼狱炎魔猫',
+        enemyTrait: '熔炉围攻 · 连续冲锋',
+        recommendedBuild: '推荐：冰剑共鸣 / 生命续航',
         bossPortrait: 'assets/portraits/boss_lava.jpg',
         portraitAccent: '#ff8a42',
         enemyTheme: 'lava',
@@ -3599,7 +3692,7 @@
         enemyHpMult: 1.96,
         bossHpMult: 1.88,
         spawnDensityMult: 1.32,
-        floorTone: { liftColor: 'rgba(84, 56, 58, 0.24)', patchColor: '#FF8658', brazierColor: '#FFD086', landmarkColor: '#FF9E6E' },
+        floorTone: { liftColor: 'rgba(98, 68, 70, 0.27)', patchColor: '#FF9668', brazierColor: '#FFD894', landmarkColor: '#FFAD7E' },
         theme: {
           bgColor: '#110B0A',
           mistCenterColor: 'rgba(62, 24, 22, 0.22)',
@@ -3614,6 +3707,8 @@
         stage: 9,
         arenaName: '星界废墟',
         bossName: '终焉虚空猫神',
+        enemyTrait: '虚空追踪矢 · 精英群',
+        recommendedBuild: '推荐：星莲破界 / 雷火爆发',
         bossPortrait: 'assets/portraits/boss_void.jpg',
         portraitAccent: '#d69cff',
         enemyTheme: 'void',
@@ -3623,7 +3718,7 @@
         bossHpMult: 1.92,
         spawnDensityMult: 1.28,
         bossSiegeDensityMult: 0.90,
-        floorTone: { liftColor: 'rgba(54, 52, 96, 0.20)', patchColor: '#B89CFF', brazierColor: '#E8D4FF', landmarkColor: '#D4B4FF' },
+        floorTone: { liftColor: 'rgba(68, 66, 114, 0.24)', patchColor: '#C4AAFF', brazierColor: '#EEDCFF', landmarkColor: '#DEC4FF' },
         theme: {
           bgColor: '#0A0B18',
           mistCenterColor: 'rgba(28, 30, 70, 0.24)',
@@ -3638,6 +3733,8 @@
         stage: 10,
         arenaName: '终焉猫神殿',
         bossName: '终焉虚空猫神',
+        enemyTrait: '终焉环爆 · 全机制大考',
+        recommendedBuild: '推荐：双满核心 + 攻速续航',
         bossPortrait: 'assets/portraits/boss_void.jpg',
         portraitAccent: '#ffd86b',
         enemyTheme: 'void',
@@ -3647,7 +3744,7 @@
         bossHpMult: 1.82, // v2.24 P0-2：较 2.22 下调 18.0%，配合围攻密度 -18%，让终局 Boss 紧张但可通或残血 <20%
         spawnDensityMult: 1.15, // v2.24 P0-2：较 1.40 下调 17.9%
         bossSiegeDensityMult: 0.82, // v2.24 P0-2：第 10 关 Boss 围攻小怪上限/补援/二阶段影卫同步下调 18%
-        floorTone: { liftColor: 'rgba(72, 56, 78, 0.22)', patchColor: '#FFD674', brazierColor: '#FFE89E', landmarkColor: '#FFDF82' },
+        floorTone: { liftColor: 'rgba(84, 68, 92, 0.25)', patchColor: '#FFDE84', brazierColor: '#FFEDAE', landmarkColor: '#FFE594' },
         theme: {
           bgColor: '#0E0A14',
           mistCenterColor: 'rgba(54, 34, 66, 0.24)',

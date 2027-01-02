@@ -10,11 +10,11 @@
   <link rel="preload" as="image" href="assets/sprites/cat_lv1.png">
   <link rel="preload" as="image" href="assets/maps/lobby_bg.jpg">
   <link rel="preload" as="image" href="assets/portraits/boss_shadow.jpg">
-  <link rel="stylesheet" href="style.css?v=2.24.0">
+  <link rel="stylesheet" href="style.css?v=2.25.0">
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame" data-version="2.24" data-full-version="v2.24.0">
+    <div id="game-frame" data-version="2.25" data-full-version="v2.25.0">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -193,7 +193,7 @@
 
           <div class="lobby-hero-stage">
             <div class="lobby-title-block">
-              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.24.0</span></span>
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.25.0</span></span>
               <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
               <div id="lobby-subtitle" class="lobby-subtitle">约 3 分钟一局 · 最后 40 秒迎战关底 Boss</div>
             </div>
@@ -217,6 +217,7 @@
               <div class="lobby-stage-info">
                 <div id="ready-stage-name" class="lobby-stage-name">第 1 关 · 暗影竞技场</div>
                 <div id="lobby-stage-boss" class="lobby-stage-boss">Boss · 暗影猫王</div>
+                <div id="lobby-stage-traits" class="lobby-stage-traits">暗影冲锋 · 推荐冰剑共鸣</div>
                 <div id="ready-stage-stars" class="lobby-stage-stars">尚未通关</div>
               </div>
               <button id="btn-ready-next" class="lobby-stage-nav" type="button" aria-label="下一关">
@@ -315,6 +316,7 @@
               <div id="shop-skills-list" class="shop-list"></div>
               <div class="shop-section-title">常驻实用补给</div>
               <div id="shop-items-list" class="shop-items-grid"></div>
+              <div id="shop-skills-skin-teaser" class="shop-skills-skin-teaser" aria-label="猫尊皮肤精选速览"></div>
             </div>
             <div id="shop-pane-skins" class="shop-pane is-hidden">
               <div class="shop-intro-tip shop-skins-tip">纯外观零数值 · 喵币免费解锁 · 点击任意皮肤预览 4 阶与 Lv.15 终阶大图</div>
@@ -362,7 +364,7 @@
           <div class="records-header">
             <h2 id="settings-title">⚙ 游戏设置</h2>
             <div class="modal-header-right">
-              <span id="settings-version-tag" class="records-total-stars">v2.24.0 · 本地保存</span>
+              <span id="settings-version-tag" class="records-total-stars">v2.25.0 · 本地保存</span>
               <button class="modal-x-close" type="button" data-close-modal="settings-modal" aria-label="关闭">×</button>
             </div>
           </div>
@@ -426,6 +428,8 @@
           </div>
           <div id="records-milestones" class="records-milestones"></div>
           <div id="records-codex-bar" class="records-codex-bar">图鉴进度：形态 1/4 · 觉醒 0/4 · Boss 0/7</div>
+          <div class="records-sub-title">武器共鸣配方图鉴（首共鸣双Lv.3 · 第二共鸣需双Lv.5且Boss前解锁）</div>
+          <div id="records-synergies-list" class="records-synergies-list"></div>
           <div id="records-stars-grid" class="records-stars-grid"></div>
           <div class="records-sub-title">本地最佳战绩 Top 5</div>
           <div id="records-board-list" class="records-board-list"></div>
@@ -443,7 +447,7 @@
           </div>
           <div id="upgrade-synergy-bar" class="upgrade-synergy-bar" aria-label="武器羁绊进度"></div>
           <div id="upgrade-cards" class="upgrade-cards"></div>
-          <button id="btn-chest-reroll" class="chest-reroll-btn is-hidden" type="button">看广告刷新奖励（本局剩余 1 次）</button>
+          <button id="btn-chest-reroll" class="chest-reroll-btn is-hidden" type="button">免费刷新奖励（本局剩余 1 次）</button>
           <div class="upgrade-tip">点击卡牌或按 1 / 2 / 3 立即生效</div>
         </div>
       </div>
@@ -463,14 +467,14 @@
         </div>
       </div>
 
-      <!-- 死亡模拟看广告复活弹窗（每局限 1 次；v2.15 恢复 50% 血 + 3 秒无敌 + 清怪） -->
+      <!-- 死亡应急复活弹窗（每局限 1 次；未接广告 SDK 时展示免费猫神庇佑，恢复 50% 血 + 3 秒无敌 + 清怪） -->
       <div id="revive-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="revive-title">
         <div class="modal-panel revive-panel">
           <span class="revive-badge">REVIVE · 每局限 1 次</span>
           <h2 id="revive-title">橘猫力竭倒下</h2>
-          <p id="revive-desc" class="revive-desc">观看模拟广告即可恢复 50% 生命复活，清空周围小怪与全场冲锋预警/影卫，获得 3 秒无敌保护</p>
+          <p id="revive-desc" class="revive-desc">激活猫神庇佑即可免费恢复 50% 生命，清空周围小怪与全场冲锋预警/影卫，获得 3 秒无敌保护</p>
           <div class="modal-actions">
-            <button id="btn-revive-ad" class="primary-btn revive-btn" type="button">看广告复活（50%血 + 清怪 + 3秒无敌）</button>
+            <button id="btn-revive-ad" class="primary-btn revive-btn" type="button">免费庇佑复活（50%血 + 清怪 + 3秒无敌）</button>
             <button id="btn-revive-skip" class="secondary-btn" type="button">放弃复活</button>
           </div>
         </div>
@@ -524,8 +528,8 @@
                   <div class="result-tier-label">收益与成长进度</div>
                   <div id="result-atk-line" class="result-atk-line">当前永久攻击加成：+0%</div>
                   <div id="result-next-unlock" class="result-next-unlock is-hidden" aria-label="下一解锁目标"></div>
-                  <button id="btn-result-double" class="result-double-btn is-hidden" type="button" data-feature-flag="RESULT_DOUBLE_REWARD_ENABLED" disabled>看广告翻倍本局喵金币（未开启）</button>
-                  <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">看广告领下局赐福：开局免费三选一</button>
+                  <button id="btn-result-double" class="result-double-btn is-hidden" type="button" data-feature-flag="RESULT_DOUBLE_REWARD_ENABLED" disabled>喵金币翻倍激励（暂未开启）</button>
+                  <button id="btn-result-blessing" class="result-blessing-btn is-hidden" type="button">免费领下局赐福：开局免费三选一</button>
                   <div id="result-blessing-status" class="result-blessing-status is-hidden">已领取下局赐福：下局开局立刻免费三选一！</div>
                 </section>
 
@@ -565,14 +569,14 @@
   </div>
 
   <!-- 按依赖顺序以传统 script 标签加载，确保双击 file:// 无跨域报错（带版本号参数防线上 CDN/浏览器旧缓存） -->
-  <script src="js/config.js?v=2.24.0"></script>
-  <script src="js/pool_grid.js?v=2.24.0"></script>
-  <script src="js/audio.js?v=2.24.0"></script>
-  <script src="js/input.js?v=2.24.0"></script>
-  <script src="js/combat.js?v=2.24.0"></script>
-  <script src="js/character_rig.js?v=2.24.0"></script>
-  <script src="js/renderer.js?v=2.24.0"></script>
-  <script src="js/ui.js?v=2.24.0"></script>
-  <script src="js/main.js?v=2.24.0"></script>
+  <script src="js/config.js?v=2.25.0"></script>
+  <script src="js/pool_grid.js?v=2.25.0"></script>
+  <script src="js/audio.js?v=2.25.0"></script>
+  <script src="js/input.js?v=2.25.0"></script>
+  <script src="js/combat.js?v=2.25.0"></script>
+  <script src="js/character_rig.js?v=2.25.0"></script>
+  <script src="js/renderer.js?v=2.25.0"></script>
+  <script src="js/ui.js?v=2.25.0"></script>
+  <script src="js/main.js?v=2.25.0"></script>
 </body>
 </html>

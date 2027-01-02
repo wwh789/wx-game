@@ -15,7 +15,8 @@
   var AI_STATE = {
     CHASE: 0,
     WINDUP: 1,
-    DASH: 2
+    DASH: 2,
+    RING_NOVA_WINDUP: 3
   };
 
   var GEM_STATE = {
@@ -519,6 +520,63 @@
     spawnSparkBurst(bossEntity.x, bossEntity.y, 6, bpCfg.MID_COLOR || '#FF4B8B', 70, 170, true);
   }
 
+  // v2.25 P0-3：Boss 二阶段专属记忆点技能「暗影环爆」释放 8 向慢速环弹 + 范围冲击（清晰可躲，死亡瞬清）
+  function triggerBossRingNovaBurst(bossEntity, state) {
+    if (!bossEntity || !state || !state.player) return;
+    var bossCfg = Game.CONFIG.BOSS || {};
+    var rnCfg = bossCfg.RING_NOVA || {};
+    var bpCfg = bossCfg.PROJECTILES || {};
+    var rad = rnCfg.RADIUS || 146;
+    var p = state.player;
+    var dx = p.x - bossEntity.x;
+    var dy = p.y - bossEntity.y;
+    var hitDist = rad + ((Game.CONFIG.PLAYER && Game.CONFIG.PLAYER.RADIUS) || 22) - 4;
+    if (dx * dx + dy * dy <= hitDist * hitDist) {
+      var dmgNova = rnCfg.DAMAGE || 15;
+      var stageN = (state.meta && state.meta.currentStage) || 1;
+      if (stageN >= 6 && bossCfg.PHASE2 && bossCfg.PHASE2.HIGH_STAGE_DAMAGE_MULT > 0) {
+        dmgNova = Math.max(1, Math.round(dmgNova * bossCfg.PHASE2.HIGH_STAGE_DAMAGE_MULT));
+      }
+      var actualNova = applyPlayerDamage(dmgNova, state, 'boss');
+      if (actualNova > 0 && state.boss) {
+        state.boss.playerDamageTaken = (state.boss.playerDamageTaken || 0) + actualNova;
+      }
+    }
+    spawnGroundEffect('bossAuraBurst', bossEntity.x, bossEntity.y, rad * 1.08, 0.48);
+    spawnSparkBurst(bossEntity.x, bossEntity.y, 16, '#FF4B8B', 110, 260, true);
+    if (bossProjectilePool && rnCfg.ORB_COUNT > 0) {
+      var orbCnt = rnCfg.ORB_COUNT || 8;
+      var orbSpd = rnCfg.ORB_SPEED || 184;
+      var orbDmg = rnCfg.ORB_DAMAGE || 9;
+      var orbRad = rnCfg.ORB_RADIUS || 8.6;
+      var orbLife = rnCfg.ORB_LIFE || 3.2;
+      var baseAng = Math.atan2(dy, dx) + (Math.PI / orbCnt);
+      var poolCap = (Game.CONFIG.POOL && Game.CONFIG.POOL.BOSS_PROJECTILE_INITIAL_CAPACITY) || 28;
+      for (var i = 0; i < orbCnt; i++) {
+        if (bossProjectilePool.activeCount >= poolCap) break;
+        var ang = baseAng + (TWO_PI * i) / orbCnt;
+        var bp = bossProjectilePool.acquire();
+        bp.x = bossEntity.x + Math.cos(ang) * (bossEntity.radius * 0.72);
+        bp.y = bossEntity.y + Math.sin(ang) * (bossEntity.radius * 0.72);
+        bp.speed = orbSpd;
+        bp.vx = Math.cos(ang) * orbSpd;
+        bp.vy = Math.sin(ang) * orbSpd;
+        bp.radius = orbRad;
+        bp.damage = orbDmg;
+        bp.life = orbLife;
+        bp.maxLife = orbLife;
+        bp.isHoming = false;
+        bp.homingTimer = 0;
+        bp.fromElite = false;
+      }
+    }
+    if (state.boss) {
+      state.boss.p2RingNovas = (state.boss.p2RingNovas || 0) + 1;
+      state.boss.p2SkillCycles = (state.boss.p2Charges || 0) + (state.boss.p2Barrages || 0) + (state.boss.p2RingNovas || 0);
+      logBossPhase(state, 'p2_ring_nova', 'count=' + state.boss.p2RingNovas);
+    }
+  }
+
   function spawnEliteBolt(eliteEntity, state) {
     if (!bossProjectilePool || !eliteEntity || !state || !state.player) return;
     var midCfg = Game.CONFIG.SPAWN && Game.CONFIG.SPAWN.MID_LV10_PRESSURE;
@@ -646,6 +704,9 @@
       telegraphEndX: 0,
       telegraphEndY: 0,
       telegraphProgress: 0,
+      ringNovaCooldown: 0,
+      ringNovaProgress: 0,
+      ringNovaRadius: 0,
       isBossMinion: false,
       isElite: false
     };
@@ -695,6 +756,9 @@
     e.telegraphEndX = 0;
     e.telegraphEndY = 0;
     e.telegraphProgress = 0;
+    e.ringNovaCooldown = 0;
+    e.ringNovaProgress = 0;
+    e.ringNovaRadius = 0;
   }
 
   function createProjectile() {
@@ -1535,11 +1599,17 @@
     state.evolution.prevStageIndex = prevIdx;
     state.evolution.stageIndex = targetIdx;
     state.evolution.stageName = formTitle;
-    state.evolution.bannerTitle = '形态进化 · ' + formTitle;
-    state.evolution.bannerSubtitle = stageSpec.bannerSubtitle || ('已达到 Lv.' + state.progression.level);
-    state.evolution.bannerTimer = evoCfg.BANNER_DURATION;
     state.evolution.transitionDuration = transDur;
     state.evolution.transitionTimer = transDur;
+    // v2.25 P1-1：形态进化横幅并入统一顶部横幅队列（绝不与精英/共鸣/连斩横幅同屏重叠）
+    enqueueTopBanner(state, {
+      kind: 'evolution',
+      title: '形态进化 · ' + formTitle,
+      subtitle: stageSpec.bannerSubtitle || ('已达到 Lv.' + state.progression.level),
+      tone: 'evolution',
+      duration: evoCfg.BANNER_DURATION,
+      priority: 2
+    });
 
     if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded && skinSpec && !skinSpec.isDefault) {
       Game.CharacterRig.ensureSkinTierLoaded(skinSpec.id, targetIdx);
@@ -2076,15 +2146,170 @@
     return String(template || '').replace(/\{bossName\}/g, bossName || Game.CONFIG.BOSS.NAME);
   }
 
-  function setBossBanner(state, title, subtitle, tone, customDuration) {
-    var boss = state.boss;
+  // ---- v2.25 P1-1 统一顶部横幅单槽队列（顶部严格只留 1 条，高优可抢占，同/低优排队不重叠不截断） ----
+  function ensureBannerState(state) {
+    if (!state) return null;
+    if (!state.bannerSlot) {
+      state.bannerSlot = { active: null, queue: [] };
+    }
+    if (!Array.isArray(state.bannerSlot.queue)) {
+      state.bannerSlot.queue = [];
+    }
+    return state.bannerSlot;
+  }
+
+  function syncActiveBannerToLegacyFields(state) {
+    var slot = ensureBannerState(state);
+    if (!slot) return;
+    var act = slot.active;
+    if (act && act.timer > 0) {
+      if (act.kind === 'evolution') {
+        if (state.evolution) {
+          state.evolution.bannerTitle = act.title;
+          state.evolution.bannerSubtitle = act.subtitle;
+          state.evolution.bannerTimer = act.timer;
+        }
+        if (state.boss) {
+          state.boss.bannerTimer = 0;
+        }
+      } else {
+        if (state.boss) {
+          state.boss.bannerTitle = act.title;
+          state.boss.bannerSubtitle = act.subtitle;
+          state.boss.bannerTone = act.tone || 'spawn';
+          state.boss.bannerTimer = act.timer;
+        }
+        if (state.evolution) {
+          state.evolution.bannerTimer = 0;
+        }
+      }
+    } else {
+      if (state.boss) state.boss.bannerTimer = 0;
+      if (state.evolution) state.evolution.bannerTimer = 0;
+    }
+  }
+
+  function enqueueTopBanner(state, item) {
+    if (!state || !item || !item.title) return;
+    var slot = ensureBannerState(state);
+    var entry = {
+      kind: item.kind || 'boss',
+      title: String(item.title),
+      subtitle: String(item.subtitle || ''),
+      tone: item.tone || 'spawn',
+      timer: item.duration !== undefined ? item.duration : Game.CONFIG.BOSS.BANNER.DURATION,
+      priority: item.priority !== undefined ? item.priority : 1
+    };
+    var act = slot.active;
+    if (!act || act.timer <= 0) {
+      slot.active = entry;
+      syncActiveBannerToLegacyFields(state);
+      return;
+    }
+    if (act.title === entry.title && act.kind === entry.kind) {
+      act.subtitle = entry.subtitle;
+      act.timer = Math.max(act.timer, entry.timer);
+      syncActiveBannerToLegacyFields(state);
+      return;
+    }
+    if (entry.priority > act.priority) {
+      // 高优事件（如 Boss 降临 / 二阶段）立即抢占；若被抢占的是形态进化且仍有余时，推回队首顺延播放
+      if (act.priority >= 2 && act.timer >= 0.6 && slot.queue.length < 3) {
+        slot.queue.unshift(act);
+      }
+      slot.active = entry;
+      syncActiveBannerToLegacyFields(state);
+      return;
+    }
+    // 同级或低优事件：去重后入队（最多排队 3 条，顶部严格只显示当前 1 条）
+    for (var qi = 0; qi < slot.queue.length; qi++) {
+      if (slot.queue[qi].title === entry.title && slot.queue[qi].kind === entry.kind) {
+        slot.queue[qi] = entry;
+        return;
+      }
+    }
+    if (slot.queue.length < 3) {
+      slot.queue.push(entry);
+    } else if (entry.priority > slot.queue[slot.queue.length - 1].priority) {
+      slot.queue[slot.queue.length - 1] = entry;
+    }
+  }
+
+  function tickTopBannerQueue(dt, state) {
+    var slot = ensureBannerState(state);
+    if (!slot) return;
+    if (slot.active) {
+      slot.active.timer -= dt;
+      if (slot.active.timer <= 0) {
+        slot.active = slot.queue.length > 0 ? slot.queue.shift() : null;
+      }
+    } else if (slot.queue.length > 0) {
+      slot.active = slot.queue.shift();
+    }
+    syncActiveBannerToLegacyFields(state);
+  }
+
+  function setBossBanner(state, title, subtitle, tone, customDuration, customPriority) {
+    var boss = state && state.boss;
     if (!boss) {
       return;
     }
-    boss.bannerTitle = title;
-    boss.bannerSubtitle = subtitle;
-    boss.bannerTone = tone || 'spawn';
-    boss.bannerTimer = customDuration !== undefined ? customDuration : Game.CONFIG.BOSS.BANNER.DURATION;
+    var prio = customPriority !== undefined
+      ? customPriority
+      : ((tone === 'spawn' || tone === 'phase2') ? 3 : 1);
+    enqueueTopBanner(state, {
+      kind: 'boss',
+      title: title,
+      subtitle: subtitle,
+      tone: tone || 'spawn',
+      duration: customDuration !== undefined ? customDuration : Game.CONFIG.BOSS.BANNER.DURATION,
+      priority: prio
+    });
+  }
+
+  // ---- v2.25 P0-2：Boss 斩杀瞬间彻底清空该 Boss 全部冲锋红线、环爆预警、弹幕与召唤影卫预警 ----
+  function clearAllBossDangerOnDeath(bossEntity, state) {
+    if (bossEntity) {
+      bossEntity.aiState = AI_STATE.CHASE;
+      bossEntity.aiTimer = 0;
+      bossEntity.telegraphProgress = 0;
+      bossEntity.telegraphStartX = 0;
+      bossEntity.telegraphStartY = 0;
+      bossEntity.telegraphEndX = 0;
+      bossEntity.telegraphEndY = 0;
+      bossEntity.ringNovaCooldown = 0;
+      bossEntity.ringNovaProgress = 0;
+      bossEntity.ringNovaRadius = 0;
+    }
+    clearBossProjectiles();
+    if (enemyPool && enemyPool.activeCount > 0) {
+      var eItems = enemyPool.items;
+      for (var i = enemyPool.activeCount - 1; i >= 0; i--) {
+        var e = eItems[i];
+        if (!e || !e.active || e === bossEntity) continue;
+        if (e.isBossMinion) {
+          spawnSparkBurst(e.x, e.y, 4, '#FF84B2', 70, 170);
+          enemyPool.release(e);
+          continue;
+        }
+        if (e.aiState === AI_STATE.WINDUP || e.aiState === AI_STATE.RING_NOVA_WINDUP || e.aiState === AI_STATE.DASH) {
+          e.aiState = AI_STATE.CHASE;
+          e.aiTimer = 0;
+          e.telegraphProgress = 0;
+          e.telegraphStartX = 0;
+          e.telegraphStartY = 0;
+          e.telegraphEndX = 0;
+          e.telegraphEndY = 0;
+          e.ringNovaProgress = 0;
+        }
+      }
+    }
+    if (state && state.boss) {
+      state.boss.telegraphsClearedAtDeath = true;
+      state.boss.deathElapsed = (state && state.elapsedTime) || 0;
+      state.boss.postDeathRedTelegraphFrames = 0;
+      state.boss.lastFrameTelegraphCount = 0;
+    }
   }
 
   function countNormalEnemies() {
@@ -2265,6 +2490,8 @@
     bossEntity.exposeTimer = 0;
     bossEntity.speed = bossCfg.SPEED_P2;
     bossEntity.chargeCooldown = Math.min(bossEntity.chargeCooldown || 1.2, 0.9);
+    bossEntity.ringNovaCooldown = (bossCfg.RING_NOVA && bossCfg.RING_NOVA.INITIAL_COOLDOWN) || 2.0;
+    bossEntity.ringNovaProgress = 0;
     logBossPhase(state, 'phase2_50pct', 'roarArmor=' + bossEntity.phase2ArmorTimer + 's');
 
     triggerScreenShake(state, shakeCfg.BOSS_PHASE2_INTENSITY, shakeCfg.BOSS_PHASE2_DURATION);
@@ -2327,6 +2554,17 @@
     state.boss.visibleRatio = 1;
     state.boss.edgeArrowVisible = false;
     state.boss.edgeArrowFrames = 0;
+    state.boss.p1Charges = 0;
+    state.boss.p1Barrages = 0;
+    state.boss.p2Charges = 0;
+    state.boss.p2Barrages = 0;
+    state.boss.p2RingNovas = 0;
+    state.boss.p1SkillCycles = 0;
+    state.boss.p2SkillCycles = 0;
+    state.boss.telegraphsClearedAtDeath = false;
+    state.boss.deathElapsed = -1;
+    state.boss.postDeathRedTelegraphFrames = 0;
+    state.boss.lastFrameTelegraphCount = 0;
     state.boss.phaseLog = [];
     logBossPhase(
       state,
@@ -2335,10 +2573,26 @@
       ' scale=' + state.boss.baseMaxHp + '->' + state.boss.maxHp + '(cap=' + state.boss.hpCap + ')'
     );
 
-    // Boss 登场护航：移动端提前启用 1 档降载保帧，并对低血玩家保底回复（最高回至 78%，防满血溢出）
+    // Boss 登场护航：移动端提前启用 1 档降载保帧（记录明确原因，桌面绝不误降），并对低血玩家温和托底
     var guardCfgB = Game.CONFIG.PERF_GUARD || {};
     if (state.perf && state.perf.isMobile && guardCfgB.MOBILE_BOSS_AUTO_TIER1) {
-      state.perf.lowPerfMode = true;
+      if (!state.perf.lowPerfMode) {
+        state.perf.lowPerfMode = true;
+        state.perf.degradeTier = Math.max(state.perf.degradeTier || 0, 1);
+        state.perf.degradeReason = 'mobile_boss_preload';
+        if (Array.isArray(state.perf.degradeHistory)) {
+          state.perf.degradeHistory.push({
+            time: Math.round((state.elapsedTime || 0) * 10) / 10,
+            fromTier: 0,
+            toTier: 1,
+            reason: 'mobile_boss_preload',
+            fps: state.perf.currentFps || 60,
+            p95Ms: Math.round((state.perf.p95FrameMs || 16.7) * 10) / 10,
+            consecutiveFrames: 0,
+            isMobile: true
+          });
+        }
+      }
       lowPerfMode = true;
       if (state.debug) state.debug.lowPerfMode = true;
     }
@@ -2565,6 +2819,8 @@
       }
 
       if (isBoss) {
+        // v2.25 P0-2：Boss hp<=0 瞬间立刻清除自身冲锋红线/环爆预警、全部 Boss 弹幕与召唤影卫预警（0 帧残留）
+        clearAllBossDangerOnDeath(enemy, state);
         logBossPhase(state, 'defeated', 'kills=' + state.combat.killCount);
         var bossCfg = cfg.BOSS;
         var shakeCfg = cfg.CAMERA.SHAKE;
@@ -2726,8 +2982,10 @@
       var playerHpRatio = state.player && state.player.maxHp > 0
         ? state.player.hp / state.player.maxHp
         : 1;
+      var bossFightActiveHeal = !!(state.boss && state.boss.active && !state.boss.defeated);
       if (
         !isBoss &&
+        !bossFightActiveHeal &&
         wasElite &&
         fishCfg &&
         fishCfg.ENABLED &&
@@ -2739,6 +2997,7 @@
         lowHpFishCooldown = fishCfg.PITY_COOLDOWN_SECONDS || 14;
       } else if (
         !isBoss &&
+        !bossFightActiveHeal &&
         fishCfg &&
         fishCfg.ENABLED &&
         playerHpRatio < fishCfg.HP_RATIO_THRESHOLD &&
@@ -2751,19 +3010,27 @@
         lowHpFishCooldown = fishCfg.PITY_COOLDOWN_SECONDS || 14;
       } else if (
         !isBoss &&
+        !bossFightActiveHeal &&
         fishCfg &&
         fishCfg.ENABLED &&
         fishCfg.PITY_ENABLED &&
-        state.elapsedTime >= (fishCfg.PITY_START_ELAPSED || 45) &&
-        playerHpRatio < (fishCfg.PITY_HP_RATIO_THRESHOLD || 0.55) &&
+        state.elapsedTime >= (fishCfg.PITY_START_ELAPSED || 24) &&
+        playerHpRatio < (
+          state.elapsedTime < (fishCfg.EARLY_PITY_END_ELAPSED || 48)
+            ? (fishCfg.EARLY_PITY_HP_RATIO_THRESHOLD || 0.68)
+            : (fishCfg.PITY_HP_RATIO_THRESHOLD || 0.55)
+        ) &&
         lowHpFishCooldown <= 0
       ) {
         lowHpKillPity += 1;
-        if (lowHpKillPity >= (fishCfg.PITY_KILLS_REQUIRED || 28)) {
+        var pityReq = state.elapsedTime < (fishCfg.EARLY_PITY_END_ELAPSED || 48)
+          ? Math.max(10, Math.round((fishCfg.PITY_KILLS_REQUIRED || 22) * 0.6))
+          : (fishCfg.PITY_KILLS_REQUIRED || 22);
+        if (lowHpKillPity >= pityReq) {
           spawnPotion(deathX, deathY, { kind: 'fish', healAmount: fishCfg.HEAL_AMOUNT });
           droppedHeal = true;
           lowHpKillPity = 0;
-          lowHpFishCooldown = fishCfg.PITY_COOLDOWN_SECONDS || 14;
+          lowHpFishCooldown = fishCfg.PITY_COOLDOWN_SECONDS || 11;
         }
       }
 
@@ -3025,16 +3292,41 @@
     return out;
   }
 
-  // ---- v2.4 武器羁绊共鸣检测与激活演出 ----
+  // ---- v2.25 武器羁绊共鸣检测与激活演出（首共鸣双 Lv.3 即激活；第二共鸣需双 Lv.4 配方凑齐且 Boss 前才解锁） ----
+  function countActiveSynergies(state) {
+    var synCfg = Game.CONFIG.SYNERGIES;
+    if (!synCfg || !synCfg.ORDER || !state || !state.synergies) return 0;
+    var cnt = 0;
+    for (var i = 0; i < synCfg.ORDER.length; i++) {
+      if (state.synergies[synCfg.ORDER[i]]) cnt += 1;
+    }
+    return cnt;
+  }
+
+  function isSecondSynergyWindowOpen(state) {
+    var synCfg = Game.CONFIG.SYNERGIES || {};
+    if (!synCfg.SECOND_REQUIRE_PREBOSS) return true;
+    var matchDur = (Game.CONFIG.SPAWN && Game.CONFIG.SPAWN.MATCH_DURATION) || 180;
+    var unlockRem = synCfg.SECOND_UNLOCK_REMAINING_SECONDS !== undefined ? synCfg.SECOND_UNLOCK_REMAINING_SECONDS : 45;
+    var elapsed = (state && state.elapsedTime) || 0;
+    var bossSpawned = !!(state && state.boss && state.boss.spawned);
+    return bossSpawned || elapsed >= (matchDur - unlockRem);
+  }
+
   function checkWeaponSynergies(state) {
     var synCfg = Game.CONFIG.SYNERGIES;
     if (!synCfg || !synCfg.ENABLED || !state || !state.weapons) {
       return;
     }
     if (!state.synergies) {
-      state.synergies = { stormFlame: false, frostBlade: false };
+      state.synergies = { stormFlame: false, frostBlade: false, bladeChakram: false, starLotus: false };
     }
     var order = synCfg.ORDER || [];
+    var activeCount = countActiveSynergies(state);
+    var firstMinLv = synCfg.FIRST_MIN_LEVEL || 3;
+    var secondMinLv = synCfg.SECOND_MIN_LEVEL || 4;
+    var secondWindowOpen = isSecondSynergyWindowOpen(state);
+
     for (var i = 0; i < order.length; i++) {
       var key = order[i];
       if (state.synergies[key]) {
@@ -3042,16 +3334,21 @@
       }
       var spec = synCfg[key];
       if (!spec || !spec.weapons) continue;
-      var minLv = spec.minLevel || 3;
+      // 已有 >=1 个共鸣时，第二共鸣必须配方双 Lv.4+ 凑齐且到达 Boss 前解锁窗口
+      if (activeCount >= 1 && !secondWindowOpen) {
+        continue;
+      }
+      var reqLv = activeCount >= 1 ? Math.max(spec.minLevel || firstMinLv, secondMinLv) : (spec.minLevel || firstMinLv);
       var met = true;
       for (var w = 0; w < spec.weapons.length; w++) {
-        if ((state.weapons[spec.weapons[w]] || 0) < minLv) {
+        if ((state.weapons[spec.weapons[w]] || 0) < reqLv) {
           met = false;
           break;
         }
       }
       if (met) {
         state.synergies[key] = true;
+        activeCount += 1;
         if (state.player) {
           spawnGroundEffect('evolutionWave', state.player.x, state.player.y, 175, 0.48, true);
           spawnStarSparkBurst(state.player.x, state.player.y, 12, spec.accentColor || '#FFD859');
@@ -3059,15 +3356,14 @@
         if (Game.Audio && Game.Audio.playLevelUp) {
           Game.Audio.playLevelUp();
         }
-        if (state.boss && state.boss.bannerTimer <= 0) {
-          setBossBanner(
-            state,
-            (spec.badgeText || spec.name) + ' 已激活！',
-            spec.desc || '',
-            'warning',
-            synCfg.BANNER_DURATION || 2.8
-          );
-        }
+        setBossBanner(
+          state,
+          (spec.badgeText || spec.name) + ' 已激活！',
+          spec.desc || '',
+          'warning',
+          synCfg.BANNER_DURATION || 2.8,
+          1
+        );
       }
     }
   }
@@ -5726,6 +6022,7 @@
           e.aiState = AI_STATE.CHASE;
           e.aiTimer = 0;
           e.telegraphProgress = 0;
+          e.ringNovaProgress = 0;
           e.chargeCooldown = Math.max(e.chargeCooldown || 0, bossPostCd);
         }
         if (distSq < bossSafeDist * bossSafeDist) {
@@ -5895,7 +6192,9 @@
       var sepResist = isBoss ? sepCfg.BOSS_RESIST_SCALE : 1;
 
       if (isBoss) {
-        // 关底 Boss AI：稳步追击 + 周期性远程暗影弹幕（P1 扇形 / P2 含轻追踪矢）+ 蓄力红线高速冲锋
+        // 关底 Boss AI：稳步追击 + 周期性远程暗影弹幕（P1 扇形 / P2 含轻追踪矢）+ 蓄力红线冲锋 + 二阶段暗影环爆
+        var isP2BossAI = e.bossPhase >= 2 || !!(state.boss && state.boss.phase >= 2);
+        var ringNovaCfg = bossCfg.RING_NOVA;
         if (e.aiState === AI_STATE.CHASE) {
           moveVx = dirPX * e.speed * speedMult;
           moveVy = dirPY * e.speed * speedMult;
@@ -5904,20 +6203,44 @@
             e.chargeCooldown -= dt;
           }
           if (e.barrageCooldown === undefined) {
-            e.barrageCooldown = (bossCfg.PROJECTILES && bossCfg.PROJECTILES.INITIAL_COOLDOWN) || 2.6;
+            e.barrageCooldown = (bossCfg.PROJECTILES && bossCfg.PROJECTILES.INITIAL_COOLDOWN) || 2.8;
           }
           if (e.barrageCooldown > 0) {
             e.barrageCooldown -= dt;
           }
+          if (isP2BossAI && ringNovaCfg && ringNovaCfg.ENABLED) {
+            if (e.ringNovaCooldown === undefined || e.ringNovaCooldown <= 0) {
+              if (e.ringNovaCooldown === undefined) e.ringNovaCooldown = ringNovaCfg.INITIAL_COOLDOWN || 2.0;
+            }
+            if (e.ringNovaCooldown > 0) {
+              e.ringNovaCooldown -= dt;
+            }
+          }
           if (e.barrageCooldown <= 0 && bossCfg.PROJECTILES && bossCfg.PROJECTILES.ENABLED) {
             spawnBossVolley(e, state);
-            var isP2Bar = e.bossPhase >= 2 || !!(state.boss && state.boss.phase >= 2);
-            e.barrageCooldown = isP2Bar
-              ? (bossCfg.PROJECTILES.COOLDOWN_P2 || 3.0)
-              : (bossCfg.PROJECTILES.COOLDOWN_P1 || 3.8);
+            if (state.boss) {
+              if (isP2BossAI) {
+                state.boss.p2Barrages = (state.boss.p2Barrages || 0) + 1;
+                state.boss.p2SkillCycles = (state.boss.p2Charges || 0) + (state.boss.p2Barrages || 0) + (state.boss.p2RingNovas || 0);
+              } else {
+                state.boss.p1Barrages = (state.boss.p1Barrages || 0) + 1;
+                state.boss.p1SkillCycles = (state.boss.p1Charges || 0) + (state.boss.p1Barrages || 0);
+              }
+            }
+            e.barrageCooldown = isP2BossAI
+              ? (bossCfg.PROJECTILES.COOLDOWN_P2 || 3.6)
+              : (bossCfg.PROJECTILES.COOLDOWN_P1 || 4.1);
           }
 
-          if (
+          if (isP2BossAI && ringNovaCfg && ringNovaCfg.ENABLED && e.ringNovaCooldown <= 0 && distP <= 320) {
+            e.aiState = AI_STATE.RING_NOVA_WINDUP;
+            e.aiTimer = ringNovaCfg.WINDUP_DURATION || 1.05;
+            e.ringNovaProgress = 0;
+            e.ringNovaRadius = ringNovaCfg.RADIUS || 146;
+            e.telegraphProgress = 0;
+            moveVx = 0;
+            moveVy = 0;
+          } else if (
             e.chargeCooldown <= 0 &&
             distSqP >= bossTriggerMinSq &&
             distSqP <= bossTriggerMaxSq &&
@@ -5935,12 +6258,28 @@
             moveVx = 0;
             moveVy = 0;
           }
+        } else if (e.aiState === AI_STATE.RING_NOVA_WINDUP) {
+          e.aiTimer -= dt;
+          var rnDur = (ringNovaCfg && ringNovaCfg.WINDUP_DURATION) || 1.05;
+          e.ringNovaProgress = rnDur > 0 ? Math.min(1, 1 - Math.max(0, e.aiTimer) / rnDur) : 1;
+          e.telegraphProgress = e.ringNovaProgress;
+          moveVx = 0;
+          moveVy = 0;
+          if (e.aiTimer <= 0) {
+            e.aiState = AI_STATE.CHASE;
+            e.aiTimer = 0;
+            e.ringNovaProgress = 0;
+            e.telegraphProgress = 0;
+            e.ringNovaCooldown = (ringNovaCfg && ringNovaCfg.COOLDOWN) || 6.8;
+            e.chargeCooldown = Math.max(e.chargeCooldown || 0, 1.4);
+            triggerBossRingNovaBurst(e, state);
+          }
         } else if (e.aiState === AI_STATE.WINDUP) {
           e.aiTimer -= dt;
           var bWindupDur = bossChargeCfg.WINDUP_DURATION;
           e.telegraphProgress = bWindupDur > 0 ? Math.min(1, 1 - Math.max(0, e.aiTimer) / bWindupDur) : 1;
-          // v2.16 P1-2：蓄力前 42% 温和追踪主角位置，后 58% 锁定红线保留公平走位空间
-          var trackCut = bossChargeCfg.TRACK_PLAYER_UNTIL_PROGRESS || 0.42;
+          // v2.16 P1-2：蓄力前 34% 温和追踪主角位置，后 66% 锁定红线保留公平走位空间
+          var trackCut = bossChargeCfg.TRACK_PLAYER_UNTIL_PROGRESS || 0.34;
           if (e.telegraphProgress < trackCut && distP > 10) {
             var trackBlend = Math.min(1, dt * 4.8);
             var nxD = e.chargeDirX + (dirPX - e.chargeDirX) * trackBlend;
@@ -5958,6 +6297,15 @@
             e.aiState = AI_STATE.DASH;
             e.aiTimer = bossChargeCfg.DASH_DURATION;
             e.telegraphProgress = 0;
+            if (state.boss) {
+              if (isP2BossAI) {
+                state.boss.p2Charges = (state.boss.p2Charges || 0) + 1;
+                state.boss.p2SkillCycles = (state.boss.p2Charges || 0) + (state.boss.p2Barrages || 0) + (state.boss.p2RingNovas || 0);
+              } else {
+                state.boss.p1Charges = (state.boss.p1Charges || 0) + 1;
+                state.boss.p1SkillCycles = (state.boss.p1Charges || 0) + (state.boss.p1Barrages || 0);
+              }
+            }
           }
         } else {
           e.aiTimer -= dt;
@@ -6009,7 +6357,14 @@
           }
         }
       } else if (e.type === 'charger') {
-        if (e.aiState === AI_STATE.CHASE) {
+        if (state.boss && state.boss.defeated) {
+          // v2.25 P0-2：Boss 斩杀庆祝期内彻底禁止任何冲锋怪发起或保留红线预警
+          e.aiState = AI_STATE.CHASE;
+          e.aiTimer = 0;
+          e.telegraphProgress = 0;
+          moveVx = dirPX * e.speed * speedMult * 0.4;
+          moveVy = dirPY * e.speed * speedMult * 0.4;
+        } else if (e.aiState === AI_STATE.CHASE) {
           moveVx = dirPX * e.speed * speedMult;
           moveVy = dirPY * e.speed * speedMult;
 
@@ -6297,26 +6652,24 @@
       }
     }
 
-    if (state.boss) {
-      if (state.boss.bannerTimer > 0) {
-        state.boss.bannerTimer -= dt;
-        if (state.boss.bannerTimer < 0) state.boss.bannerTimer = 0;
-      }
-      if (state.boss.defeated && state.boss.victoryDelayTimer > 0) {
-        state.boss.victoryDelayTimer -= dt;
-        if (state.boss.victoryDelayTimer < 0) state.boss.victoryDelayTimer = 0;
-      }
+    // v2.25 P1-1：统一顶部单槽横幅队列步进（Boss / 进化 / 精英 / 共鸣 / 连斩严格互斥）
+    tickTopBannerQueue(dt, state);
+    if (state.boss && state.boss.defeated && state.boss.victoryDelayTimer > 0) {
+      state.boss.victoryDelayTimer -= dt;
+      if (state.boss.victoryDelayTimer < 0) state.boss.victoryDelayTimer = 0;
     }
 
     if (state.evolution) {
-      if (state.evolution.bannerTimer > 0) {
-        state.evolution.bannerTimer -= dt;
-        if (state.evolution.bannerTimer < 0) state.evolution.bannerTimer = 0;
-      }
       if (state.evolution.transitionTimer > 0) {
         state.evolution.transitionTimer -= dt;
         if (state.evolution.transitionTimer < 0) state.evolution.transitionTimer = 0;
       }
+    }
+
+    // v2.25 P0-3：若玩家提前凑齐第二共鸣配方，进入 Boss 前解锁窗口时自动触发检测
+    if (state && !state._secondSynWindowChecked && isSecondSynergyWindowOpen(state)) {
+      state._secondSynWindowChecked = true;
+      checkWeaponSynergies(state);
     }
 
     if (state.camera && state.camera.shakeTimer > 0) {
@@ -6511,36 +6864,45 @@
         basePriority += isUnlock ? -dilutionPenalty : ownedBonus;
       }
 
-      // v2.5 构筑协同可见：在武器卡上明确提示所属羁绊及「还差几件 / 还差几级 / 本次直接激活」
+      // v2.25 P1-3：在武器卡上明示距所属共鸣具体差哪张卡/差几级及第二共鸣 Boss 前解锁门槛
       var synTag = '';
       var synReady = false;
       var synCfg = cfg.SYNERGIES;
       if (synCfg && synCfg.ENABLED && synCfg.ORDER) {
+        var actSynCntNow = countActiveSynergies(state);
+        var secWinOpenNow = isSecondSynergyWindowOpen(state);
         for (var si = 0; si < synCfg.ORDER.length; si++) {
           var sKey = synCfg.ORDER[si];
           var sSpec = synCfg[sKey];
           if (!sSpec || !sSpec.weapons || sSpec.weapons.indexOf(wKey) === -1) continue;
           var partnerKey = sSpec.weapons[0] === wKey ? sSpec.weapons[1] : sSpec.weapons[0];
           var partnerSpec = wCfg[partnerKey] || {};
-          var partnerName = partnerSpec.shortName || partnerSpec.name || partnerKey;
+          var partnerName = partnerSpec.name || partnerSpec.shortName || partnerKey;
+          var selfName = wSpec.name || wSpec.shortName || wKey;
           var partnerLv = (state.weapons && state.weapons[partnerKey]) || 0;
-          var reqLv = sSpec.minLevel || 3;
+          var isSecondGate = actSynCntNow >= 1;
+          var reqLv = isSecondGate
+            ? Math.max(sSpec.minLevel || 3, synCfg.SECOND_MIN_LEVEL || 4)
+            : (sSpec.minLevel || 3);
           var alreadyActive = !!(state.synergies && state.synergies[sKey]);
           if (alreadyActive) {
-            synTag = '⚡ 【' + sSpec.name + '】已成型 · 协同增伤中';
+            synTag = '⚡ 【' + sSpec.name + '】已共鸣 · 协同增伤中';
           } else if (nextLv >= reqLv && partnerLv >= reqLv) {
-            synTag = '✨ 选此立即成型【' + sSpec.name + '】！';
-            synReady = true;
-            basePriority += 14;
+            if (isSecondGate && !secWinOpenNow) {
+              synTag = '⏳ 第二共鸣【' + sSpec.name + '】配方凑齐 · Boss前(最后45s)解锁';
+            } else {
+              synTag = '✨ 选此立即激活【' + sSpec.name + '】！';
+              synReady = true;
+              basePriority += 14;
+            }
           } else if (partnerLv === 0) {
-            var piecesNeed = curLv === 0 ? 2 : 1;
-            synTag = '🔗 共鸣路线【' + sSpec.name + '】差 ' + piecesNeed + ' 张成型 → 下步解锁【' + partnerName + '】';
+            synTag = '🔗 距【' + sSpec.name + '】差：【' + partnerName + '】(未解锁)' + (isSecondGate ? ' · 需双Lv.' + reqLv : '');
+          } else if (nextLv < reqLv && partnerLv < reqLv) {
+            synTag = '🔗 距【' + sSpec.name + '】差：【' + selfName + '】Lv.' + nextLv + '→' + reqLv + ' + 【' + partnerName + '】Lv.' + partnerLv + '→' + reqLv;
           } else if (nextLv < reqLv) {
-            var missAfter = Math.max(0, reqLv - nextLv) + Math.max(0, reqLv - partnerLv);
-            var selfShort = wSpec.shortName || wSpec.name || wKey;
-            synTag = '🔗 共鸣路线【' + sSpec.name + '】选后差 ' + missAfter + ' 级 → 下步升【' + selfShort + '】Lv.' + nextLv + '→' + reqLv + ' 成型';
+            synTag = '🔗 距【' + sSpec.name + '】差：【' + selfName + '】再升 ' + (reqLv - nextLv) + ' 级(至Lv.' + reqLv + ')';
           } else {
-            synTag = '🔗 共鸣路线【' + sSpec.name + '】本件已达标 → 下步升【' + partnerName + '】Lv.' + partnerLv + '→' + reqLv + ' 成型';
+            synTag = '🔗 距【' + sSpec.name + '】差：【' + partnerName + '】Lv.' + partnerLv + '→' + reqLv + (isSecondGate && !secWinOpenNow ? '(Boss前解锁)' : '');
           }
           break;
         }
@@ -7127,6 +7489,8 @@
           state.evolution.transitionTimer = 0;
         }
         state.synergies = { stormFlame: false, frostBlade: false, bladeChakram: false, starLotus: false };
+        state._secondSynWindowChecked = false;
+        state.bannerSlot = { active: null, queue: [] };
         state.eliteWaves = { triggeredMask: 0, bossEscortSpawned: false, hsSupplyMask: 0 };
         if (state.combat) {
           state.combat.bossReinforceTimer = undefined;
@@ -7243,10 +7607,22 @@
       for (var i = 0; i < count; i++) {
         var picks = rollUpgradeChoices(state, { source: 'levelup' });
         if (!picks || picks.length === 0) break;
-        picks.sort(function (a, b) { return (b._tierPriority || 0) - (a._tierPriority || 0); });
-        var best = picks[0];
-        applyUpgradeChoice(state, best);
-        applied.push(best.name || best.key);
+        // v2.25 P0-3：按玩家当前已投资方向顺延自动强化（不替随机流派代打成全满武器，保留构筑策略分化）
+        var chosen = picks[0];
+        var bestScore = -999;
+        for (var pi = 0; pi < picks.length; pi++) {
+          var cand = picks[pi];
+          var curOwnedLv = cand._isWeapon
+            ? ((state.weapons && state.weapons[cand.key]) || 0)
+            : ((state.passives && state.passives[cand.key]) || 0);
+          var score = curOwnedLv * 12 + (cand._isOwnedUpgrade ? 8 : 0) + Math.random() * 14;
+          if (score > bestScore) {
+            bestScore = score;
+            chosen = cand;
+          }
+        }
+        applyUpgradeChoice(state, chosen);
+        applied.push(chosen.name || chosen.key);
       }
       if (applied.length > 0 && state && state.player) {
         spawnFloatingText(
@@ -7267,10 +7643,22 @@
       for (var i = 0; i < n; i++) {
         var picks = rollUpgradeChoices(state, { source: src });
         if (!picks || picks.length === 0) break;
-        picks.sort(function (a, b) { return (b._tierPriority || 0) - (a._tierPriority || 0); });
-        var best = picks[0];
-        applyUpgradeChoice(state, best);
-        applied.push((best.name || best.key) + (best.levelText ? ' ' + best.levelText : ''));
+        // 追随玩家当前投资偏好（不越俎代庖帮随机选卡强行拉满武器）
+        var chosen = picks[0];
+        var bestScore = -999;
+        for (var pi = 0; pi < picks.length; pi++) {
+          var cand = picks[pi];
+          var curOwnedLv = cand._isWeapon
+            ? ((state.weapons && state.weapons[cand.key]) || 0)
+            : ((state.passives && state.passives[cand.key]) || 0);
+          var score = curOwnedLv * 10 + Math.random() * 18;
+          if (score > bestScore) {
+            bestScore = score;
+            chosen = cand;
+          }
+        }
+        applyUpgradeChoice(state, chosen);
+        applied.push((chosen.name || chosen.key) + (chosen.levelText ? ' ' + chosen.levelText : ''));
       }
       if (applied.length > 0 && state && state.player) {
         var label = applied.length === 1 ? ('⚡ 自动强化：' + applied[0]) : ('⚡ 自动连升 ×' + applied.length);
@@ -7278,6 +7666,10 @@
       }
       return applied;
     },
+    enqueueTopBanner: enqueueTopBanner,
+    clearAllBossDangerOnDeath: clearAllBossDangerOnDeath,
+    countActiveSynergies: countActiveSynergies,
+    isSecondSynergyWindowOpen: isSecondSynergyWindowOpen,
     getUpgradePoolAudit: function (state) {
       var p = (state && state.progression) || {};
       return {
