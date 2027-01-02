@@ -10,11 +10,11 @@
   <link rel="preload" as="image" href="assets/sprites/cat_lv1.png">
   <link rel="preload" as="image" href="assets/maps/lobby_bg.jpg">
   <link rel="preload" as="image" href="assets/portraits/boss_shadow.jpg">
-  <link rel="stylesheet" href="style.css?v=2.19.2">
+  <link rel="stylesheet" href="style.css?v=2.20.0">
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame" data-version="2.19">
+    <div id="game-frame" data-version="2.20">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -144,25 +144,25 @@
 
       <!-- 一次性极简新手引导：3) 首次大招就绪小气泡提示（8 秒自动淡出销毁，点击大招同样立即消失） -->
       <div id="onboarding-ult-bubble" class="onboarding-ult-bubble is-hidden" aria-live="polite">
-        <span>点此释放激光 · 边走位边扫射击退！</span>
+        <span>点此释放大招 · 范围清怪击退 + 1.85 秒无敌！</span>
       </div>
 
-      <!-- 右下角手动大招按钮「哈气清波」（支持点击/触屏/空格键；冷却期间隐藏中文标题，仅显示大号秒数 + 环形进度圈） -->
-      <button id="btn-ultimate" class="is-ready" type="button" aria-label="哈气清波">
+      <!-- 右下角手动大招按钮（v2.20：名称/图标/配色随已穿戴皮肤与 Lv.15 战神终阶同步切换；冷却期间隐藏标题，仅显示大号秒数 + 环形进度圈） -->
+      <button id="btn-ultimate" class="is-ready" type="button" aria-label="哈气清波" data-ult-style="default">
         <span class="ult-ring"></span>
         <svg class="ult-cd-svg" viewBox="0 0 72 72" aria-hidden="true">
           <circle class="ult-cd-ring-bg" cx="36" cy="36" r="32"></circle>
           <circle id="ult-cd-ring-fg" class="ult-cd-ring-fg" cx="36" cy="36" r="32"></circle>
         </svg>
         <span class="ult-content">
-          <span class="ult-icon" aria-hidden="true">
+          <span id="ult-icon" class="ult-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
               <circle cx="12" cy="12" r="3.2" fill="currentColor"/>
               <circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="4 3"/>
               <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
             </svg>
           </span>
-          <span class="ult-title">哈气清波</span>
+          <span id="ult-title" class="ult-title">哈气清波</span>
           <span id="ult-key-hint" class="ult-hint">SPACE</span>
         </span>
         <span id="ult-cd-mask" class="ult-cd-mask"></span>
@@ -189,7 +189,7 @@
 
           <div class="lobby-hero-stage">
             <div class="lobby-title-block">
-              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.19.2</span></span>
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.20.0</span></span>
               <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
               <div id="lobby-subtitle" class="lobby-subtitle">约 3 分钟一局 · 02:30 迎战关底 Boss</div>
             </div>
@@ -544,14 +544,14 @@
   </div>
 
   <!-- 按依赖顺序以传统 script 标签加载，确保双击 file:// 无跨域报错（带版本号参数防线上 CDN/浏览器旧缓存） -->
-  <script src="js/config.js?v=2.19.2"></script>
-  <script src="js/pool_grid.js?v=2.19.2"></script>
-  <script src="js/audio.js?v=2.19.2"></script>
-  <script src="js/input.js?v=2.19.2"></script>
-  <script src="js/combat.js?v=2.19.2"></script>
-  <script src="js/character_rig.js?v=2.19.2"></script>
-  <script src="js/renderer.js?v=2.19.2"></script>
-  <script src="js/ui.js?v=2.19.2"></script>
-  <script src="js/main.js?v=2.19.2"></script>
+  <script src="js/config.js?v=2.20.0"></script>
+  <script src="js/pool_grid.js?v=2.20.0"></script>
+  <script src="js/audio.js?v=2.20.0"></script>
+  <script src="js/input.js?v=2.20.0"></script>
+  <script src="js/combat.js?v=2.20.0"></script>
+  <script src="js/character_rig.js?v=2.20.0"></script>
+  <script src="js/renderer.js?v=2.20.0"></script>
+  <script src="js/ui.js?v=2.20.0"></script>
+  <script src="js/main.js?v=2.20.0"></script>
 </body>
 </html>

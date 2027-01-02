@@ -138,6 +138,8 @@
   var skillBarEl = null;
   var passiveBarEl = null;
   var ultBtnEl = null;
+  var ultIconEl = null;
+  var ultTitleEl = null;
   var ultMaskEl = null;
   var ultCdRingFgEl = null;
   var ultCdTextEl = null;
@@ -267,6 +269,7 @@
   var lastUltReady = null;
   var lastUltText = '';
   var lastUltPct = -1;
+  var lastUltSkinSig = '';
   var lastBossVisible = null;
   var lastBossName = '';
   var lastBossPhase = -1;
@@ -538,6 +541,7 @@
     lastUltReady = null;
     lastUltText = '';
     lastUltPct = -1;
+    lastUltSkinSig = '';
     lastBossVisible = null;
     lastBossName = '';
     lastBossPhase = -1;
@@ -945,12 +949,78 @@
     }
   }
 
+  function buildUltimateIconSvg(ultStyle) {
+    if (ultStyle === 'assassin') {
+      return '<svg viewBox="0 0 24 24"><path d="M15.8 3.6A8.6 8.6 0 1 0 20.4 16a6.8 6.8 0 1 1-4.6-12.4Z" fill="currentColor" opacity="0.9"/><path d="M12 6.5l1.6 3.9 3.9 1.6-3.9 1.6-1.6 3.9-1.6-3.9-3.9-1.6 3.9-1.6Z" fill="#ffffff"/></svg>';
+    }
+    if (ultStyle === 'chef') {
+      return '<svg viewBox="0 0 24 24"><path d="M7.5 8.5c0-1.6 1.2-2.6 2-3.4M12 7.5c0-1.8 1.2-2.8 2-3.8M16.5 8.5c0-1.6 1-2.4 1.8-3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.5 14.5h15a7.5 7.5 0 0 0-15 0Z" fill="currentColor" opacity="0.92"/><rect x="9.6" y="9.2" width="4.8" height="2" rx="1" fill="#ffffff"/><path d="M3.5 17.5h17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    }
+    if (ultStyle === 'fortune') {
+      return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2.1"/><circle cx="12" cy="12" r="6.2" fill="currentColor" opacity="0.28"/><rect x="9.3" y="9.3" width="5.4" height="5.4" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+    }
+    if (ultStyle === 'astro') {
+      return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6" fill="currentColor"/><ellipse cx="12" cy="12" rx="10.2" ry="4.2" transform="rotate(-24 12 12)" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18.5" cy="6.2" r="1.4" fill="#ffffff"/></svg>';
+    }
+    if (ultStyle === 'mecha') {
+      return '<svg viewBox="0 0 24 24"><polygon points="12,2.5 20.2,7.2 20.2,16.8 12,21.5 3.8,16.8 3.8,7.2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M13.2 6.8 8.8 12.6h3.2L10.8 17.4l4.6-6h-3.2Z" fill="currentColor"/></svg>';
+    }
+    if (ultStyle === 'taoist') {
+      return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 2.6a4.7 4.7 0 0 1 0 9.4 4.7 4.7 0 0 0 0 9.4A9.4 9.4 0 0 1 12 2.6Z" fill="currentColor" opacity="0.9"/><circle cx="12" cy="7.3" r="1.5" fill="#0e3b36"/><circle cx="12" cy="16.7" r="1.5" fill="currentColor"/></svg>';
+    }
+    return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="4 3"/><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+  }
+
   function renderUltimateButton(state) {
     if (!ultBtnEl) {
       return;
     }
 
     var ultCfg = Game.CONFIG.ULTIMATE;
+    var skin = getEquippedSkinSpecUi(state);
+    var uStyle = (skin && skin.ultStyle) || 'default';
+    var uName = (skin && skin.ultName) || ultCfg.NAME || '哈气清波';
+    var heroStage = (state.evolution && state.evolution.stageIndex) || 0;
+    var isLv15 = heroStage >= 3;
+    var skinSig = (skin ? skin.id : 'default') + '|' + uStyle + '|' + (isLv15 ? '15' : '0');
+
+    if (skinSig !== lastUltSkinSig) {
+      lastUltSkinSig = skinSig;
+      var variantMap = ultCfg.SKIN_VARIANTS || {};
+      var vSpec = variantMap[uStyle] || variantMap.default || {};
+      if (ultTitleEl) {
+        ultTitleEl.textContent = uName;
+      }
+      if (ultIconEl) {
+        ultIconEl.innerHTML = buildUltimateIconSvg(uStyle);
+      }
+      if (ultBtnEl.setAttribute) {
+        ultBtnEl.setAttribute('aria-label', uName);
+        ultBtnEl.setAttribute('data-ult-style', uStyle);
+        ultBtnEl.setAttribute('data-skin-id', skin ? skin.id : 'default');
+      }
+      ultBtnEl.classList.toggle('is-lv15', isLv15);
+      if (ultBtnEl.style && ultBtnEl.style.setProperty) {
+        if (vSpec.btnBorder) ultBtnEl.style.setProperty('--ult-border', vSpec.btnBorder);
+        if (vSpec.btnBg) ultBtnEl.style.setProperty('--ult-bg', vSpec.btnBg);
+        if (vSpec.btnGlow) ultBtnEl.style.setProperty('--ult-glow', vSpec.btnGlow);
+        if (vSpec.btnGlowStrong) ultBtnEl.style.setProperty('--ult-glow-strong', vSpec.btnGlowStrong);
+        if (vSpec.btnText) ultBtnEl.style.setProperty('--ult-text', vSpec.btnText);
+        if (vSpec.btnIcon) ultBtnEl.style.setProperty('--ult-icon', vSpec.btnIcon);
+        if (vSpec.btnRing) ultBtnEl.style.setProperty('--ult-ring', vSpec.btnRing);
+        if (vSpec.cdStroke) ultBtnEl.style.setProperty('--ult-cd-stroke', vSpec.cdStroke);
+      }
+      if (onboardingUltEl) {
+        var onbUltSpan = onboardingUltEl.querySelector ? onboardingUltEl.querySelector('span') : null;
+        var tipText = '点此释放「' + uName + '」· 范围清怪击退 + 1.85 秒无敌！';
+        if (onbUltSpan) {
+          onbUltSpan.textContent = tipText;
+        } else {
+          onboardingUltEl.textContent = tipText;
+        }
+      }
+    }
+
     var cd = state.ultimate.cooldownTimer;
     var isReady = cd <= 0;
 
@@ -1375,6 +1445,8 @@
       skillBarEl = document.getElementById('skill-bar');
       passiveBarEl = document.getElementById('passive-bar');
       ultBtnEl = document.getElementById('btn-ultimate');
+      ultIconEl = document.getElementById('ult-icon');
+      ultTitleEl = document.getElementById('ult-title');
       ultMaskEl = document.getElementById('ult-cd-mask');
       ultCdRingFgEl = document.getElementById('ult-cd-ring-fg');
       ultCdTextEl = document.getElementById('ult-cd-text');
@@ -1892,7 +1964,7 @@
                 '</div>' +
                 '<div class="shop-skin-evo-line">🔥 4阶成长：' + tierChainText + '</div>' +
                 wpnPreviewRow +
-                '<div class="shop-skin-ult-line">✨ 清波变体：' + (skin.ultLabel || '金色哈气清波') + '</div>' +
+                '<div class="shop-skin-ult-line">✨ 专属大招：' + (skin.ultLabel || '哈气清波 · 金色八芒星清波') + '（Lv.15 战神加华）</div>' +
               '</div>';
           }
           shopSkinsListEl.innerHTML = skHtml;

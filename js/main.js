@@ -2893,16 +2893,23 @@
       var curIdx = paidIds.indexOf(state.meta.equippedSkin);
       var nextId = paidIds[(curIdx + 1) % paidIds.length] || 'default';
       handleEquipShopSkin(nextId);
+      if (state.ultimate) {
+        state.ultimate.cooldownTimer = 0;
+      }
       if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded) {
         Game.CharacterRig.ensureSkinTierLoaded(nextId, 2);
         Game.CharacterRig.ensureSkinTierLoaded(nextId, 3);
       }
+      if (Game.UI) Game.UI.forceRefresh(state);
       return { ok: true, skinId: nextId };
     }
     if (action === 'lv10') {
       state.progression.level = 10;
       state.evolution.stageIndex = 1;
       state.player.hp = state.player.maxHp;
+      if (state.ultimate) {
+        state.ultimate.cooldownTimer = 0;
+      }
       if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded && state.meta.equippedSkin !== 'default') {
         Game.CharacterRig.ensureSkinTierLoaded(state.meta.equippedSkin, 2);
         Game.CharacterRig.ensureSkinTierLoaded(state.meta.equippedSkin, 3);
@@ -2921,6 +2928,9 @@
       }
       state.player.hp = state.player.maxHp;
       state.player.invulnTimer = Math.max(state.player.invulnTimer || 0, 4.0);
+      if (state.ultimate) {
+        state.ultimate.cooldownTimer = 0;
+      }
       if (Game.CharacterRig && Game.CharacterRig.ensureSkinTierLoaded && state.meta.equippedSkin !== 'default') {
         Game.CharacterRig.ensureSkinTierLoaded(state.meta.equippedSkin, 2);
         Game.CharacterRig.ensureSkinTierLoaded(state.meta.equippedSkin, 3);

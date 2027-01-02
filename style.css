@@ -456,8 +456,16 @@ body {
   text-shadow: none;
 }
 
-/* ---- 右下角手动大招按钮「哈气清波」（v2.13：与左下技能栏同步上移至底部安全区，防手势条误触与裁切） ---- */
+/* ---- 右下角手动大招按钮（v2.20：支持皮肤专属名称、图标、配色与 Lv.15 战神外圈光效；安全区防手势条误触） ---- */
 #btn-ultimate {
+  --ult-border: rgba(255, 224, 134, 0.9);
+  --ult-bg: radial-gradient(circle at 35% 30%, rgba(255, 198, 92, 0.55) 0%, rgba(196, 86, 22, 0.82) 72%, rgba(84, 30, 14, 0.92) 100%);
+  --ult-glow: rgba(255, 186, 72, 0.48);
+  --ult-glow-strong: rgba(255, 220, 118, 0.78);
+  --ult-text: #fff8e2;
+  --ult-icon: #fff4c6;
+  --ult-ring: rgba(255, 246, 206, 0.48);
+  --ult-cd-stroke: #76c9ff;
   position: absolute;
   right: 12px;
   bottom: 32px;
@@ -467,23 +475,34 @@ body {
   padding: 4px 0;
   border-radius: 50%;
   outline: none;
-  border: 2px solid rgba(255, 224, 134, 0.9);
-  background: radial-gradient(circle at 35% 30%, rgba(255, 198, 92, 0.55) 0%, rgba(196, 86, 22, 0.82) 72%, rgba(84, 30, 14, 0.92) 100%);
-  color: #fff8e2;
+  border: 2px solid var(--ult-border);
+  background: var(--ult-bg);
+  color: var(--ult-text);
   cursor: pointer;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 18px rgba(255, 186, 72, 0.48), 0 6px 16px rgba(0, 0, 0, 0.58);
+  box-shadow: 0 0 18px var(--ult-glow), 0 6px 16px rgba(0, 0, 0, 0.58);
   touch-action: manipulation;
   z-index: 12;
   pointer-events: auto;
-  transition: transform 0.1s ease, filter 0.16s ease, box-shadow 0.2s ease;
+  transition: transform 0.1s ease, filter 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 #btn-ultimate.is-ready {
   animation: ultPulse 1.8s ease-in-out infinite;
+}
+
+#btn-ultimate.is-ready.is-lv15 {
+  border-width: 2.5px;
+}
+
+#btn-ultimate.is-ready.is-lv15 .ult-ring {
+  inset: 2px;
+  border-width: 1.6px;
+  border-color: var(--ult-border);
+  opacity: 0.92;
 }
 
 #btn-ultimate.is-ready:active {
@@ -511,7 +530,7 @@ body {
   position: absolute;
   inset: 3px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 246, 206, 0.45);
+  border: 1px solid var(--ult-ring, rgba(255, 246, 206, 0.45));
   pointer-events: none;
 }
 
@@ -539,7 +558,7 @@ body {
 
 .ult-cd-ring-fg {
   fill: none;
-  stroke: #76c9ff;
+  stroke: var(--ult-cd-stroke, #76c9ff);
   stroke-width: 4.5;
   stroke-linecap: round;
   stroke-dasharray: 201.06;
@@ -560,7 +579,7 @@ body {
 .ult-icon {
   width: 20px;
   height: 20px;
-  color: #fff4c6;
+  color: var(--ult-icon, #fff4c6);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1462,10 +1481,10 @@ body {
 
 @keyframes ultPulse {
   0%, 100% {
-    box-shadow: 0 0 16px rgba(255, 196, 84, 0.45), 0 6px 16px rgba(0, 0, 0, 0.58);
+    box-shadow: 0 0 16px var(--ult-glow, rgba(255, 196, 84, 0.45)), 0 6px 16px rgba(0, 0, 0, 0.58);
   }
   50% {
-    box-shadow: 0 0 26px rgba(255, 220, 118, 0.78), 0 6px 16px rgba(0, 0, 0, 0.58);
+    box-shadow: 0 0 26px var(--ult-glow-strong, rgba(255, 220, 118, 0.78)), 0 6px 16px rgba(0, 0, 0, 0.58);
   }
 }
 

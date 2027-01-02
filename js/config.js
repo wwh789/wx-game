@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.19';
+  Game.VERSION = '2.20';
   Game.CONFIG = {
-    VERSION: '2.19',
-    FULL_VERSION: 'v2.19.2',
+    VERSION: '2.20',
+    FULL_VERSION: 'v2.20.0',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -533,7 +533,8 @@
           orbitStyle: 'default',
           orbitLabel: '仙侠光剑',
           ultStyle: 'default',
-          ultLabel: '金色哈气清波',
+          ultName: '哈气清波',
+          ultLabel: '哈气清波 · 金色八芒星清波',
           desc: '原版仙侠橘猫，4 阶形态随等级觉醒，配经典光剑与金色哈气清波',
           previewPath: 'assets/sprites/cat_lv1.png',
           stagePaths: [
@@ -557,7 +558,8 @@
           orbitLabel: '魔刃飞镖',
           weaponSheetPath: 'assets/sprites/wpn_shadow_assassin.png?v=2.19.2',
           ultStyle: 'assassin',
-          ultLabel: '暗红冲击波+飞镖残影',
+          ultName: '暗影血月',
+          ultLabel: '暗影血月 · 血月冲击波+魔刃飞镖齐射',
           desc: '纯黑短毛配红围巾与背刃；环绕苦无暗红刃光、脚底暗红光环、暗红清波',
           previewPath: 'assets/sprites/skin_shadow_assassin_lv1.png',
           stagePaths: [
@@ -581,7 +583,8 @@
           orbitLabel: '火焰锅铲菜刀',
           weaponSheetPath: 'assets/sprites/wpn_cow_chef.png?v=2.19.2',
           ultStyle: 'chef',
-          ultLabel: '蒸汽白雾+锅盖飞旋',
+          ultName: '御厨沸波',
+          ultLabel: '御厨沸波 · 蒸汽白雾+火焰锅铲菜刀齐飞',
           desc: '黑白奶牛纹配厨师帽与围裙；环绕菜刀与平底锅、脚底蒸汽环、蒸汽锅盖清波',
           previewPath: 'assets/sprites/skin_cow_chef_lv1.png',
           stagePaths: [
@@ -605,7 +608,8 @@
           orbitLabel: '金元宝铜钱',
           weaponSheetPath: 'assets/sprites/wpn_fortune_cat.png?v=2.19.2',
           ultStyle: 'fortune',
-          ultLabel: '金币雨+金色光圈',
+          ultName: '招财金雨',
+          ultLabel: '招财金雨 · 祥云金光圈+元宝铜钱狂潮',
           desc: '橘猫戴财神帽抱金元宝；环绕金元宝与铜钱、脚底金币光环、金币雨清波',
           previewPath: 'assets/sprites/skin_fortune_cat_lv1.png',
           stagePaths: [
@@ -629,7 +633,8 @@
           orbitLabel: '星际小卫星',
           weaponSheetPath: 'assets/sprites/wpn_astronaut_cat.png?v=2.19.2',
           ultStyle: 'astro',
-          ultLabel: '星环扩散',
+          ultName: '星环脉冲',
+          ultLabel: '星环脉冲 · 银河星环+星际卫星齐射',
           desc: '橘猫透明头盔配白色宇航服；环绕小卫星与星球、脚底星环光环、星环扩散清波',
           previewPath: 'assets/sprites/skin_astronaut_cat_lv1.png',
           stagePaths: [
@@ -653,7 +658,8 @@
           orbitLabel: '浮游激光刃',
           weaponSheetPath: 'assets/sprites/wpn_mecha_cat.png?v=2.19.2',
           ultStyle: 'mecha',
-          ultLabel: '青色电磁脉冲',
+          ultName: '电磁超载',
+          ultLabel: '电磁超载 · 六边形电磁阵+浮游激光齐射',
           desc: '银灰机甲外壳配青色发光眼与机械尾；环绕激光刃与浮游炮、电路光环、电磁脉冲',
           previewPath: 'assets/sprites/skin_mecha_cat_lv1.png',
           stagePaths: [
@@ -677,7 +683,8 @@
           orbitLabel: '太极仙剑',
           weaponSheetPath: 'assets/sprites/wpn_taoist_sword.png?v=2.19.2',
           ultStyle: 'taoist',
-          ultLabel: '太极阵图+剑气',
+          ultName: '太极剑阵',
+          ultLabel: '太极剑阵 · 阴阳八卦阵+太极仙剑齐发',
           desc: '雪白仙猫青色道袍背小飞剑；环绕青白小飞剑、脚底太极光环、太极剑气清波',
           previewPath: 'assets/sprites/skin_taoist_sword_lv1.png',
           stagePaths: [
@@ -789,7 +796,7 @@
       MOVE_TIP_DURATION: 4.0,
       MOVE_TIP_TEXT: '拖动屏幕移动 · 02:30 迎战暗影猫王，击杀通关',
       ULT_READY_TIP_DURATION: 8.0, // 首次大招就绪弹出气泡后 8 秒自动淡出并永久关闭
-      ULT_READY_TIP_TEXT: '点此释放激光 · 边走位边扫射击退！',
+      ULT_READY_TIP_TEXT: '点此释放大招 · 范围清怪击退 + 1.85 秒无敌！',
       LASER_SWEEP_TIP_TEXT: '边走位边扫射，推开周围怪群！'
     },
 
@@ -1960,7 +1967,30 @@
       WAVE_OUTER_WIDTH: 14,
       WAVE_INNER_WIDTH: 7.5,
       BURST_PARTICLE_COUNT: 26,
-      // 6 款皮肤大招清波特效变体配色（只换视觉与音色，绝不改变任何数值/半径/冷却）
+      // v2.20 大招高清建模武器齐射与 Lv.15 战神终阶华丽加码配置（纯视觉演出，零数值/判定改动）
+      WEAPON_VOLLEY: {
+        BASE_COUNT: 6,
+        LV10_COUNT: 8,
+        LV15_OUTER_COUNT: 10,
+        LV15_INNER_COUNT: 6,
+        SEVERE_LOW_PERF_COUNT: 4,
+        BASE_SIZE: 40,
+        LV10_SIZE: 48,
+        LV15_OUTER_SIZE: 58,
+        LV15_INNER_SIZE: 44,
+        OUTER_RADIUS_MULT: 0.89,
+        INNER_RADIUS_MULT: 0.56,
+        TRAIL_LEN_RATIO: 0.19,
+        LV15_AURA_SCALE: 1.20,
+        LV15_AURA_ALPHA: 0.42
+      },
+      LV15_ENHANCE: {
+        WAVE_DURATION_LV15: 0.88,
+        SUNBURST_RAY_COUNT: 12,
+        OUTER_RING_WIDTH_MULT: 1.28,
+        BURST_PARTICLE_COUNT_LV15: 36
+      },
+      // v2.20 7 套皮肤大招视觉配色 + 大招按钮皮肤主题（只换视觉、按钮主题与音色，绝不改变任何数值/半径/冷却）
       SKIN_VARIANTS: {
         default: {
           glow: 'rgba(255, 168, 38, 0.32)',
@@ -1968,7 +1998,17 @@
           inner: 'rgba(255, 206, 94, 0.82)',
           core: '#FFFCE6',
           fill: 'rgba(255, 208, 86, 0.10)',
-          spark: '#FFE684'
+          spark: '#FFE684',
+          rayColor: 'rgba(255, 224, 118, 0.24)',
+          lv15Accent: '#78ECFF',
+          btnBorder: 'rgba(255, 224, 134, 0.92)',
+          btnBg: 'radial-gradient(circle at 35% 30%, rgba(255, 198, 92, 0.58) 0%, rgba(196, 86, 22, 0.84) 72%, rgba(84, 30, 14, 0.94) 100%)',
+          btnGlow: 'rgba(255, 186, 72, 0.48)',
+          btnGlowStrong: 'rgba(255, 220, 118, 0.80)',
+          btnText: '#fff8e2',
+          btnIcon: '#fff4c6',
+          btnRing: 'rgba(255, 246, 206, 0.48)',
+          cdStroke: '#ffd36b'
         },
         assassin: {
           glow: 'rgba(208, 28, 48, 0.34)',
@@ -1976,23 +2016,53 @@
           inner: 'rgba(182, 24, 48, 0.86)',
           core: '#FFD6DC',
           fill: 'rgba(180, 22, 46, 0.12)',
-          spark: '#FF5468'
+          spark: '#FF5468',
+          rayColor: 'rgba(255, 62, 88, 0.26)',
+          lv15Accent: '#FF98A6',
+          btnBorder: 'rgba(255, 92, 112, 0.94)',
+          btnBg: 'radial-gradient(circle at 35% 30%, rgba(232, 46, 74, 0.62) 0%, rgba(132, 18, 38, 0.88) 70%, rgba(44, 8, 18, 0.96) 100%)',
+          btnGlow: 'rgba(236, 48, 76, 0.54)',
+          btnGlowStrong: 'rgba(255, 94, 116, 0.84)',
+          btnText: '#ffe8ec',
+          btnIcon: '#ffc2cc',
+          btnRing: 'rgba(255, 152, 168, 0.54)',
+          cdStroke: '#ff6b7f'
         },
         chef: {
           glow: 'rgba(218, 236, 255, 0.30)',
           outer: 'rgba(244, 250, 255, 0.92)',
-          inner: 'rgba(255, 220, 164, 0.82)',
+          inner: 'rgba(255, 202, 112, 0.86)',
           core: '#FFFFFF',
           fill: 'rgba(232, 244, 255, 0.13)',
-          spark: '#FFF4DE'
+          spark: '#FFE5B2',
+          rayColor: 'rgba(255, 198, 92, 0.26)',
+          lv15Accent: '#FF9238',
+          btnBorder: 'rgba(255, 232, 174, 0.94)',
+          btnBg: 'radial-gradient(circle at 35% 30%, rgba(246, 212, 148, 0.62) 0%, rgba(188, 102, 34, 0.86) 72%, rgba(76, 36, 16, 0.95) 100%)',
+          btnGlow: 'rgba(255, 216, 144, 0.50)',
+          btnGlowStrong: 'rgba(255, 240, 196, 0.82)',
+          btnText: '#fffaf0',
+          btnIcon: '#fff3d4',
+          btnRing: 'rgba(255, 244, 218, 0.56)',
+          cdStroke: '#ffcf74'
         },
         fortune: {
           glow: 'rgba(255, 188, 32, 0.36)',
           outer: 'rgba(255, 224, 72, 0.96)',
-          inner: 'rgba(255, 124, 48, 0.84)',
+          inner: 'rgba(255, 118, 42, 0.86)',
           core: '#FFFBE0',
           fill: 'rgba(255, 212, 64, 0.12)',
-          spark: '#FFD84D'
+          spark: '#FFD84D',
+          rayColor: 'rgba(255, 216, 68, 0.28)',
+          lv15Accent: '#FF5B3B',
+          btnBorder: 'rgba(255, 226, 92, 0.96)',
+          btnBg: 'radial-gradient(circle at 35% 30%, rgba(255, 214, 72, 0.68) 0%, rgba(204, 52, 24, 0.88) 70%, rgba(92, 18, 10, 0.96) 100%)',
+          btnGlow: 'rgba(255, 202, 54, 0.56)',
+          btnGlowStrong: 'rgba(255, 232, 110, 0.88)',
+          btnText: '#fffbe2',
+          btnIcon: '#ffe878',
+          btnRing: 'rgba(255, 238, 152, 0.60)',
+          cdStroke: '#ffe052'
         },
         astro: {
           glow: 'rgba(84, 158, 255, 0.34)',
@@ -2000,7 +2070,17 @@
           inner: 'rgba(182, 138, 255, 0.86)',
           core: '#EFF8FF',
           fill: 'rgba(98, 164, 255, 0.11)',
-          spark: '#9EE4FF'
+          spark: '#9EE4FF',
+          rayColor: 'rgba(146, 204, 255, 0.26)',
+          lv15Accent: '#C998FF',
+          btnBorder: 'rgba(146, 222, 255, 0.94)',
+          btnBg: 'radial-gradient(circle at 35% 30%, rgba(108, 192, 255, 0.60) 0%, rgba(56, 74, 178, 0.88) 70%, rgba(22, 24, 74, 0.96) 100%)',
+          btnGlow: 'rgba(112, 186, 255, 0.54)',
+          btnGlowStrong: 'rgba(168, 224, 255, 0.86)',
+          btnText: '#eef9ff',
+          btnIcon: '#b8ecff',
+          btnRing: 'rgba(176, 228, 255, 0.54)',
+          cdStroke: '#8ed8ff'
         },
         mecha: {
           glow: 'rgba(32, 226, 255, 0.34)',
@@ -2008,7 +2088,17 @@
           inner: 'rgba(42, 168, 255, 0.88)',
           core: '#E8FFFF',
           fill: 'rgba(48, 232, 255, 0.11)',
-          spark: '#66F7FF'
+          spark: '#66F7FF',
+          rayColor: 'rgba(72, 244, 255, 0.26)',
+          lv15Accent: '#A6FFFF',
+          btnBorder: 'rgba(88, 248, 255, 0.94)',
+          btnBg: 'radial-gradient(circle at 35% 30%, rgba(54, 232, 255, 0.60) 0%, rgba(16, 108, 152, 0.88) 70%, rgba(8, 34, 58, 0.96) 100%)',
+          btnGlow: 'rgba(48, 234, 255, 0.54)',
+          btnGlowStrong: 'rgba(114, 252, 255, 0.88)',
+          btnText: '#e8ffff',
+          btnIcon: '#8efcff',
+          btnRing: 'rgba(136, 252, 255, 0.58)',
+          cdStroke: '#52f5ff'
         },
         taoist: {
           glow: 'rgba(64, 232, 192, 0.34)',
@@ -2016,7 +2106,17 @@
           inner: 'rgba(255, 232, 148, 0.84)',
           core: '#F4FFFC',
           fill: 'rgba(72, 234, 196, 0.11)',
-          spark: '#94FFE4'
+          spark: '#94FFE4',
+          rayColor: 'rgba(126, 248, 216, 0.26)',
+          lv15Accent: '#FFE278',
+          btnBorder: 'rgba(124, 248, 218, 0.94)',
+          btnBg: 'radial-gradient(circle at 35% 30%, rgba(82, 228, 192, 0.58) 0%, rgba(20, 126, 108, 0.88) 70%, rgba(10, 46, 44, 0.96) 100%)',
+          btnGlow: 'rgba(78, 236, 198, 0.52)',
+          btnGlowStrong: 'rgba(146, 255, 228, 0.84)',
+          btnText: '#f0fffb',
+          btnIcon: '#b2ffea',
+          btnRing: 'rgba(170, 255, 232, 0.54)',
+          cdStroke: '#72f7d6'
         }
       }
     },

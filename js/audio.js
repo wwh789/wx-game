@@ -1402,8 +1402,8 @@
     return true;
   }
 
-  // v2.19 大招「哈气清波」近全屏清屏波 + 6 款皮肤专属柔润音效变体（全 sine/triangle，零锯齿波）
-  function playUltimateClearWave(ultStyle) {
+  // v2.20 大招近全屏清屏波 + 7 套皮肤专属柔润音效变体 + Lv.15 战神高频泛音共鸣（全 sine/triangle，零锯齿波）
+  function playUltimateClearWave(ultStyle, heroStage) {
     var uCfg = getAudioCfg().ULTIMATE;
     if (!uCfg || !canTrigger('ultimate', uCfg.throttleMs)) {
       return false;
@@ -1463,6 +1463,27 @@
       trackVoice(osc);
       osc.start(nt);
       osc.stop(nt + noteDur + 0.02);
+    }
+
+    // 2b. Lv.15 战神终阶清澈八度天籁泛音共鸣（纯 sine 柔和叠加，绝不刺耳）
+    if ((heroStage || 0) >= 3 && chord.length > 0) {
+      var topFreq = chord[chord.length - 1] || 1174.66;
+      var shimmerFreqs = [topFreq * 1.5, Math.min(3520, topFreq * 2.0)];
+      for (var si = 0; si < shimmerFreqs.length; si++) {
+        var st0 = t0 + 0.055 + si * 0.038;
+        var sOsc = ctx.createOscillator();
+        var sGain = ctx.createGain();
+        sOsc.type = 'sine';
+        sOsc.frequency.setValueAtTime(shimmerFreqs[si], st0);
+        sGain.gain.setValueAtTime(0.001, st0);
+        sGain.gain.linearRampToValueAtTime(0.072 * (si === 0 ? 1.0 : 0.78), st0 + 0.022);
+        sGain.gain.exponentialRampToValueAtTime(0.001, st0 + 0.48);
+        sOsc.connect(sGain);
+        sGain.connect(sfxGain);
+        trackVoice(sOsc);
+        sOsc.start(st0);
+        sOsc.stop(st0 + 0.50);
+      }
     }
 
     // 3. 柔和扩散气浪尾音（带通平滑滤波）

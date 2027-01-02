@@ -1952,23 +1952,31 @@
           c.lineWidth = 1.4;
           c.stroke();
         } else {
-          // v2.19 「哈气清波」近全屏清波 + 6 款皮肤专属特效变体（通透不遮挡 22px 受击圈与敌方预警，零 shadowBlur）
+          // v2.20 皮肤专属大招清波升级：高清建模武器齐射 + Lv.15 战神终阶神芒/双环阵图（通透不遮挡 22px 受击圈与敌方预警，零 shadowBlur）
           var uStyle = g.ultStyle || 'default';
+          var uSkinId = g.skinId || 'default';
+          var uStage = g.heroStage || 0;
+          var isLv15Ult = uStage >= 3;
+          var uWpnTier = uStage >= 3 ? 2 : (uStage === 2 ? 1 : 0);
           var uVariants = ultCfg.SKIN_VARIANTS || {};
           var vSpec = uVariants[uStyle] || uVariants.default || {
             glow: ultCfg.WAVE_GLOW_COLOR,
             outer: ultCfg.WAVE_OUTER_COLOR,
             inner: ultCfg.WAVE_INNER_COLOR,
             core: ultCfg.WAVE_WHITE_EDGE_COLOR,
-            fill: 'rgba(255, 208, 86, 0.10)'
+            fill: 'rgba(255, 208, 86, 0.10)',
+            rayColor: 'rgba(255, 224, 118, 0.24)',
+            lv15Accent: '#78ECFF'
           };
+          var volleyCfg = ultCfg.WEAPON_VOLLEY || {};
+          var lv15Cfg = ultCfg.LV15_ENHANCE || {};
           var waveR = g.maxRadius * ease;
 
           // 0. 极通透范围底晕（清晰反馈近全屏清屏覆盖面，绝不糊屏挡走位）
           if (!frameSevereLowPerf && vSpec.fill) {
             c.save();
             c.globalCompositeOperation = 'source-over';
-            c.globalAlpha = invT * 0.72;
+            c.globalAlpha = invT * (isLv15Ult ? 0.80 : 0.72);
             c.fillStyle = vSpec.fill;
             c.beginPath();
             c.arc(sx, sy, waveR, 0, TWO_PI);
@@ -1978,71 +1986,127 @@
 
           setLighterWithBudget(c);
 
-          // 1. 中心/扩散皮肤专属阵图与飞旋意象（2档强降载仅保留清波主环稳帧）
-          if (!frameSevereLowPerf) {
-            var arrayExpand = t < 0.25 ? t / 0.25 : 1;
-            var arrEase = 1 - (1 - arrayExpand) * (1 - arrayExpand);
-            var arrR = (ultCfg.ARRAY_MAX_RADIUS || 165) * (0.28 + 0.72 * arrEase);
-            var arrRot = t * (ultCfg.ARRAY_ROT_SPEED || 3.1);
+          var arrayExpand = t < 0.25 ? t / 0.25 : 1;
+          var arrEase = 1 - (1 - arrayExpand) * (1 - arrayExpand);
+          var arrR = (ultCfg.ARRAY_MAX_RADIUS || 165) * (0.28 + 0.72 * arrEase) * (isLv15Ult ? 1.12 : 1.0);
+          var arrRot = t * (ultCfg.ARRAY_ROT_SPEED || 3.1);
 
+          // 0b. Lv.15 战神终阶专属：12 道破晓神芒放射光束 + 外围神纹光环（通透空心，不遮中心 22px 受击圈）
+          if (isLv15Ult && !frameSevereLowPerf) {
+            var rayCount = lv15Cfg.SUNBURST_RAY_COUNT || 12;
+            var rayInnerR = Math.max(46, arrR * 0.44);
+            var rayOuterR = Math.max(rayInnerR + 24, waveR * 1.03);
+            c.save();
+            c.translate(sx, sy);
+            c.globalAlpha = invT * 0.82;
+            c.fillStyle = vSpec.rayColor || vSpec.glow;
+            for (var rbi = 0; rbi < rayCount; rbi++) {
+              var rbA = arrRot * 0.28 + (TWO_PI * rbi) / rayCount;
+              var halfSpread = (rbi & 1) === 0 ? 0.055 : 0.032;
+              c.beginPath();
+              c.moveTo(Math.cos(rbA - halfSpread * 0.5) * rayInnerR, Math.sin(rbA - halfSpread * 0.5) * rayInnerR);
+              c.lineTo(Math.cos(rbA - halfSpread) * rayOuterR, Math.sin(rbA - halfSpread) * rayOuterR);
+              c.lineTo(Math.cos(rbA + halfSpread) * rayOuterR, Math.sin(rbA + halfSpread) * rayOuterR);
+              c.lineTo(Math.cos(rbA + halfSpread * 0.5) * rayInnerR, Math.sin(rbA + halfSpread * 0.5) * rayInnerR);
+              c.closePath();
+              c.fill();
+            }
+            // Lv.15 外围逆旋神纹铭刻环
+            c.strokeStyle = vSpec.lv15Accent || vSpec.outer;
+            c.lineWidth = 2.6;
+            c.setLineDash([14, 10]);
+            c.save();
+            c.rotate(-arrRot * 0.45);
+            c.beginPath();
+            c.arc(0, 0, Math.max(42, waveR * 0.93), 0, TWO_PI);
+            c.stroke();
+            c.restore();
+            c.setLineDash([]);
+            c.restore();
+          }
+
+          // 1. 中心/扩散皮肤专属阵图与意象（2档强降载仅保留主环+少量武器稳帧）
+          if (!frameSevereLowPerf) {
             c.save();
             c.translate(sx, sy);
             c.globalAlpha = invT * 0.92;
 
             if (uStyle === 'assassin') {
-              // 黑猫刺客：暗红血月法环 + 8 枚飞镖/苦无残影沿波前疾射
+              // 黑猫刺客「暗影血月」：血月魔环 + 暗红弧形斩击波（Lv.15 双重血月魔阵 + 8 道赤刃弯月斩）
               c.strokeStyle = vSpec.outer;
-              c.lineWidth = 2.8;
+              c.lineWidth = isLv15Ult ? 3.8 : 2.8;
               c.beginPath();
               c.arc(0, 0, arrR * 0.92, 0, TWO_PI);
               c.stroke();
-              var shurikenR = Math.max(36, waveR * 0.86);
-              for (var ak = 0; ak < 8; ak++) {
-                var aAng = arrRot * 0.65 + (TWO_PI * ak) / 8;
-                var kx = Math.cos(aAng) * shurikenR;
-                var ky = Math.sin(aAng) * shurikenR;
-                c.save();
-                c.translate(kx, ky);
-                c.rotate(aAng);
-                c.fillStyle = vSpec.outer;
+              if (isLv15Ult) {
+                c.strokeStyle = vSpec.lv15Accent || vSpec.core;
+                c.lineWidth = 2.4;
                 c.beginPath();
-                c.moveTo(18, 0);
-                c.lineTo(2, 6);
-                c.lineTo(-12, 0);
-                c.lineTo(2, -6);
-                c.closePath();
-                c.fill();
-                c.fillStyle = vSpec.core;
+                c.arc(0, 0, arrR * 0.64, arrRot * 0.9, arrRot * 0.9 + Math.PI * 1.45);
+                c.stroke();
+              }
+              var slashR = Math.max(44, waveR * 0.80);
+              var slashCount = isLv15Ult ? 8 : 4;
+              c.strokeStyle = vSpec.outer;
+              c.lineWidth = isLv15Ult ? 5.2 : 3.6;
+              for (var aks = 0; aks < slashCount; aks++) {
+                var aksA = arrRot * 0.72 + (TWO_PI * aks) / slashCount;
                 c.beginPath();
-                c.moveTo(14, 0);
-                c.lineTo(2, 2.5);
-                c.lineTo(-6, 0);
-                c.lineTo(2, -2.5);
-                c.closePath();
-                c.fill();
-                c.restore();
+                c.arc(0, 0, slashR, aksA - 0.19, aksA + 0.19);
+                c.stroke();
               }
             } else if (uStyle === 'chef') {
-              // 奶牛猫厨师：通透蒸汽白雾团 + 6 只飞旋锅盖
+              // 奶牛猫厨师「御厨沸波」：通透蒸汽白雾团 + 飞旋锅盖（Lv.15 火焰厨神加码烈焰火舌金环）
               c.globalCompositeOperation = 'source-over';
               c.fillStyle = 'rgba(240, 248, 255, 0.18)';
-              var puffR = Math.max(30, waveR * 0.72);
+              var puffR = Math.max(30, waveR * 0.70);
               for (var cp = 0; cp < 10; cp++) {
                 var cpA = arrRot * 0.35 + (TWO_PI * cp) / 10;
                 c.beginPath();
                 c.arc(Math.cos(cpA) * puffR, Math.sin(cpA) * puffR, 26 + (cp % 3) * 8, 0, TWO_PI);
                 c.fill();
               }
-              var lidR = Math.max(40, waveR * 0.84);
-              for (var cl = 0; cl < 6; cl++) {
-                var clA = -arrRot * 1.15 + (TWO_PI * cl) / 6;
+              if (isLv15Ult) {
+                // Lv.15 食神喵大帝：外圈烈焰御膳火环（12 簇金红厨神火舌）
+                setLighterWithBudget(c);
+                var flameRingR = Math.max(46, waveR * 0.76);
+                for (var cf = 0; cf < 12; cf++) {
+                  var cfA = -arrRot * 0.65 + (TWO_PI * cf) / 12;
+                  c.save();
+                  c.translate(Math.cos(cfA) * flameRingR, Math.sin(cfA) * flameRingR);
+                  c.rotate(cfA);
+                  c.fillStyle = vSpec.lv15Accent || '#FF9238';
+                  c.beginPath();
+                  c.moveTo(22, 0);
+                  c.quadraticCurveTo(6, 11, -10, 6);
+                  c.lineTo(-4, 0);
+                  c.lineTo(-10, -6);
+                  c.quadraticCurveTo(6, -11, 22, 0);
+                  c.closePath();
+                  c.fill();
+                  c.fillStyle = '#FFF5C2';
+                  c.beginPath();
+                  c.moveTo(14, 0);
+                  c.lineTo(0, 4.5);
+                  c.lineTo(-4, 0);
+                  c.lineTo(0, -4.5);
+                  c.closePath();
+                  c.fill();
+                  c.restore();
+                }
+                c.globalCompositeOperation = 'source-over';
+              }
+              var lidR = Math.max(40, waveR * 0.68);
+              var lidCount = isLv15Ult ? 8 : 6;
+              for (var cl = 0; cl < lidCount; cl++) {
+                var clA = -arrRot * 1.15 + (TWO_PI * cl) / lidCount;
                 var lx = Math.cos(clA) * lidR;
                 var ly = Math.sin(clA) * lidR;
                 c.save();
                 c.translate(lx, ly);
                 c.rotate(clA + t * 9);
-                c.fillStyle = 'rgba(226, 236, 248, 0.76)';
-                c.strokeStyle = '#6B7D92';
+                c.fillStyle = isLv15Ult ? 'rgba(255, 226, 146, 0.80)' : 'rgba(226, 236, 248, 0.76)';
+                c.strokeStyle = isLv15Ult ? '#B86214' : '#6B7D92';
                 c.lineWidth = 1.8;
                 c.beginPath();
                 c.ellipse(0, 0, 14, 11, 0, 0, TWO_PI);
@@ -2055,15 +2119,23 @@
                 c.restore();
               }
             } else if (uStyle === 'fortune') {
-              // 财神橘猫：祥云金光圈 + 14 枚金灿灿方孔铜钱金币雨
+              // 财神橘猫「招财金雨」：祥云金光圈 + 方孔铜钱金币雨（Lv.15 圣尊大财神双层祥云莲阵 + 20 枚金雨）
               c.strokeStyle = vSpec.outer;
-              c.lineWidth = 3.0;
+              c.lineWidth = isLv15Ult ? 4.0 : 3.0;
               c.beginPath();
               c.arc(0, 0, arrR, 0, TWO_PI);
               c.stroke();
-              for (var fc = 0; fc < 14; fc++) {
-                var fRing = fc % 2 === 0 ? waveR * 0.84 : waveR * 0.56;
-                var fcA = arrRot * (fc % 2 === 0 ? 0.55 : -0.75) + (TWO_PI * fc) / 14;
+              if (isLv15Ult) {
+                c.strokeStyle = vSpec.lv15Accent || '#FF5B3B';
+                c.lineWidth = 2.6;
+                c.beginPath();
+                c.arc(0, 0, arrR * 0.72, 0, TWO_PI);
+                c.stroke();
+              }
+              var coinCount = isLv15Ult ? 20 : 12;
+              for (var fc = 0; fc < coinCount; fc++) {
+                var fRing = (fc % 2 === 0) ? waveR * 0.76 : waveR * 0.50;
+                var fcA = arrRot * (fc % 2 === 0 ? 0.55 : -0.75) + (TWO_PI * fc) / coinCount;
                 var fx = Math.cos(fcA) * fRing;
                 var fy = Math.sin(fcA) * fRing;
                 c.save();
@@ -2073,7 +2145,7 @@
                 c.strokeStyle = '#FFF7C2';
                 c.lineWidth = 1.6;
                 c.beginPath();
-                c.arc(0, 0, 8.5, 0, TWO_PI);
+                c.arc(0, 0, isLv15Ult ? 9.5 : 8.5, 0, TWO_PI);
                 c.fill();
                 c.stroke();
                 c.fillStyle = '#8C4308';
@@ -2081,54 +2153,76 @@
                 c.restore();
               }
             } else if (uStyle === 'astro') {
-              // 宇航员猫：双倾角璀璨星环扩散 + 绕行小星球光点
+              // 宇航员猫「星环脉冲」：倾角璀璨星环扩散 + 星芒光点（Lv.15 银河星神三重星轨 + 16 颗星芒）
               c.strokeStyle = vSpec.outer;
-              c.lineWidth = 3.2;
-              for (var ar = 0; ar < 2; ar++) {
+              c.lineWidth = isLv15Ult ? 3.8 : 3.2;
+              var ringCount = isLv15Ult ? 3 : 2;
+              for (var ar = 0; ar < ringCount; ar++) {
                 c.save();
-                c.rotate(ar === 0 ? 0.42 + arrRot * 0.25 : -0.48 - arrRot * 0.22);
+                var rTilt = ar === 0 ? (0.42 + arrRot * 0.25) : (ar === 1 ? (-0.48 - arrRot * 0.22) : (1.55 + arrRot * 0.18));
+                c.rotate(rTilt);
+                if (ar === 2) {
+                  c.strokeStyle = vSpec.lv15Accent || vSpec.inner;
+                }
                 c.beginPath();
-                c.ellipse(0, 0, waveR * 0.94, waveR * 0.42, 0, 0, TWO_PI);
+                c.ellipse(0, 0, waveR * 0.94, waveR * (ar === 2 ? 0.52 : 0.42), 0, 0, TWO_PI);
                 c.stroke();
                 c.restore();
               }
               c.fillStyle = vSpec.core;
-              for (var as = 0; as < 10; as++) {
-                var asA = arrRot * 0.6 + (TWO_PI * as) / 10;
-                var sr = as % 2 === 0 ? waveR * 0.86 : waveR * 0.60;
+              var starCount = isLv15Ult ? 16 : 10;
+              for (var as = 0; as < starCount; as++) {
+                var asA = arrRot * 0.6 + (TWO_PI * as) / starCount;
+                var sr = as % 2 === 0 ? waveR * 0.78 : waveR * 0.54;
                 var sxp = Math.cos(asA) * sr;
                 var syp = Math.sin(asA) * sr;
+                var stSz = isLv15Ult ? 8.5 : 7;
                 c.beginPath();
-                c.moveTo(sxp, syp - 7);
-                c.lineTo(sxp + 2.5, syp - 2.5);
-                c.lineTo(sxp + 7, syp);
-                c.lineTo(sxp + 2.5, syp + 2.5);
-                c.lineTo(sxp, syp + 7);
-                c.lineTo(sxp - 2.5, syp + 2.5);
-                c.lineTo(sxp - 7, syp);
-                c.lineTo(sxp - 2.5, syp - 2.5);
+                c.moveTo(sxp, syp - stSz);
+                c.lineTo(sxp + stSz * 0.36, syp - stSz * 0.36);
+                c.lineTo(sxp + stSz, syp);
+                c.lineTo(sxp + stSz * 0.36, syp + stSz * 0.36);
+                c.lineTo(sxp, syp + stSz);
+                c.lineTo(sxp - stSz * 0.36, syp + stSz * 0.36);
+                c.lineTo(sxp - stSz, syp);
+                c.lineTo(sxp - stSz * 0.36, syp - stSz * 0.36);
                 c.closePath();
                 c.fill();
               }
             } else if (uStyle === 'mecha') {
-              // 机甲猫：青色电磁脉冲六边形网格 + 8 道高压电路脉冲射线
+              // 机甲猫「电磁超载」：青色电磁脉冲六边形网格 + 高压电路射线（Lv.15 量子机神双层逆旋六边量子矩阵 + 12 道脉冲束）
               c.strokeStyle = vSpec.outer;
-              c.lineWidth = 2.6;
+              c.lineWidth = isLv15Ult ? 3.4 : 2.6;
               c.beginPath();
               for (var mh = 0; mh < 6; mh++) {
                 var mha = arrRot * 0.4 + (TWO_PI * mh) / 6;
-                var mhx = Math.cos(mha) * waveR * 0.86;
-                var mhy = Math.sin(mha) * waveR * 0.86;
+                var mhx = Math.cos(mha) * waveR * 0.84;
+                var mhy = Math.sin(mha) * waveR * 0.84;
                 if (mh === 0) c.moveTo(mhx, mhy);
                 else c.lineTo(mhx, mhy);
               }
               c.closePath();
               c.stroke();
+              if (isLv15Ult) {
+                c.strokeStyle = vSpec.lv15Accent || vSpec.core;
+                c.lineWidth = 2.4;
+                c.beginPath();
+                for (var mh2 = 0; mh2 < 6; mh2++) {
+                  var mha2 = -arrRot * 0.52 + (TWO_PI * mh2) / 6 + Math.PI / 6;
+                  var mhx2 = Math.cos(mha2) * waveR * 0.62;
+                  var mhy2 = Math.sin(mha2) * waveR * 0.62;
+                  if (mh2 === 0) c.moveTo(mhx2, mhy2);
+                  else c.lineTo(mhx2, mhy2);
+                }
+                c.closePath();
+                c.stroke();
+              }
               c.strokeStyle = vSpec.core;
-              c.lineWidth = 2.0;
+              c.lineWidth = isLv15Ult ? 2.4 : 2.0;
+              var beamRayCount = isLv15Ult ? 12 : 8;
               c.beginPath();
-              for (var ms = 0; ms < 8; ms++) {
-                var msa = -arrRot * 0.35 + (TWO_PI * ms) / 8;
+              for (var ms = 0; ms < beamRayCount; ms++) {
+                var msa = -arrRot * 0.35 + (TWO_PI * ms) / beamRayCount;
                 var mc = Math.cos(msa);
                 var msn = Math.sin(msa);
                 var midR = waveR * 0.56;
@@ -2138,12 +2232,12 @@
               }
               c.stroke();
             } else if (uStyle === 'taoist') {
-              // 道袍剑仙猫：旋转阴阳太极阵图 + 8 道青白弧形剑气外斩
+              // 道袍剑仙猫「太极剑阵」：旋转阴阳太极阵图 + 青白剑气弧（Lv.15 九霄剑圣加码外圈八卦卦象环 + 双重莲花剑气）
               var taijiR = arrR * 0.98;
               c.save();
               c.rotate(arrRot * 0.85);
               c.strokeStyle = vSpec.outer;
-              c.lineWidth = 3.4;
+              c.lineWidth = isLv15Ult ? 4.0 : 3.4;
               c.beginPath();
               c.arc(0, 0, taijiR, 0, TWO_PI);
               c.stroke();
@@ -2162,19 +2256,47 @@
               c.beginPath();
               c.arc(0, taijiR * 0.5, taijiR * 0.13, 0, TWO_PI);
               c.fill();
+              if (isLv15Ult) {
+                // Lv.15 外围八卦卦象纹饰（8 组三爻符文，经典道家仙气）
+                var baguaR = taijiR * 1.24;
+                c.strokeStyle = vSpec.lv15Accent || '#FFE278';
+                c.lineWidth = 2.2;
+                for (var bg = 0; bg < 8; bg++) {
+                  var bga = (TWO_PI * bg) / 8;
+                  c.save();
+                  c.rotate(bga);
+                  for (var bgl = 0; bgl < 3; bgl++) {
+                    var lyb = -baguaR - bgl * 5.2;
+                    var isBroken = ((bg >> bgl) & 1) === 1;
+                    c.beginPath();
+                    if (isBroken) {
+                      c.moveTo(-10, lyb);
+                      c.lineTo(-2.5, lyb);
+                      c.moveTo(2.5, lyb);
+                      c.lineTo(10, lyb);
+                    } else {
+                      c.moveTo(-10, lyb);
+                      c.lineTo(10, lyb);
+                    }
+                    c.stroke();
+                  }
+                  c.restore();
+                }
+              }
               c.restore();
-              // 8 道外斩青白剑气弧
-              var qiR = Math.max(44, waveR * 0.90);
+              // 外斩青白剑气弧
+              var qiR = Math.max(44, waveR * 0.84);
+              var qiCount = isLv15Ult ? 12 : 8;
               c.strokeStyle = vSpec.outer;
-              c.lineWidth = 4.2;
-              for (var tq = 0; tq < 8; tq++) {
-                var tqa = arrRot * 0.5 + (TWO_PI * tq) / 8;
+              c.lineWidth = isLv15Ult ? 4.8 : 4.2;
+              for (var tq = 0; tq < qiCount; tq++) {
+                var tqa = arrRot * 0.5 + (TWO_PI * tq) / qiCount;
                 c.beginPath();
-                c.arc(0, 0, qiR, tqa - 0.16, tqa + 0.16);
+                c.arc(0, 0, qiR, tqa - 0.15, tqa + 0.15);
                 c.stroke();
               }
             } else {
-              // 默认经典橘猫：原版旋转金色八芒星大法阵
+              // 默认经典橘猫「哈气清波」：原版旋转金色八芒星大法阵（Lv.15 圣尊橘神加码青金仙剑虚影齐射）
               c.beginPath();
               c.arc(0, 0, arrR, 0, TWO_PI);
               c.moveTo(arrR * 0.72, 0);
@@ -2210,25 +2332,152 @@
               c.strokeStyle = ultCfg.ARRAY_CORE_COLOR;
               c.lineWidth = 1.25;
               c.stroke();
+
+              if (isLv15Ult) {
+                // Lv.15 圣尊橘神：8 柄青金仙剑虚影沿冲击波前齐射
+                var defSwR = Math.max(48, waveR * 0.87);
+                for (var ds = 0; ds < 8; ds++) {
+                  var dsa = arrRot * 0.36 + (TWO_PI * ds) / 8;
+                  c.save();
+                  c.translate(Math.cos(dsa) * defSwR, Math.sin(dsa) * defSwR);
+                  c.rotate(dsa);
+                  c.fillStyle = vSpec.lv15Accent || '#78ECFF';
+                  c.beginPath();
+                  c.moveTo(28, 0);
+                  c.lineTo(-4, 7);
+                  c.lineTo(-14, 0);
+                  c.lineTo(-4, -7);
+                  c.closePath();
+                  c.fill();
+                  c.fillStyle = '#FFFFFF';
+                  c.beginPath();
+                  c.moveTo(22, 0);
+                  c.lineTo(-2, 2.8);
+                  c.lineTo(-8, 0);
+                  c.lineTo(-2, -2.8);
+                  c.closePath();
+                  c.fill();
+                  c.restore();
+                }
+              }
             }
             c.restore();
           }
 
-          // 2. 外层极亮清波冲击环（跟随皮肤配色）
+          // 1b. v2.20 皮肤高清建模武器径向齐射（直接复用 3 阶专属 wpn_*.png 零新增包体；Lv.15 升级双环 10+6 战神齐射与神芒叠光）
+          if (uSkinId !== 'default' && Game.CharacterRig && Game.CharacterRig.drawSkinOrbitWeapon) {
+            var outerVolleyCount = frameSevereLowPerf
+              ? (volleyCfg.SEVERE_LOW_PERF_COUNT || 4)
+              : (isLv15Ult
+                ? (volleyCfg.LV15_OUTER_COUNT || 10)
+                : (uWpnTier >= 1 ? (volleyCfg.LV10_COUNT || 8) : (volleyCfg.BASE_COUNT || 6)));
+            var outerWpnSize = isLv15Ult
+              ? (volleyCfg.LV15_OUTER_SIZE || 58)
+              : (uWpnTier >= 1 ? (volleyCfg.LV10_SIZE || 48) : (volleyCfg.BASE_SIZE || 40));
+            var outerVolleyR = Math.max(46, waveR * (volleyCfg.OUTER_RADIUS_MULT || 0.89));
+            var trailLen = Math.max(26, waveR * (volleyCfg.TRAIL_LEN_RATIO || 0.19));
+            var wpnFade = t > 0.72 ? Math.max(0, (1 - t) / 0.28) : 1.0;
+
+            c.save();
+            c.translate(sx, sy);
+            // 径向高速流光拖尾
+            if (!frameSevereLowPerf) {
+              setLighterWithBudget(c);
+              c.globalAlpha = invT * 0.76;
+              c.lineCap = 'round';
+              for (var vt = 0; vt < outerVolleyCount; vt++) {
+                var vtAng = arrRot * 0.34 + (TWO_PI * vt) / outerVolleyCount;
+                var vtCos = Math.cos(vtAng);
+                var vtSin = Math.sin(vtAng);
+                var tailR = Math.max(26, outerVolleyR - trailLen);
+                c.strokeStyle = vSpec.outer;
+                c.lineWidth = isLv15Ult ? 6.4 : 4.4;
+                c.beginPath();
+                c.moveTo(vtCos * tailR, vtSin * tailR);
+                c.lineTo(vtCos * outerVolleyR, vtSin * outerVolleyR);
+                c.stroke();
+                c.strokeStyle = vSpec.core;
+                c.lineWidth = isLv15Ult ? 2.4 : 1.6;
+                c.stroke();
+              }
+            }
+
+            // 外环高清建模武器本体（与主角当前阶梯同步 1/2/3 阶外观）
+            for (var vw = 0; vw < outerVolleyCount; vw++) {
+              var vwAng = arrRot * 0.34 + (TWO_PI * vw) / outerVolleyCount;
+              var vwx = Math.cos(vwAng) * outerVolleyR;
+              var vwy = Math.sin(vwAng) * outerVolleyR;
+              c.save();
+              c.translate(vwx, vwy);
+              c.rotate(vwAng);
+              if (isLv15Ult && !frameSevereLowPerf) {
+                setLighterWithBudget(c);
+                c.globalAlpha = wpnFade * (volleyCfg.LV15_AURA_ALPHA || 0.42);
+                Game.CharacterRig.drawSkinOrbitWeapon(
+                  c, uSkinId, uWpnTier, outerWpnSize * (volleyCfg.LV15_AURA_SCALE || 1.20), true
+                );
+              }
+              c.globalCompositeOperation = 'source-over';
+              c.globalAlpha = wpnFade * 0.96;
+              var drewOuterWpn = Game.CharacterRig.drawSkinOrbitWeapon(c, uSkinId, uWpnTier, outerWpnSize, false);
+              if (!drewOuterWpn) {
+                // 武器图尚未加载完毕时的清晰矢量化降级尖锋（绝不空屏）
+                c.fillStyle = vSpec.outer;
+                c.beginPath();
+                c.moveTo(18, 0);
+                c.lineTo(0, 6);
+                c.lineTo(-10, 0);
+                c.lineTo(0, -6);
+                c.closePath();
+                c.fill();
+              }
+              c.restore();
+            }
+
+            // Lv.15 战神终阶第二内环：逆旋 6 柄 3 阶高清建模武器齐飞（万剑归宗 / 满屏战神兵阵气场）
+            if (isLv15Ult && !frameSevereLowPerf) {
+              var innerVolleyCount = volleyCfg.LV15_INNER_COUNT || 6;
+              var innerWpnSize = volleyCfg.LV15_INNER_SIZE || 44;
+              var innerVolleyR = Math.max(38, waveR * (volleyCfg.INNER_RADIUS_MULT || 0.56));
+              for (var iv = 0; iv < innerVolleyCount; iv++) {
+                var ivAng = -arrRot * 0.58 + (TWO_PI * iv) / innerVolleyCount + Math.PI / innerVolleyCount;
+                c.save();
+                c.translate(Math.cos(ivAng) * innerVolleyR, Math.sin(ivAng) * innerVolleyR);
+                c.rotate(ivAng);
+                c.globalCompositeOperation = 'source-over';
+                c.globalAlpha = wpnFade * 0.86;
+                Game.CharacterRig.drawSkinOrbitWeapon(c, uSkinId, uWpnTier, innerWpnSize, false);
+                c.restore();
+              }
+            }
+            c.restore();
+          }
+
+          // 2. 外层极亮清波冲击环（跟随皮肤配色；Lv.15 战神终阶加宽主环 + 副折光环）
+          setLighterWithBudget(c);
+          var ringWMult = isLv15Ult ? (lv15Cfg.OUTER_RING_WIDTH_MULT || 1.28) : 1.0;
           c.globalAlpha = invT;
           c.beginPath();
           c.arc(sx, sy, waveR, 0, TWO_PI);
           c.strokeStyle = vSpec.glow;
-          c.lineWidth = ultCfg.WAVE_OUTER_WIDTH * 1.35 * (0.4 + 0.6 * invT);
+          c.lineWidth = ultCfg.WAVE_OUTER_WIDTH * 1.35 * ringWMult * (0.4 + 0.6 * invT);
           c.stroke();
 
           c.strokeStyle = vSpec.outer;
-          c.lineWidth = 5.2 * (0.45 + 0.55 * invT);
+          c.lineWidth = 5.2 * ringWMult * (0.45 + 0.55 * invT);
           c.stroke();
 
           c.strokeStyle = vSpec.core;
           c.lineWidth = 2.0 * (0.5 + 0.5 * invT);
           c.stroke();
+
+          if (isLv15Ult && waveR > 36) {
+            c.beginPath();
+            c.arc(sx, sy, waveR * 0.91, 0, TWO_PI);
+            c.strokeStyle = vSpec.lv15Accent || vSpec.outer;
+            c.lineWidth = 3.0 * (0.45 + 0.55 * invT);
+            c.stroke();
+          }
 
           // 3. 内层跟随细边冲击环
           if (waveR > 28) {

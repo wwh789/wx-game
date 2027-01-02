@@ -724,7 +724,9 @@
       duration: 0.5,
       shardsSpawned: false,
       isMax: false,
-      ultStyle: 'default'
+      ultStyle: 'default',
+      skinId: 'default',
+      heroStage: 0
     };
   }
 
@@ -733,6 +735,8 @@
     g.shardsSpawned = false;
     g.isMax = false;
     g.ultStyle = 'default';
+    g.skinId = 'default';
+    g.heroStage = 0;
   }
 
   function createMeteor() {
@@ -1262,7 +1266,7 @@
     }
   }
 
-  function spawnGroundEffect(kind, x, y, maxRadius, duration, isMax, ultStyle) {
+  function spawnGroundEffect(kind, x, y, maxRadius, duration, isMax, ultStyle, skinId, heroStage) {
     if (groundEffectPool.activeCount >= Game.CONFIG.POOL.GROUND_EFFECT_INITIAL_CAPACITY) {
       return null;
     }
@@ -1275,6 +1279,8 @@
     g.timer = 0;
     g.isMax = !!isMax;
     g.ultStyle = ultStyle || 'default';
+    g.skinId = skinId || 'default';
+    g.heroStage = heroStage || 0;
     return g;
   }
 
@@ -4910,10 +4916,14 @@
 
     ult.cooldownTimer = Math.round(ultCfg.COOLDOWN * cdMult * 10) / 10;
 
-    // v2.19 大招「哈气清波」近全屏清屏 AOE 模式（秒前期怪潮、Boss 限伤防秒、强击退+无敌保命 + 皮肤特效音效变体）
+    // v2.20 大招近全屏清屏 AOE 模式（秒前期怪潮、Boss 限伤防秒、强击退+无敌保命 + 皮肤高清武器齐射与 Lv.15 战神特效音效变体）
     if (ultCfg.MODE === 'clear_wave') {
       var skinSpec = getEquippedSkinSpec(state);
+      var skinId = (skinSpec && skinSpec.id) || 'default';
       var ultStyle = (skinSpec && skinSpec.ultStyle) || 'default';
+      var ultName = (skinSpec && skinSpec.ultName) || ultCfg.NAME || '哈气清波';
+      var heroStage = (state.evolution && state.evolution.stageIndex) || 0;
+      var isLv15Ult = heroStage >= 3;
       var variantMap = ultCfg.SKIN_VARIANTS || {};
       var variantCfg = variantMap[ultStyle] || variantMap.default || {};
       var sparkColor = variantCfg.spark || ultCfg.PARTICLE_COLOR;
@@ -4995,11 +5005,22 @@
         }
       }
 
-      spawnGroundEffect('ultimateWave', player.x, player.y, clearR, ultCfg.WAVE_DURATION || 0.72, true, ultStyle);
-      spawnSparkBurst(player.x, player.y, Math.min(26, ultCfg.BURST_PARTICLE_COUNT || 26), sparkColor, 170, 460);
+      var lv15Cfg = ultCfg.LV15_ENHANCE || {};
+      var waveDur = (isLv15Ult && lv15Cfg.WAVE_DURATION_LV15) ? lv15Cfg.WAVE_DURATION_LV15 : (ultCfg.WAVE_DURATION || 0.72);
+      var burstCount = (isLv15Ult && lv15Cfg.BURST_PARTICLE_COUNT_LV15)
+        ? lv15Cfg.BURST_PARTICLE_COUNT_LV15
+        : (ultCfg.BURST_PARTICLE_COUNT || 26);
+
+      spawnGroundEffect('ultimateWave', player.x, player.y, clearR, waveDur, isLv15Ult, ultStyle, skinId, heroStage);
+      spawnSparkBurst(player.x, player.y, Math.min(36, burstCount), sparkColor, 170, 480);
 
       ult.lastClearMetrics = {
         style: ultStyle,
+        skinId: skinId,
+        ultName: ultName,
+        heroStage: heroStage,
+        weaponTier: heroStage >= 3 ? 2 : (heroStage === 2 ? 1 : 0),
+        isLv15Enhanced: isLv15Ult,
         radius: clearR,
         screenCoveragePct: computeClearWaveScreenCoverage(clearR),
         targetsHit: targetsHit,
@@ -5012,7 +5033,7 @@
       };
 
       if (Game.Audio && Game.Audio.playUltimateClearWave) {
-        Game.Audio.playUltimateClearWave(ultStyle);
+        Game.Audio.playUltimateClearWave(ultStyle, heroStage);
       } else if (Game.Audio) {
         Game.Audio.playUltimate();
       }
