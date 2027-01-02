@@ -197,10 +197,23 @@
       equippedSkin: 'default'
     };
 
-    // v2.25.1 QA-only：?qa=1&fresh=1 以纯净新存档启动内存态，不读写玩家本地存档，方便线上新存档宝箱验收
+    // v2.25.1 QA-only：?qa=1&fresh=1 或 ?qa=1&stage=N 仅内存态启动，不读写玩家本地存档，方便线上新存档与 1~10 关逐关验收
     var qaSearch = (window.location && typeof window.location.search === 'string') ? window.location.search : '';
-    var isQaFreshBoot = qaSearch.indexOf('qa=1') !== -1 && qaSearch.indexOf('fresh=1') !== -1;
+    var isQaMode = qaSearch.indexOf('qa=1') !== -1;
+    var isQaFreshBoot = isQaMode && qaSearch.indexOf('fresh=1') !== -1;
+    var qaStageRe = new RegExp('[?&]stage=(\\d+)');
+    var qaStageMatch = isQaMode ? qaStageRe.exec(qaSearch) : null;
+    var qaTargetStage = qaStageMatch ? Math.min(totalStages, Math.max(1, parseInt(qaStageMatch[1], 10) || 1)) : 0;
     if (isQaFreshBoot) {
+      if (qaTargetStage > 0) {
+        result.maxUnlockedStage = totalStages;
+        result.qaInitialStage = qaTargetStage;
+      }
+      return result;
+    }
+    if (qaTargetStage > 0) {
+      result.maxUnlockedStage = totalStages;
+      result.qaInitialStage = qaTargetStage;
       return result;
     }
 
@@ -299,7 +312,7 @@
       return;
     }
     var qaSearchSave = (window.location && typeof window.location.search === 'string') ? window.location.search : '';
-    if (qaSearchSave.indexOf('qa=1') !== -1 && qaSearchSave.indexOf('fresh=1') !== -1) {
+    if (qaSearchSave.indexOf('qa=1') !== -1 && (qaSearchSave.indexOf('fresh=1') !== -1 || new RegExp('[?&]stage=\\d+').test(qaSearchSave))) {
       return;
     }
     try {
@@ -462,7 +475,7 @@
     var dailyAtkPct = loaded.dailyBonusDate === todayKey ? (loaded.dailyBonusAtkPct || 0) : 0;
     var curStage = targetStage !== undefined
       ? Math.min(totalStages, Math.max(1, targetStage))
-      : maxUnlocked;
+      : (loaded.qaInitialStage ? Math.min(totalStages, Math.max(1, loaded.qaInitialStage)) : maxUnlocked);
     var stageSpec = getStageSpecByNum(curStage);
     var atkCapRatio = ((cfg.META_ATTACK_CAP_PCT || 24) / 100);
     var rawMetaAtk = clearedCount * (cfg.PERMA_ATK_BONUS_PER_CLEAR || 0) + (dailyAtkPct / 100);
@@ -3205,6 +3218,18 @@
       requestRedraw();
       if (Game.UI) Game.UI.forceRefresh(state);
       return { ok: true, pendingOpens: state.chest ? state.chest.pendingOpens : 0 };
+    }
+    if (action === 'next_stage') {
+      var totalS = Game.CONFIG.STAGES ? Game.CONFIG.STAGES.length : 10;
+      var curS = (state.meta && state.meta.currentStage) || 1;
+      var nextS = curS < totalS ? (curS + 1) : 1;
+      state.meta.maxUnlockedStage = totalS;
+      if (state.paused && state.pauseReason === 'ready') {
+        applyReadyStageSelection(nextS);
+      } else {
+        startStage(nextS, { withBuffer: false });
+      }
+      return { ok: true, stage: nextS };
     }
     return { ok: false };
   }
