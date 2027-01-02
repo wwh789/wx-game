@@ -7,7 +7,7 @@
   Game.VERSION = '2.25';
   Game.CONFIG = {
     VERSION: '2.25',
-    FULL_VERSION: 'v2.25.0',
+    FULL_VERSION: 'v2.25.1',
     // v2.25 集中动态文案（版本标识、Boss 登场口径与未接广告 SDK 时的纯免费替代文案，禁止模板写死）
     UI_COPY: {
       LOBBY_SUBTITLE: '约 3 分钟一局 · 最后 40 秒迎战关底 Boss',

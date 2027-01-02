@@ -197,6 +197,13 @@
       equippedSkin: 'default'
     };
 
+    // v2.25.1 QA-only：?qa=1&fresh=1 以纯净新存档启动内存态，不读写玩家本地存档，方便线上新存档宝箱验收
+    var qaSearch = (window.location && typeof window.location.search === 'string') ? window.location.search : '';
+    var isQaFreshBoot = qaSearch.indexOf('qa=1') !== -1 && qaSearch.indexOf('fresh=1') !== -1;
+    if (isQaFreshBoot) {
+      return result;
+    }
+
     try {
       var key = cfg.META && cfg.META.STORAGE_KEY;
       if (key && window.localStorage) {
@@ -289,6 +296,10 @@
 
   function saveMetaProgress(meta) {
     if (!meta) {
+      return;
+    }
+    var qaSearchSave = (window.location && typeof window.location.search === 'string') ? window.location.search : '';
+    if (qaSearchSave.indexOf('qa=1') !== -1 && qaSearchSave.indexOf('fresh=1') !== -1) {
       return;
     }
     try {
@@ -3180,6 +3191,20 @@
       requestRedraw();
       if (Game.UI) Game.UI.forceRefresh(state);
       return { ok: true, elapsedTime: state.elapsedTime };
+    }
+    if (action === 'chest') {
+      if (state.paused && state.pauseReason === 'ready') {
+        return { ok: false };
+      }
+      if (state.chest) {
+        state.chest.pendingOpens = (state.chest.pendingOpens || 0) + 1;
+      }
+      if (state.uiPacing) {
+        state.uiPacing.chestCooldown = Math.max(state.uiPacing.chestCooldown || 0, 8.0);
+      }
+      requestRedraw();
+      if (Game.UI) Game.UI.forceRefresh(state);
+      return { ok: true, pendingOpens: state.chest ? state.chest.pendingOpens : 0 };
     }
     return { ok: false };
   }

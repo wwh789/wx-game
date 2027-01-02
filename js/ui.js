@@ -816,12 +816,13 @@
       }
     }
 
-    // 8. v2.22 待选升级/宝箱非阻塞提示胶囊（任何因节流或复活保护暂缓的奖励都清晰可见，点击立开）
+    // 8. v2.22 待选升级/宝箱非阻塞提示胶囊（任何因节流或复活保护暂缓的奖励都清晰可见，点击立开；v2.25.1 Boss 战自动同步 has-boss-hud 下移避让血条）
     if (pendingRewardBtnEl) {
       var pChests = (state.chest && ((state.chest.pendingOpens || 0) + (state.chest.weaponRescuePendingOpens || 0))) || 0;
       var pLvs = (state.progression && state.progression.pendingLevelUps) || 0;
       var pTotal = pChests + pLvs;
       var showPendingBtn = !!(pTotal > 0 && !state.paused && !(state.result && state.result.finished));
+      var hasBossBarPending = !!(state.boss && state.boss.active && !state.boss.defeated);
       var pLabel = '';
       if (showPendingBtn) {
         var lockRem = (state.uiPacing && state.uiPacing.postReviveLockTimer) || 0;
@@ -836,9 +837,10 @@
           pLabel = '✨ 强化待选×' + pTotal + '（点此立选）';
         }
       }
-      var pSig = showPendingBtn ? pLabel : '';
+      var pSig = showPendingBtn ? ((hasBossBarPending ? 'B:' : 'N:') + pLabel) : (hasBossBarPending ? 'HB' : 'HN');
       if (pSig !== lastPendingRewardSig) {
         lastPendingRewardSig = pSig;
+        pendingRewardBtnEl.classList.toggle('has-boss-hud', hasBossBarPending);
         pendingRewardBtnEl.classList.toggle('is-hidden', !showPendingBtn);
         if (showPendingBtn) {
           pendingRewardBtnEl.textContent = pLabel;
@@ -849,12 +851,15 @@
 
   function renderBossHud(state) {
     var boss = state.boss;
-    var visible = !!(boss && boss.active);
+    var visible = !!(boss && boss.active && !boss.defeated);
 
     if (visible !== lastBossVisible) {
       lastBossVisible = visible;
       if (bossHudEl) {
         bossHudEl.classList.toggle('is-hidden', !visible);
+      }
+      if (pendingRewardBtnEl) {
+        pendingRewardBtnEl.classList.toggle('has-boss-hud', visible);
       }
     }
 
@@ -2168,7 +2173,7 @@
               var tsOwned = ownedSkins.indexOf(ts.id) !== -1;
               tHtml +=
                 '<button class="shop-teaser-card" type="button" data-jump-skin-id="' + ts.id + '" style="border-color:' + ts.accentColor + '">' +
-                  '<span class="shop-teaser-sprite" style="background-image:url(\'' + tsLv15 + '\')"></span>' +
+                  '<span class="shop-teaser-sprite"><img class="shop-teaser-img" src="' + tsLv15 + '" alt=""></span>' +
                   '<span class="shop-teaser-name">' + ts.name + '</span>' +
                   '<span class="shop-teaser-price">' + (tsOwned ? '已拥有' : ('🪙' + ts.price)) + '</span>' +
                 '</button>';

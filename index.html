@@ -10,11 +10,11 @@
   <link rel="preload" as="image" href="assets/sprites/cat_lv1.png">
   <link rel="preload" as="image" href="assets/maps/lobby_bg.jpg">
   <link rel="preload" as="image" href="assets/portraits/boss_shadow.jpg">
-  <link rel="stylesheet" href="style.css?v=2.25.0">
+  <link rel="stylesheet" href="style.css?v=2.25.1">
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame" data-version="2.25" data-full-version="v2.25.0">
+    <div id="game-frame" data-version="2.25" data-full-version="v2.25.1">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -136,8 +136,9 @@
         <button id="btn-qa-gold" class="qa-accel-btn" type="button" data-qa-act="gold">+喵币</button>
         <button id="btn-qa-skin" class="qa-accel-btn" type="button" data-qa-act="next_skin">切皮</button>
         <button id="btn-qa-lv10" class="qa-accel-btn" type="button" data-qa-act="lv10">Lv.10</button>
-        <button id="btn-qa-lv15" class="qa-accel-btn" type="button" data-qa-act="lv15">Lv.15终阶</button>
-        <button id="btn-qa-boss" class="qa-accel-btn" type="button" data-qa-act="boss">召唤Boss</button>
+        <button id="btn-qa-lv15" class="qa-accel-btn" type="button" data-qa-act="lv15">Lv.15</button>
+        <button id="btn-qa-chest" class="qa-accel-btn" type="button" data-qa-act="chest">宝箱</button>
+        <button id="btn-qa-boss" class="qa-accel-btn" type="button" data-qa-act="boss">Boss</button>
       </div>
 
       <!-- 底部左侧技能栏（武器与被动构筑状态） -->
@@ -193,7 +194,7 @@
 
           <div class="lobby-hero-stage">
             <div class="lobby-title-block">
-              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.25.0</span></span>
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.25.1</span></span>
               <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
               <div id="lobby-subtitle" class="lobby-subtitle">约 3 分钟一局 · 最后 40 秒迎战关底 Boss</div>
             </div>
@@ -364,7 +365,7 @@
           <div class="records-header">
             <h2 id="settings-title">⚙ 游戏设置</h2>
             <div class="modal-header-right">
-              <span id="settings-version-tag" class="records-total-stars">v2.25.0 · 本地保存</span>
+              <span id="settings-version-tag" class="records-total-stars">v2.25.1 · 本地保存</span>
               <button class="modal-x-close" type="button" data-close-modal="settings-modal" aria-label="关闭">×</button>
             </div>
           </div>
@@ -569,14 +570,14 @@
   </div>
 
   <!-- 按依赖顺序以传统 script 标签加载，确保双击 file:// 无跨域报错（带版本号参数防线上 CDN/浏览器旧缓存） -->
-  <script src="js/config.js?v=2.25.0"></script>
-  <script src="js/pool_grid.js?v=2.25.0"></script>
-  <script src="js/audio.js?v=2.25.0"></script>
-  <script src="js/input.js?v=2.25.0"></script>
-  <script src="js/combat.js?v=2.25.0"></script>
-  <script src="js/character_rig.js?v=2.25.0"></script>
-  <script src="js/renderer.js?v=2.25.0"></script>
-  <script src="js/ui.js?v=2.25.0"></script>
-  <script src="js/main.js?v=2.25.0"></script>
+  <script src="js/config.js?v=2.25.1"></script>
+  <script src="js/pool_grid.js?v=2.25.1"></script>
+  <script src="js/audio.js?v=2.25.1"></script>
+  <script src="js/input.js?v=2.25.1"></script>
+  <script src="js/combat.js?v=2.25.1"></script>
+  <script src="js/character_rig.js?v=2.25.1"></script>
+  <script src="js/renderer.js?v=2.25.1"></script>
+  <script src="js/ui.js?v=2.25.1"></script>
+  <script src="js/main.js?v=2.25.1"></script>
 </body>
 </html>

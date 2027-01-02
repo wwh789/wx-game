@@ -1,7 +1,7 @@
-# 《橘猫割草》项目交接文档（v2.25.0）
+# 《橘猫割草》项目交接文档（v2.25.1）
 
 > **更新时间**：2027-01-02  
-> **当前线上版本**：`v2.25.0`（`Game.VERSION = '2.25'`）  
+> **当前线上版本**：`v2.25.1`（`Game.VERSION = '2.25'`）  
 > **最新分支**：`main`（GitHub Pages 自动部署）  
 > **GitHub 仓库**：https://github.com/wwh789/wx-game  
 > **GitHub Pages 在线试玩**：https://wwh789.github.io/wx-game/（`status: built`，已生效）
@@ -13,7 +13,7 @@
 - **产品定位**：9:16 竖屏 HTML5 割草肉鸽小游戏，零构建工具链，纯原生 HTML/CSS/JS，双击 `index.html`（`file://`）即可游玩。
 - **本地工作区**：`d:\workers\game-橘猫割草`（**无本地 `.git` 目录**，推送统一通过官方 GitHub 插件 `gh.cmd` 调用 Git Data API 完成）。
 - **核心运行包体**（`index.html` + `style.css` + `js/` + `assets/`，不含 `raw_assets/`、`scripts/`、`flow_images/`、`.md`）：
-  - **当前精确体积**：**`3.151 MB`（`3,304,372 B`）**，严格控制在 **`≤ 3.45 MB`** 目标线与 **`≤ 3.50 MB`** 红线内（零新增位图，剩余约 **`358 KB`** 安全余量，稳进微信小游戏 4 MB 主包）。
+  - **当前精确体积**：**`3.153 MB`（`3,306,539 B`）**，严格控制在 **`≤ 3.45 MB`** 目标线与 **`≤ 3.50 MB`** 红线内（零新增位图，剩余约 **`356 KB`** 安全余量，稳进微信小游戏 4 MB 主包）。
   - 其中全部 **24 张皮肤序列帧**（Lv.1/5/10 为 `512×128`，6 款 Lv.15 战神终阶升级为与原皮 `cat_lv15` 一致的 `640×160` 3.5 头身凌空战神规格）合计 **`458.3 KB`**；**6 张 3 阶专属建模环绕武器图**（`wpn_*.png`，`288×96` 3×`96×96`）合计仅 **`24.3 KB`**。
   - 已完成历史瘦身：移除零引用旧根目录副本 `assets/cat_lv{1,5,10,15}.png`（`-310 KB`，备份于 `raw_assets/legacy_root_cats/`），量化 `assets/sprites/boss_crimson.png` 与 `boss_phantom.png`（`-278 KB`），并量化 6 张 32-bit 地面特效图 `assets/vfx_{frost_array,ice_cluster_1,ice_cluster_2,meteor,fire_blaze,electric_ring}.png`（`-489.8 KB`，原图备份于 `raw_assets/vfx_backup/`）。
 - **微信小游戏备用记录**（仅静态记录在 `js/config.js` `WECHAT_BACKUP_META`，**严禁擅自启用**）：
