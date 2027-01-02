@@ -24,7 +24,9 @@
     idleTime: 0,
     moveBlend: 0,
     facingSign: 1,
-    isHurtFlash: false
+    isHurtFlash: false,
+    rigPhysics: null,
+    severeLowPerf: false
   };
 
   // 预创建可复用的渐变对象与离屏高清图章
@@ -3255,10 +3257,16 @@
 
     var skinSpec = getEquippedSkinSpec(state);
     var isCustomSkin = !!(skinSpec && !skinSpec.isDefault);
-    // 5a. 脚底 4 阶旋转法阵 + 动态接地阴影（随跳跃高度动态缩放，把角色牢牢“踩”在地面上）
-    var maxHop = sa.WALK_HOP_Y * (isCustomSkin ? (sa.SKIN_WALK_HOP_MULT || 1.38) : 1.0);
-    var hopY = walkBounce * maxHop * blend;
-    var hopRatio = maxHop > 0.001 ? hopY / maxHop : 0;
+    var isLv15Hover = stageIdx >= 3;
+    var rpHero = p.rigPhysics || null;
+    var rpCfgR = sa.RIG_PHYSICS || {};
+    var hoverLift = (isLv15Hover && rpHero)
+      ? (Math.sin(rpHero.hoverPhase || 0) * (rpCfgR.HOVER_BOB_AMP || 4.4) + Math.sin((rpHero.hoverPhase || 0) * 0.53) * ((rpCfgR.HOVER_BOB_AMP || 4.4) * 0.35))
+      : 0;
+    // 5a. 脚底 4 阶旋转法阵 + 动态接地阴影（随跳跃与 Lv.15 悬空高度动态缩放，把角色牢牢“踩/悬”在地面投影上）
+    var maxHop = sa.WALK_HOP_Y * (isCustomSkin ? (sa.SKIN_WALK_HOP_MULT || 1.38) : 1.0) * (isLv15Hover ? 0.28 : 1.0);
+    var hopY = walkBounce * maxHop * blend + (isLv15Hover ? (4.5 + hoverLift) : 0);
+    var hopRatio = maxHop > 0.001 ? Math.max(0, Math.min(1.2, hopY / Math.max(8, maxHop))) : 0;
     var shadowScale = 1 - hopRatio * sa.SHADOW_HOP_SHRINK;
     var shadowRx = stageSpec.renderHeight * 0.28;
     var shadowRy = stageSpec.renderHeight * 0.11;
@@ -3339,6 +3347,8 @@
     rigAnim.moveBlend = blend;
     rigAnim.facingSign = p.facingSign;
     rigAnim.isHurtFlash = false;
+    rigAnim.rigPhysics = rpHero;
+    rigAnim.severeLowPerf = true; // 残影使用极速单次绘制保帧
 
     if (warmCatAuraGradient && !frameIsMobile && !frameIsLowPerf && !frameSevereLowPerf) {
       var auraR = drawH * 0.52;
@@ -3382,10 +3392,11 @@
       c.restore();
     }
 
-    // 弹性跑动步态 + 起跳微拉伸 / 落地微压扁 + 水平前倾错切 + 0.25s 弹性回弹
-    var tilt = walkSin * sa.MAX_TILT_RAD * 0.55 * (isCustomSkin ? (sa.SKIN_WALK_TILT_MULT || 1.45) : 1.0) * blend;
+    // 弹性跑动步态 + 起跳微拉伸 / 落地微压扁 + 水平前倾错切 + Lv.15 悬空压弯倾角 + 0.25s 弹性回弹
+    var hoverBankTilt = (isLv15Hover && rpHero) ? (rpHero.hoverBank || 0) : 0;
+    var tilt = walkSin * sa.MAX_TILT_RAD * (isLv15Hover ? 0.25 : 0.55) * (isCustomSkin ? (sa.SKIN_WALK_TILT_MULT || 1.45) : 1.0) * blend + hoverBankTilt;
     var breathe = Math.sin(p.idleTime * sa.BREATHE_FREQ) * sa.BREATHE_AMP * 0.55 * (1 - blend);
-    var squash = (walkBounce - 0.42) * 1.2 * sa.SQUASH_AMP * (isCustomSkin ? (sa.SKIN_WALK_SQUASH_MULT || 1.28) : 1.0) * blend;
+    var squash = (walkBounce - 0.42) * (isLv15Hover ? 0.35 : 1.2) * sa.SQUASH_AMP * (isCustomSkin ? (sa.SKIN_WALK_SQUASH_MULT || 1.28) : 1.0) * blend;
     var actionPopScale = 1;
     if (p.actionPopTimer > 0 && p.actionPopDuration > 0) {
       var popProgress = 1 - p.actionPopTimer / p.actionPopDuration;
@@ -3397,6 +3408,7 @@
     var syScale = (1 + squash + breathe) * actionPopScale;
 
     rigAnim.isHurtFlash = isHurtFlash;
+    rigAnim.severeLowPerf = !!(frameSevereLowPerf || frameCriticalLowPerf);
 
     var baseHeroAlpha = 1;
     if (isInvuln && !isHurtFlash) {

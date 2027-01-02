@@ -1984,6 +1984,21 @@ body {
   75%, 100% { background-position: 100% 0; }
 }
 
+@keyframes lobbyCatBreathe {
+  0%, 100% {
+    transform: translateY(0px) scale(1, 1) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2.5px) scale(0.985, 1.022) rotate(-1.2deg);
+  }
+  50% {
+    transform: translateY(0.5px) scale(1.018, 0.982) rotate(0deg);
+  }
+  75% {
+    transform: translateY(-2.5px) scale(0.985, 1.022) rotate(1.2deg);
+  }
+}
+
 .lobby-cat-sprite {
   position: relative;
   z-index: 2;
@@ -1993,7 +2008,8 @@ body {
   background-image: url("assets/sprites/cat_lv1.png");
   background-size: 400% 100%;
   background-repeat: no-repeat;
-  animation: lobbyCatIdle 0.76s linear infinite;
+  transform-origin: 50% 90%;
+  animation: lobbyCatIdle 0.76s linear infinite, lobbyCatBreathe 1.52s ease-in-out infinite;
 }
 
 .lobby-hero-form-tag {
@@ -3324,7 +3340,8 @@ body {
   background-image: url("assets/sprites/cat_lv1.png");
   background-size: 400% 100%;
   background-repeat: no-repeat;
-  animation: lobbyCatIdle 0.72s linear infinite;
+  transform-origin: 50% 90%;
+  animation: lobbyCatIdle 0.72s linear infinite, lobbyCatBreathe 1.44s ease-in-out infinite;
 }
 
 .lobby-orbit-preview {
@@ -4064,8 +4081,8 @@ body {
 
 .qa-accel-bar {
   position: absolute;
-  right: 8px;
-  bottom: 6px;
+  left: 8px;
+  top: 56px;
   z-index: 60;
   display: flex;
   gap: 4px;

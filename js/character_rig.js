@@ -348,6 +348,168 @@
     }
   }
 
+  function getHeroRigProfile(skinId, tierIdx) {
+    var sa = Game.CONFIG && Game.CONFIG.PLAYER && Game.CONFIG.PLAYER.SPRITE_ANIM;
+    var map = sa && sa.HERO_RIG_PROFILES;
+    if (!map) {
+      return null;
+    }
+    var arr = map[skinId || 'default'] || map.default;
+    if (!arr || !arr.length) {
+      return null;
+    }
+    var ti = tierIdx < 0 ? 0 : (tierIdx >= arr.length ? arr.length - 1 : tierIdx);
+    return arr[ti] || null;
+  }
+
+  function matchClothMaskColor(r, g, b, mode) {
+    if (mode === 'red') {
+      // 精准匹配猩红/暗红头巾与披风，同时严格排除橘猫橘黄毛色（橘毛 g-b >= 45）
+      return r > 62 && (r - g) > 24 && (r - b) > 16 && g < 102 && (g - b) < 32;
+    }
+    if (mode === 'indigo') {
+      var isIndigo = (b > r + 10) && b > 42 && r < 120 && g < 140;
+      var isDarkCape = r < 75 && g < 85 && b < 130;
+      var isStar = r > 180 && g > 155 && b < 150;
+      return isIndigo || isDarkCape || isStar;
+    }
+    if (mode === 'cyan_cloth') {
+      return b > 110 && g > 110 && b >= r - 5;
+    }
+    return true;
+  }
+
+  /**
+   * v2.21 onload 一次性离屏静态布料清除：
+   * - 仅对配置了 clothMasks 的 7 个突出披风/头带/围巾形态生效，在烘焙亮边与受击红光之前擦除静态布料
+   * - HTTP/HTTPS 走像素级色域精准掩码 + 2px 深描边外扩清除；file:// 跨源降级走安全 clearRect，杜绝双披风/双头巾重影且零报错
+   */
+  function bakeClothMaskedStrip(img, masks, frameCount) {
+    if (!img || !masks || !masks.length) {
+      return null;
+    }
+    var ow = img.naturalWidth || img.width;
+    var oh = img.naturalHeight || img.height;
+    if (!ow || !oh) {
+      return null;
+    }
+    var fc = frameCount || 4;
+    var fw = Math.floor(ow / fc);
+    var fh = oh;
+    var mc = document.createElement('canvas');
+    mc.width = ow;
+    mc.height = oh;
+    var mctx = mc.getContext('2d');
+    if (!mctx) {
+      return null;
+    }
+    mctx.drawImage(img, 0, 0);
+
+    var pixelOk = false;
+    if (typeof mctx.getImageData === 'function' && typeof mctx.putImageData === 'function') {
+      try {
+        var imgData = mctx.getImageData(0, 0, ow, oh);
+        var data = imgData && imgData.data;
+        if (data && data.length >= ow * oh * 4) {
+          for (var fi = 0; fi < fc; fi++) {
+            var fx0 = fi * fw;
+            for (var mi = 0; mi < masks.length; mi++) {
+              var mk = masks[mi];
+              var ix0 = Math.max(0, Math.floor(fw * mk.x0));
+              var iy0 = Math.max(0, Math.floor(fh * mk.y0));
+              var ix1 = Math.min(fw, Math.ceil(fw * mk.x1));
+              var iy1 = Math.min(fh, Math.ceil(fh * mk.y1));
+              var bw = ix1 - ix0;
+              var bh = iy1 - iy0;
+              if (bw <= 0 || bh <= 0) {
+                continue;
+              }
+              var flags = new Uint8Array(bw * bh);
+              var darks = new Uint8Array(bw * bh);
+              for (var by = 0; by < bh; by++) {
+                var py = iy0 + by;
+                for (var bx = 0; bx < bw; bx++) {
+                  var px = fx0 + ix0 + bx;
+                  var off = (py * ow + px) * 4;
+                  var alpha = data[off + 3];
+                  if (alpha <= 10) {
+                    continue;
+                  }
+                  var r = data[off];
+                  var g = data[off + 1];
+                  var b = data[off + 2];
+                  var li = by * bw + bx;
+                  if (matchClothMaskColor(r, g, b, mk.mode)) {
+                    flags[li] = 1;
+                  } else if (r < 105 && g < 105 && b < 115) {
+                    darks[li] = 1;
+                  }
+                }
+              }
+              // 2 遍仅向相邻深色描边像素膨胀，彻底清除残留黑壳而不伤猫身
+              for (var pass = 0; pass < 2; pass++) {
+                var nextF = new Uint8Array(flags);
+                for (var dy = 0; dy < bh; dy++) {
+                  for (var dx = 0; dx < bw; dx++) {
+                    var idxF = dy * bw + dx;
+                    if (!darks[idxF] || flags[idxF]) {
+                      continue;
+                    }
+                    if (
+                      (dx > 0 && flags[idxF - 1]) ||
+                      (dx + 1 < bw && flags[idxF + 1]) ||
+                      (dy > 0 && flags[idxF - bw]) ||
+                      (dy + 1 < bh && flags[idxF + bw])
+                    ) {
+                      nextF[idxF] = 1;
+                    }
+                  }
+                }
+                flags = nextF;
+              }
+              for (var ey = 0; ey < bh; ey++) {
+                var epy = iy0 + ey;
+                for (var ex = 0; ex < bw; ex++) {
+                  if (flags[ey * bw + ex]) {
+                    var eOff = (epy * ow + (fx0 + ix0 + ex)) * 4;
+                    data[eOff + 3] = 0;
+                  }
+                }
+              }
+            }
+          }
+          mctx.putImageData(imgData, 0, 0);
+          pixelOk = true;
+        }
+      } catch (errMask) {
+        pixelOk = false;
+      }
+    }
+
+    if (!pixelOk) {
+      // file:// 跨源降级：仅清理安全突出子矩形，绝不触发 SecurityError 且仍避免双披风/双头巾
+      for (var ffi = 0; ffi < fc; ffi++) {
+        var ffx0 = ffi * fw;
+        for (var fmi = 0; fmi < masks.length; fmi++) {
+          var fb = masks[fmi].fallbackRect;
+          if (fb && fb.length === 4) {
+            mctx.clearRect(
+              ffx0 + Math.floor(fw * fb[0]),
+              Math.floor(fh * fb[1]),
+              Math.ceil(fw * (fb[2] - fb[0])),
+              Math.ceil(fh * (fb[3] - fb[1]))
+            );
+          }
+        }
+      }
+    }
+
+    return {
+      canvas: mc,
+      applied: true
+    };
+  }
+
   function startLoadSlot(slot, expectedGen) {
     if (!slot || slot.loading || slot.loaded || slot.failed || !slot.path) {
       return;
@@ -369,8 +531,27 @@
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
         slot.frameW = Math.floor(img.naturalWidth / frameCount);
         slot.frameH = img.naturalHeight;
+        var baseHeroSource = img;
+        slot.maskedCanvas = null;
+        slot.clothMaskApplied = false;
+        if (slot.spec && slot.spec.isHero) {
+          var rigProfLoad = getHeroRigProfile(slot.skinId || 'default', slot.tierIdx || 0);
+          if (rigProfLoad && rigProfLoad.clothMasks && rigProfLoad.clothMasks.length) {
+            try {
+              var maskedRes = bakeClothMaskedStrip(img, rigProfLoad.clothMasks, frameCount);
+              if (maskedRes && maskedRes.canvas) {
+                slot.maskedCanvas = maskedRes.canvas;
+                slot.clothMaskApplied = !!maskedRes.applied;
+                baseHeroSource = maskedRes.canvas;
+              }
+            } catch (errClothBake) {
+              slot.maskedCanvas = null;
+              slot.clothMaskApplied = false;
+            }
+          }
+        }
         try {
-          var baked = bakeFlashSilhouetteStrip(img, hitTint);
+          var baked = bakeFlashSilhouetteStrip(baseHeroSource, hitTint);
           slot.flashCanvas = baked.flashCanvas;
           slot.flashBytes = baked.bytes;
         } catch (err) {
@@ -392,7 +573,7 @@
               silC.height = oh;
               var sctx = silC.getContext('2d');
               if (sctx) {
-                sctx.drawImage(img, 0, 0);
+                sctx.drawImage(baseHeroSource, 0, 0);
                 sctx.globalCompositeOperation = 'source-in';
                 sctx.fillStyle = '#FFF6CE';
                 sctx.fillRect(0, 0, ow, oh);
@@ -401,7 +582,7 @@
                 for (var di = 0; di < dirs.length; di++) {
                   octx.drawImage(silC, dirs[di][0] * off, dirs[di][1] * off);
                 }
-                octx.drawImage(img, 0, 0);
+                octx.drawImage(baseHeroSource, 0, 0);
                 slot.outlineCanvas = oc;
               }
             }
@@ -508,6 +689,8 @@
       }
       var slot = {
         key: key,
+        skinId: 'default',
+        tierIdx: i,
         path: spec.path,
         spec: spec,
         variantKey: null,
@@ -516,8 +699,11 @@
         loading: false,
         loaded: false,
         failed: false,
+        maskedCanvas: null,
+        clothMaskApplied: false,
         flashCanvas: null,
         tintedCanvas: null,
+        outlineCanvas: null,
         frameW: 0,
         frameH: 0,
         flashBytes: 0,
@@ -726,8 +912,8 @@
       return false;
     }
     var src = useFlash
-      ? (slot.flashCanvas || slot.outlineCanvas || slot.tintedCanvas || slot.img)
-      : (slot.outlineCanvas || slot.tintedCanvas || slot.img);
+      ? (slot.flashCanvas || slot.outlineCanvas || slot.maskedCanvas || slot.tintedCanvas || slot.img)
+      : (slot.outlineCanvas || slot.maskedCanvas || slot.tintedCanvas || slot.img);
     if (!src) {
       return false;
     }
@@ -740,6 +926,493 @@
       frameIdx * fw, 0, fw, fh,
       -drawW * 0.5, -drawH * anchorY, drawW, drawH
     );
+    return true;
+  }
+
+  function drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, u0, v0, u1, v1) {
+    if (u1 <= u0 + 0.002 || v1 <= v0 + 0.002) {
+      return;
+    }
+    var sx = frameX + u0 * fw;
+    var sy = v0 * fh;
+    var sw = (u1 - u0) * fw;
+    var sh = (v1 - v0) * fh;
+    if (sw <= 0.5 || sh <= 0.5) {
+      return;
+    }
+    var dx = (u0 - 0.5) * drawW;
+    var dy = (v0 - anchorY) * drawH;
+    var dw = (u1 - u0) * drawW;
+    var dh = (v1 - v0) * drawH;
+    c.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
+  }
+
+  // v2.21 预分配零 GC 布料波浪节点缓冲（最大 7 节点）
+  var clothTopX = [0, 0, 0, 0, 0, 0, 0];
+  var clothTopY = [0, 0, 0, 0, 0, 0, 0];
+  var clothBotX = [0, 0, 0, 0, 0, 0, 0];
+  var clothBotY = [0, 0, 0, 0, 0, 0, 0];
+
+  function drawHeroClothReplacements(c, profile, drawSize, anchorY, rig, facingSign, moveBlend, isHurt) {
+    var list = profile && profile.clothReplacements;
+    if (!list || !list.length) {
+      return;
+    }
+    var localLagX = (rig.velLagX || 0) * (facingSign || 1);
+    var localLagY = rig.velLagY || 0;
+    var localWhip = (rig.turnWhip || 0) * (facingSign || 1);
+    var windMag = Math.min(1.35, 0.32 + Math.abs(localLagX) * 0.85 + moveBlend * 0.45);
+    var phaseBase = rig.clothWavePhase || 0;
+
+    c.save();
+    for (var i = 0; i < list.length; i++) {
+      var cr = list[i];
+      var ax = (cr.anchorX - 0.5) * drawSize;
+      var ay = (cr.anchorY - anchorY) * drawSize;
+      var segs = 5;
+      var ph = phaseBase + (cr.phaseOff || 0);
+
+      if (cr.type === 'ribbon') {
+        var rLen = drawSize * (cr.len || 0.34);
+        var rW = drawSize * (cr.width || 0.056);
+        var droop = drawSize * (cr.droop || 0.05);
+        // 运动越快拉得越平直，急转时激发弹性收紧与上扬甩尾波浪（始终稳居脑后/颈后，绝不倒插面前）
+        var whipSurge = Math.min(1.0, Math.abs(localWhip) * 0.75);
+        var stretchX = 0.78 + windMag * 0.34 - whipSurge * 0.14;
+        var waveAmp = drawSize * (0.042 + 0.036 * windMag + whipSurge * 0.046);
+        for (var s = 0; s <= segs; s++) {
+          var t = s / segs;
+          var t2 = t * t;
+          var waveY = Math.sin(ph - t * 3.8) * waveAmp * t;
+          var waveX = Math.cos(ph - t * 2.8) * drawSize * (0.016 + whipSurge * 0.014) * t;
+          var dirShift = -rLen * t * stretchX;
+          var cx = ax + dirShift + waveX;
+          var cy = ay + droop * t2 * (1.25 - moveBlend * 0.65) - whipSurge * drawSize * 0.085 * t2 + localLagY * drawSize * 0.07 * t + waveY;
+          var halfW = rW * (0.62 - 0.30 * t);
+          clothTopX[s] = cx;
+          clothTopY[s] = cy - halfW;
+          clothBotX[s] = cx;
+          clothBotY[s] = cy + halfW;
+        }
+        c.beginPath();
+        c.moveTo(clothTopX[0], clothTopY[0]);
+        for (var st = 1; st <= segs; st++) c.lineTo(clothTopX[st], clothTopY[st]);
+        // 飘带燕尾微叉
+        var tipX = (clothTopX[segs] + clothBotX[segs]) * 0.5 + drawSize * 0.035;
+        var tipY = (clothTopY[segs] + clothBotY[segs]) * 0.5;
+        c.lineTo(tipX, tipY);
+        for (var sb = segs; sb >= 0; sb--) c.lineTo(clothBotX[sb], clothBotY[sb]);
+        c.closePath();
+
+        // 与主角 outlineCanvas 同款亮金外描边（融合成同一张手绘立绘）
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        if (!isHurt && cr.rim) {
+          c.strokeStyle = cr.rim;
+          c.lineWidth = Math.max(3.6, drawSize * 0.052);
+          c.stroke();
+        }
+        c.fillStyle = isHurt ? '#FF6B7B' : cr.fill;
+        c.fill();
+        c.strokeStyle = isHurt ? '#7A1624' : (cr.stroke || '#3A0A0D');
+        c.lineWidth = Math.max(1.6, drawSize * 0.022);
+        c.stroke();
+
+        // 中脊高光亮带
+        if (!isHurt && cr.hi) {
+          c.beginPath();
+          c.moveTo(clothTopX[0], (clothTopY[0] + clothBotY[0]) * 0.5);
+          for (var sh = 1; sh < segs; sh++) {
+            c.lineTo(clothTopX[sh], clothTopY[sh] + (clothBotY[sh] - clothTopY[sh]) * 0.34);
+          }
+          c.strokeStyle = cr.hi;
+          c.lineWidth = Math.max(1.2, rW * 0.28);
+          c.stroke();
+        }
+      } else if (cr.type === 'cape') {
+        var cLen = drawSize * (cr.len || 0.34);
+        var cH = drawSize * (cr.height || 0.30);
+        var drape = cr.drape !== undefined ? cr.drape : 0.38;
+        // 动漫斗篷自然剪影：肩部弧形垂坠 + 飘逸后掠尖角 + 内收弧形下摆（彻底告别矩形硬旗感）
+        var whipSurgeC = Math.min(1.0, Math.abs(localWhip) * 0.65);
+        var stretchC = 0.66 + windMag * 0.42 - whipSurgeC * 0.10;
+        var liftMove = 1 - moveBlend * 0.32;
+        for (var k = 0; k <= segs; k++) {
+          var kt = k / segs;
+          var kt2 = kt * kt;
+          var billow = Math.sin(ph - kt * 3.4) * drawSize * (0.034 + 0.030 * windMag + whipSurgeC * 0.030) * kt;
+          var rippleBot = Math.sin(ph * 1.15 - kt * 4.2 + 0.9) * drawSize * (0.040 + 0.034 * windMag + whipSurgeC * 0.034) * kt;
+          var baseShift = -cLen * kt * stretchC;
+          // 上缘沿肩背柔弧后掠至披风后角尖端
+          clothTopX[k] = ax + baseShift;
+          clothTopY[k] = ay + cH * (drape * (0.42 * kt + 0.68 * kt2) * liftMove) - whipSurgeC * drawSize * 0.05 * kt2 + localLagY * drawSize * 0.04 * kt + billow * 0.72;
+          // 下缘从后角斜向内收至腰臀后方，形成流线型斜角斗篷轮廓（无垂直平切边）
+          var backInset = kt === segs ? 0.24 : (0.14 * kt);
+          clothBotX[k] = ax + baseShift * (1 - backInset) + drawSize * 0.05 * (1 - kt);
+          var hemHeight = cH * (0.46 + 0.54 * Math.sin(kt * Math.PI * 0.62 + 0.28));
+          clothBotY[k] = ay + hemHeight + cH * (drape * 0.30 * kt2 * liftMove) - whipSurgeC * drawSize * 0.03 * kt2 + localLagY * drawSize * 0.08 * kt + rippleBot;
+        }
+        // 后缘优雅斜切收尖控制点（连接 clothTop[segs] 到 clothBot[segs]）
+        var tipScallopX = (clothTopX[segs] + clothBotX[segs]) * 0.5 + cLen * 0.12;
+        var tipScallopY = (clothTopY[segs] + clothBotY[segs]) * 0.54;
+
+        c.beginPath();
+        c.moveTo(clothTopX[0], clothTopY[0]);
+        for (var ct = 1; ct <= segs; ct++) c.lineTo(clothTopX[ct], clothTopY[ct]);
+        c.quadraticCurveTo(tipScallopX, tipScallopY, clothBotX[segs], clothBotY[segs]);
+        for (var cb = segs - 1; cb >= 0; cb--) c.lineTo(clothBotX[cb], clothBotY[cb]);
+        c.closePath();
+
+        c.lineJoin = 'round';
+        if (!isHurt && cr.rim) {
+          c.strokeStyle = 'rgba(255, 246, 206, 0.80)';
+          c.lineWidth = Math.max(2.4, drawSize * 0.030);
+          c.stroke();
+        }
+        c.fillStyle = isHurt ? '#FF6B7B' : cr.fill;
+        c.fill();
+
+        // 下摆暗部折皱层（立体赛璐璐质感）
+        if (!isHurt && cr.inner) {
+          c.beginPath();
+          c.moveTo(clothTopX[1], (clothTopY[1] + clothBotY[1]) * 0.56);
+          for (var ci = 2; ci <= segs; ci++) {
+            c.lineTo(clothTopX[ci], (clothTopY[ci] + clothBotY[ci]) * 0.58);
+          }
+          c.quadraticCurveTo(tipScallopX, tipScallopY, clothBotX[segs], clothBotY[segs]);
+          for (var cib = segs - 1; cib >= 1; cib--) {
+            c.lineTo(clothBotX[cib], clothBotY[cib]);
+          }
+          c.closePath();
+          c.fillStyle = cr.inner;
+          c.fill();
+        }
+
+        // 星空披风金星点缀
+        if (!isHurt && cr.starry) {
+          c.fillStyle = '#FFF2B2';
+          for (var stI = 1; stI <= 4; stI++) {
+            var sxp = (clothTopX[stI] + clothBotX[stI]) * 0.52;
+            var syp = clothTopY[stI] + (clothBotY[stI] - clothTopY[stI]) * (stI % 2 === 0 ? 0.36 : 0.66);
+            c.beginPath();
+            c.arc(sxp, syp, 1.35, 0, TWO_PI);
+            c.fill();
+          }
+        }
+
+        // 下摆滚边（金边/赤边）
+        if (!isHurt && cr.trim) {
+          c.beginPath();
+          c.moveTo(clothBotX[1], clothBotY[1]);
+          for (var ctr = 2; ctr <= segs; ctr++) c.lineTo(clothBotX[ctr], clothBotY[ctr]);
+          c.strokeStyle = cr.trim;
+          c.lineWidth = Math.max(1.5, drawSize * 0.020);
+          c.stroke();
+        }
+
+        // 赛璐璐深色外描边
+        c.beginPath();
+        c.moveTo(clothTopX[0], clothTopY[0]);
+        for (var co = 1; co <= segs; co++) c.lineTo(clothTopX[co], clothTopY[co]);
+        c.quadraticCurveTo(tipScallopX, tipScallopY, clothBotX[segs], clothBotY[segs]);
+        for (var cob = segs - 1; cob >= 0; cob--) c.lineTo(clothBotX[cob], clothBotY[cob]);
+        c.closePath();
+        c.strokeStyle = isHurt ? '#7A1624' : (cr.stroke || '#32080B');
+        c.lineWidth = Math.max(1.5, drawSize * 0.019);
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  function drawHeroEnergyFX(c, profile, drawSize, anchorY, rig, moveBlend) {
+    var fx = profile && profile.energyFX;
+    if (!fx) {
+      return;
+    }
+    var ph = rig.clothWavePhase || 0;
+    c.save();
+    if (fx.type === 'jetpack' || fx.type === 'thruster') {
+      var ax = ((fx.anchorX || 0.25) - 0.5) * drawSize;
+      var ay = ((fx.anchorY || 0.62) - anchorY) * drawSize;
+      var flicker = 0.78 + Math.sin(ph * 2.4) * 0.22;
+      var len = drawSize * (0.14 + moveBlend * 0.14) * flicker;
+      var wJet = drawSize * (0.048 + moveBlend * 0.022);
+      c.fillStyle = fx.color || 'rgba(84, 210, 255, 0.78)';
+      c.beginPath();
+      c.moveTo(ax, ay - wJet * 0.7);
+      c.lineTo(ax - len, ay + len * 0.35);
+      c.lineTo(ax + wJet * 0.4, ay + wJet * 0.9);
+      c.closePath();
+      c.fill();
+      c.fillStyle = fx.core || '#F0FFFF';
+      c.beginPath();
+      c.moveTo(ax, ay - wJet * 0.35);
+      c.lineTo(ax - len * 0.58, ay + len * 0.20);
+      c.lineTo(ax + wJet * 0.2, ay + wJet * 0.42);
+      c.closePath();
+      c.fill();
+    } else if (fx.type === 'steam') {
+      c.fillStyle = fx.color || 'rgba(244, 250, 255, 0.56)';
+      for (var si = 0; si < 3; si++) {
+        var cyc = ((ph * 0.18 + si * 0.333) % 1 + 1) % 1;
+        var sxp = -drawSize * (0.16 + cyc * 0.14) + Math.sin(ph * 0.6 + si * 2.1) * 3.2;
+        var syp = (0.34 - anchorY) * drawSize - cyc * drawSize * 0.22;
+        c.globalAlpha = Math.sin(cyc * Math.PI) * 0.52;
+        c.beginPath();
+        c.arc(sxp, syp, 2.2 + cyc * 3.4, 0, TWO_PI);
+        c.fill();
+      }
+    } else if (fx.type === 'flame_embers' || fx.type === 'shadow_wisps') {
+      for (var ei = 0; ei < 4; ei++) {
+        var eCyc = ((ph * 0.24 + ei * 0.25) % 1 + 1) % 1;
+        var side = (ei & 1) === 0 ? -1 : 1;
+        var exp = side * drawSize * (0.24 + (ei > 1 ? 0.10 : 0.04)) + Math.sin(ph + ei * 1.7) * 3.0;
+        var eyp = (0.44 - anchorY) * drawSize - eCyc * drawSize * 0.28;
+        c.globalAlpha = Math.sin(eCyc * Math.PI) * 0.78;
+        c.fillStyle = fx.color;
+        c.beginPath();
+        c.arc(exp, eyp, 2.6 * (1 - eCyc * 0.4), 0, TWO_PI);
+        c.fill();
+        c.fillStyle = fx.core || '#FFFFFF';
+        c.beginPath();
+        c.arc(exp, eyp, 1.2 * (1 - eCyc * 0.4), 0, TWO_PI);
+        c.fill();
+      }
+    }
+    c.restore();
+  }
+
+  /**
+   * v2.21 骨骼式非重叠分区变形绘制（零双翼/零双光环/零双飘带重影，脚底基线严锁 y=0）：
+   * - 独立分层：脚底腿段 | 躯干呼吸布料段 | 头部/帽饰延迟回弹段 | 左右肩关节翼面扇动 | 侧边原图飘带/披风波浪 | 顶层浮空光环/仙剑
+   */
+  function drawHeroSkeletalFrame(c, slot, frameIdx, drawW, drawH, useFlash, profile, animState) {
+    if (!slot || !slot.loaded) {
+      return false;
+    }
+    var src = useFlash
+      ? (slot.flashCanvas || slot.outlineCanvas || slot.maskedCanvas || slot.tintedCanvas || slot.img)
+      : (slot.outlineCanvas || slot.maskedCanvas || slot.tintedCanvas || slot.img);
+    if (!src) {
+      return false;
+    }
+    var rig = animState && animState.rigPhysics;
+    if (!profile || !rig || (animState && animState.severeLowPerf)) {
+      return drawSpriteFrame(c, slot, frameIdx, drawW, drawH, useFlash);
+    }
+
+    var fw = slot.frameW;
+    var fh = slot.frameH;
+    var frameX = frameIdx * fw;
+    var anchorY = slot.spec.anchorY || 0.90;
+    var facingSign = (animState && animState.facingSign) || 1;
+    var moveBlend = (animState && animState.moveBlend) || 0;
+    var walkPhase = (animState && animState.walkPhase) || 0;
+
+    var localLagX = (rig.velLagX || 0) * facingSign;
+    var localWhip = (rig.turnWhip || 0) * facingSign;
+    var localDrag = Math.max(-1.4, Math.min(1.4, localLagX + localWhip * 0.45));
+    var breathSin = Math.sin(rig.breathPhase || 0);
+    var clothSin = Math.sin(rig.clothWavePhase || 0);
+    var wingSin = Math.sin(rig.wingPhase || 0);
+    var haloSin = Math.sin(rig.haloPhase || 0);
+    var haloCos = Math.cos((rig.haloPhase || 0) * 0.85);
+
+    var legSplitY = profile.legSplitY || 0.72;
+    var headSplitY = profile.headSplitY || 0.44;
+    var wings = profile.wings || null;
+    var sr = profile.sideRibbons || null;
+    var halo = profile.haloZone || null;
+    var ov = 0.015; // 1.5px 无缝拼接重叠防最大扇动裂隙
+
+    // 1) 后置程序化替换布料（仅在 onload 成功清除原图静态布料后绘制，确保 100% 替换感、零双披风/双头巾）
+    if (slot.clothMaskApplied && profile.clothReplacements && profile.clothReplacements.length) {
+      drawHeroClothReplacements(c, profile, drawW, anchorY, rig, facingSign, moveBlend, useFlash);
+    }
+
+    // 2) 纯能量/大气背饰点缀（喷气尾焰/离子推进/烹饪微蒸汽，零实心布料重影）
+    if (profile.energyFX) {
+      drawHeroEnergyFX(c, profile, drawW, anchorY, rig, moveBlend);
+    }
+
+    // 3) 左右翼面 60FPS 肩关节独立铰链扇动（像素严格位于 [0..leftX1] 与 [rightX0..1]，核心躯干段自动避让零重叠）
+    if (wings) {
+      var flapAngle = wingSin * (wings.flapAmp || 0.16) + localDrag * 0.065;
+      var flapStretch = 1 + Math.cos(rig.wingPhase || 0) * (wings.scaleAmp || 0.08);
+      var flapScaleY = 1 - Math.cos(rig.wingPhase || 0) * (wings.scaleAmp || 0.08) * 0.42;
+      var pivY = ((wings.y0 + wings.y1) * 0.52 - anchorY) * drawH;
+      var lPivX = (wings.leftX1 - 0.5) * drawW;
+      var rPivX = (wings.rightX0 - 0.5) * drawW;
+
+      c.save();
+      c.translate(lPivX, pivY);
+      c.rotate(flapAngle);
+      c.scale(flapStretch, flapScaleY);
+      c.translate(-lPivX, -pivY);
+      drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, 0, wings.y0, wings.leftX1 + ov, wings.y1);
+      c.restore();
+
+      c.save();
+      c.translate(rPivX, pivY);
+      c.rotate(-flapAngle);
+      c.scale(flapStretch, flapScaleY);
+      c.translate(-rPivX, -pivY);
+      drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, wings.rightX0 - ov, wings.y0, 1.0, wings.y1);
+      c.restore();
+    }
+
+    // 4) 原图贴身侧边披风/仙带/小卫星分区 S 波波动（同样与核心躯干严格非重叠，零重影）
+    if (sr) {
+      var srMidY = (sr.y0 + sr.y1) * 0.5;
+      var srAmpX = sr.waveAmpX || 3.2;
+      var srAmpY = sr.waveAmpY || 3.0;
+      var srTilt = sr.tiltAmp || 0.11;
+      var srScale = drawW / 96;
+
+      // 左侧 2 段错相波浪（上半部跟随，下半部摆幅放大模拟真实布料传导）
+      for (var ls = 0; ls < 2; ls++) {
+        var sv0 = ls === 0 ? sr.y0 : (srMidY - ov);
+        var sv1 = ls === 0 ? (srMidY + ov) : sr.y1;
+        var lPh = (rig.clothWavePhase || 0) - ls * 1.05;
+        var lMult = ls === 0 ? 0.65 : 1.15;
+        var lDx = (Math.sin(lPh) * srAmpX * 0.55 + localDrag * srAmpX * 0.72) * lMult * srScale;
+        var lDy = Math.cos(lPh) * srAmpY * 0.65 * lMult * srScale;
+        var lPivX2 = (sr.leftX1 - 0.5) * drawW;
+        var lPivY2 = (sv0 - anchorY) * drawH;
+        c.save();
+        c.translate(lPivX2 + lDx, lPivY2 + lDy);
+        c.rotate(Math.sin(lPh) * srTilt * lMult + localDrag * 0.055 * lMult);
+        c.translate(-lPivX2, -lPivY2);
+        drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, 0, sv0, sr.leftX1 + ov, sv1);
+        c.restore();
+      }
+
+      if (sr.rightX0 < 0.99) {
+        for (var rs = 0; rs < 2; rs++) {
+          var rv0 = rs === 0 ? sr.y0 : (srMidY - ov);
+          var rv1 = rs === 0 ? (srMidY + ov) : sr.y1;
+          var rPh = (rig.clothWavePhase || 0) + 1.25 - rs * 1.05;
+          var rMult = rs === 0 ? 0.65 : 1.15;
+          var rDx = (Math.sin(rPh) * srAmpX * 0.52 + localDrag * srAmpX * 0.55) * rMult * srScale;
+          var rDy = Math.cos(rPh) * srAmpY * 0.65 * rMult * srScale;
+          var rPivX2 = (sr.rightX0 - 0.5) * drawW;
+          var rPivY2 = (rv0 - anchorY) * drawH;
+          c.save();
+          c.translate(rPivX2 + rDx, rPivY2 + rDy);
+          c.rotate(-Math.sin(rPh) * srTilt * rMult + localDrag * 0.045 * rMult);
+          c.translate(-rPivX2, -rPivY2);
+          drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, sr.rightX0 - ov, rv0, 1.0, rv1);
+          c.restore();
+        }
+      }
+    }
+
+    // 辅助函数：在某垂直切片 [v0..v1] 内，自动避让已绘制的 wings / sideRibbons / haloZone，确保每个像素只画一次
+    function drawCoreBand(v0, v1) {
+      if (v1 <= v0 + 0.002) {
+        return;
+      }
+      // 收集本段内的水平分界点（按升序）
+      var splits = [v0, v1];
+      if (wings) {
+        if (wings.y0 > v0 && wings.y0 < v1) splits.push(wings.y0);
+        if (wings.y1 > v0 && wings.y1 < v1) splits.push(wings.y1);
+      }
+      if (sr) {
+        if (sr.y0 > v0 && sr.y0 < v1) splits.push(sr.y0);
+        if (sr.y1 > v0 && sr.y1 < v1) splits.push(sr.y1);
+      }
+      if (halo) {
+        if (halo.y1 > v0 && halo.y1 < v1) splits.push(halo.y1);
+      }
+      splits.sort(function (a, b) { return a - b; });
+
+      for (var si = 0; si < splits.length - 1; si++) {
+        var svA = splits[si];
+        var svB = splits[si + 1];
+        if (svB - svA < 0.003) continue;
+        var midV = (svA + svB) * 0.5;
+        var uL = 0.0;
+        var uR = 1.0;
+        if (wings && midV >= wings.y0 && midV <= wings.y1) {
+          if (wings.leftX1 > uL) uL = wings.leftX1;
+          if (wings.rightX0 < uR) uR = wings.rightX0;
+        }
+        if (sr && midV >= sr.y0 && midV <= sr.y1) {
+          if (sr.leftX1 > uL) uL = sr.leftX1;
+          if (sr.rightX0 < uR) uR = sr.rightX0;
+        }
+        if (halo && midV < halo.y1) {
+          // 顶部光环区间：仅绘光环左右两侧（若未落入翼区）
+          if (halo.x0 > uL + 0.005) {
+            drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, uL, svA, Math.min(uR, halo.x0), svB);
+          }
+          if (uR > halo.x1 + 0.005) {
+            drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, Math.max(uL, halo.x1), svA, uR, svB);
+          }
+        } else {
+          drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, uL, svA, uR, svB);
+        }
+      }
+    }
+
+    // 5) 下段：双腿与脚底（Lv.1~10 脚底锚定 y=0 蹬地错切；Lv.15 悬空形态以胯部为轴顺速度后曳）
+    var hipY = (legSplitY - anchorY) * drawH;
+    c.save();
+    if (profile.isHover) {
+      var legTrail = Math.max(-0.24, Math.min(0.22, -localDrag * (profile.legTrailAmp || 0.18) + clothSin * 0.035));
+      c.translate(0, hipY);
+      c.transform(1, 0, legTrail, 1, 0, 0);
+      c.translate(0, -hipY);
+    } else {
+      var strideShear = Math.sin(walkPhase) * (profile.strideShearAmp || 0.11) * moveBlend;
+      c.transform(1, 0, strideShear, 1, 0, 0);
+    }
+    drawCoreBand(legSplitY - ov, 1.0);
+    c.restore();
+
+    // 6) 中段：躯干/披风根部/围裙/袍袖（独立胸腔呼吸缩放 + 横向布料波浪错切）
+    var torsoBreath = breathSin * (profile.torsoBreathAmp || 0.036);
+    var torsoShear = (clothSin * 0.42 + localDrag * 0.45) * (profile.torsoClothSwayAmp || 0.06);
+    var torsoShiftX = torsoShear * (legSplitY - headSplitY) * drawH * 0.55;
+    c.save();
+    c.translate(0, hipY);
+    c.transform(1, 0, torsoShear, 1, 0, 0);
+    c.scale(1 + torsoBreath, 1 - torsoBreath * 0.52);
+    c.translate(0, -hipY);
+    drawCoreBand(headSplitY - ov, legSplitY + ov);
+    c.restore();
+
+    // 7) 上段：头部/高厨师帽/官帽/头盔（延迟颈部回弹 + 软体弹性微压）
+    var neckY = (headSplitY - anchorY) * drawH;
+    var headNod = Math.sin(walkPhase - 0.55) * (profile.headNodAmp || 0.052) * moveBlend
+      + Math.max(-0.08, Math.min(0.08, localWhip * 0.055))
+      + Math.sin((rig.breathPhase || 0) - 0.45) * 0.022;
+    var headSq = Math.sin(walkPhase * 2 - 0.5) * (profile.headSquashAmp || 0.028) * moveBlend
+      + Math.sin((rig.breathPhase || 0) - 0.65) * (profile.headSquashAmp || 0.028) * 0.36;
+    c.save();
+    c.translate(torsoShiftX, neckY);
+    c.rotate(headNod);
+    c.scale(1 - headSq * 0.62, 1 + headSq);
+    c.translate(0, -neckY);
+    drawCoreBand(0.0, headSplitY + ov);
+    c.restore();
+
+    // 8) 顶层独立浮空光环 / 头顶太极与三剑（独立相位缓浮微倾，像素零重叠）
+    if (halo) {
+      var hCx = ((halo.x0 + halo.x1) * 0.5 - 0.5) * drawW;
+      var hCy = (halo.y1 * 0.5 - anchorY) * drawH;
+      var hBob = haloSin * (halo.bobAmp || 3.2) * (drawH / 96);
+      var hTilt = haloCos * (halo.tiltAmp || 0.08) + localDrag * 0.045;
+      c.save();
+      c.translate(hCx + torsoShiftX * 0.6, hCy + hBob);
+      c.rotate(hTilt);
+      c.translate(-hCx, -hCy);
+      drawHeroSubSlice(c, src, frameX, fw, fh, drawW, drawH, anchorY, halo.x0, 0.0, halo.x1, halo.y1 + ov);
+      c.restore();
+    }
+
     return true;
   }
 
@@ -848,7 +1521,12 @@
       ? skinSpecCur.stageDrawSizes[idx]
       : spec.drawSize;
     var isHurt = !!(animState && animState.isHurtFlash);
-    drawSpriteFrame(c, slot, frameIdx, drawSize, drawSize, isHurt);
+    var rigProfile = getHeroRigProfile(slot.skinId || (isCustomSkin ? equippedSkinId : 'default'), slot.tierIdx !== undefined ? slot.tierIdx : idx);
+    if (rigProfile && animState && animState.rigPhysics && !animState.severeLowPerf) {
+      drawHeroSkeletalFrame(c, slot, frameIdx, drawSize, drawSize, isHurt, rigProfile, animState);
+    } else {
+      drawSpriteFrame(c, slot, frameIdx, drawSize, drawSize, isHurt);
+    }
   }
 
   /**
@@ -1176,6 +1854,30 @@
     drawHero: drawHero,
     drawBakedMonster: drawBakedMonster,
     drawBoss: drawBoss,
+    getRigDebugInfo: function (skinId, stageIdx) {
+      var sid = skinId || equippedSkinId || 'default';
+      var idx = stageIdx < 0 ? 0 : (stageIdx >= HERO_KEYS.length ? HERO_KEYS.length - 1 : stageIdx);
+      var prof = getHeroRigProfile(sid, idx);
+      var slot = null;
+      if (sid !== 'default' && skinSlots[sid]) {
+        slot = skinSlots[sid][idx];
+      } else if (heroSlots) {
+        slot = heroSlots[HERO_KEYS[idx]];
+      }
+      return {
+        skinId: sid,
+        stageIdx: idx,
+        hasProfile: !!prof,
+        isHover: !!(prof && prof.isHover),
+        hasClothMasks: !!(prof && prof.clothMasks && prof.clothMasks.length),
+        clothMaskApplied: !!(slot && slot.clothMaskApplied),
+        hasClothReplacements: !!(prof && prof.clothReplacements && prof.clothReplacements.length),
+        hasWings: !!(prof && prof.wings),
+        hasHalo: !!(prof && prof.haloZone),
+        hasSideRibbons: !!(prof && prof.sideRibbons),
+        hasEnergyFX: !!(prof && prof.energyFX)
+      };
+    },
 
     getSpriteStats: function () {
       if (!heroSlots) {

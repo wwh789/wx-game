@@ -4,10 +4,10 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.20';
+  Game.VERSION = '2.21';
   Game.CONFIG = {
-    VERSION: '2.20',
-    FULL_VERSION: 'v2.20.0',
+    VERSION: '2.21',
+    FULL_VERSION: 'v2.21.0',
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -999,6 +999,216 @@
         SKIN_WALK_HOP_MULT: 1.38, // v2.19 皮肤帧间腿幅偏小，用更灵动的上下浮动与摇摆补足动感（不改受击半径 22）
         SKIN_WALK_TILT_MULT: 1.45,
         SKIN_WALK_SQUASH_MULT: 1.28,
+        // v2.21 二阶弹簧惯性物理与骨骼分段变形全局参数（纯外观程序化动态，零新位图、锁死脚底基线与 22px 受击盒）
+        RIG_PHYSICS: {
+          VEL_LAG_STIFFNESS: 52,
+          VEL_LAG_DAMPING: 9.4,
+          VEL_LAG_MAX: 1.05,
+          TURN_WHIP_IMPULSE: 1.35,
+          TURN_WHIP_STIFFNESS: 64,
+          TURN_WHIP_DAMPING: 7.2,
+          TURN_WHIP_MAX: 1.6,
+          BREATH_FREQ: 3.3,
+          CLOTH_WAVE_IDLE_FREQ: 4.4,
+          CLOTH_WAVE_MOVE_FREQ: 11.8,
+          WING_FLAP_IDLE_FREQ: 5.5,
+          WING_FLAP_MOVE_FREQ: 9.2,
+          HALO_BOB_FREQ: 3.1,
+          HOVER_BOB_AMP: 4.4,
+          HOVER_BANK_MAX: 0.105
+        },
+        // v2.21 全 7 款皮肤 × 4 阶（28 形态）骨骼分区、onload 静布清除掩码、程序化替换布料与能量点缀配置
+        HERO_RIG_PROFILES: {
+          default: [
+            // Lv.1 灵猫
+            {
+              legSplitY: 0.72, headSplitY: 0.44, strideShearAmp: 0.11, torsoBreathAmp: 0.036, torsoClothSwayAmp: 0.055, headNodAmp: 0.055, headSquashAmp: 0.032,
+              sideRibbons: { leftX1: 0.34, rightX0: 1.0, y0: 0.50, y1: 0.80, waveAmpX: 2.2, waveAmpY: 2.4, tiltAmp: 0.11 }
+            },
+            // Lv.5 剑侠猫（onload 清除静态红头带飘尾 -> 程序化双飘带无缝替换，零双头巾重影）
+            {
+              legSplitY: 0.72, headSplitY: 0.46, strideShearAmp: 0.11, torsoBreathAmp: 0.036, torsoClothSwayAmp: 0.06, headNodAmp: 0.058, headSquashAmp: 0.030,
+              clothMasks: [{ x0: 0.02, y0: 0.16, x1: 0.43, y1: 0.48, mode: 'red', fallbackRect: [0.02, 0.17, 0.36, 0.44] }],
+              clothReplacements: [
+                { type: 'ribbon', anchorX: 0.42, anchorY: 0.28, len: 0.38, width: 0.062, phaseOff: 0.0, droop: 0.05, fill: '#E63946', hi: '#FF7D88', stroke: '#4A0D10', rim: '#FFF6CE' },
+                { type: 'ribbon', anchorX: 0.41, anchorY: 0.32, len: 0.31, width: 0.052, phaseOff: 1.35, droop: 0.10, fill: '#C82232', hi: '#FF6674', stroke: '#4A0D10', rim: '#FFF6CE' }
+              ]
+            },
+            // Lv.10 霸王猫（onload 清除静态红披风外翼 -> 程序化自然垂坠波浪红金披风无缝替换，零双披风重影）
+            {
+              legSplitY: 0.72, headSplitY: 0.38, strideShearAmp: 0.095, torsoBreathAmp: 0.038, torsoClothSwayAmp: 0.07, headNodAmp: 0.05, headSquashAmp: 0.024,
+              clothMasks: [{ x0: 0.01, y0: 0.34, x1: 0.35, y1: 0.72, mode: 'red', fallbackRect: [0.01, 0.35, 0.32, 0.58] }],
+              clothReplacements: [
+                { type: 'cape', anchorX: 0.43, anchorY: 0.39, len: 0.34, height: 0.31, drape: 0.34, fill: '#CE2434', inner: '#8C1220', trim: '#FFD866', stroke: '#420A10', rim: '#FFF6CE' }
+              ]
+            },
+            // Lv.15 圣尊橘神（独立浮空光环 + 60FPS 双金翼肩关节扇动 + 悬空腿后曳）
+            {
+              isHover: true, legSplitY: 0.68, headSplitY: 0.42, legTrailAmp: 0.18, torsoBreathAmp: 0.034, torsoClothSwayAmp: 0.048, headNodAmp: 0.042, headSquashAmp: 0.022,
+              haloZone: { x0: 0.44, x1: 0.70, y1: 0.19, bobAmp: 3.2, tiltAmp: 0.08 },
+              wings: { leftX1: 0.44, rightX0: 0.70, y0: 0.06, y1: 0.56, flapAmp: 0.16, scaleAmp: 0.08 }
+            }
+          ],
+          skin_shadow_assassin: [
+            // Lv.1 黑猫刺客（onload 清除静态红围巾尾 -> 动态飘扬红围巾替换）
+            {
+              legSplitY: 0.72, headSplitY: 0.46, strideShearAmp: 0.125, torsoBreathAmp: 0.036, torsoClothSwayAmp: 0.065, headNodAmp: 0.058, headSquashAmp: 0.028,
+              clothMasks: [{ x0: 0.03, y0: 0.44, x1: 0.33, y1: 0.59, mode: 'red', fallbackRect: [0.03, 0.47, 0.27, 0.58] }],
+              clothReplacements: [
+                { type: 'ribbon', anchorX: 0.34, anchorY: 0.51, len: 0.34, width: 0.068, phaseOff: 0.2, droop: 0.04, fill: '#D92638', hi: '#FF6B7A', stroke: '#2B060B', rim: '#FFF6CE' }
+              ]
+            },
+            // Lv.5 暗影忍猫（onload 清除静态红头带尾 + 红围巾尾 -> 双头带+围巾动态替换）
+            {
+              legSplitY: 0.72, headSplitY: 0.45, strideShearAmp: 0.125, torsoBreathAmp: 0.036, torsoClothSwayAmp: 0.070, headNodAmp: 0.060, headSquashAmp: 0.028,
+              clothMasks: [
+                { x0: 0.04, y0: 0.15, x1: 0.40, y1: 0.38, mode: 'red', fallbackRect: [0.04, 0.16, 0.34, 0.36] },
+                { x0: 0.03, y0: 0.43, x1: 0.36, y1: 0.65, mode: 'red', fallbackRect: [0.03, 0.46, 0.30, 0.63] }
+              ],
+              clothReplacements: [
+                { type: 'ribbon', anchorX: 0.40, anchorY: 0.24, len: 0.34, width: 0.056, phaseOff: 0.0, droop: 0.04, fill: '#E0283C', hi: '#FF7080', stroke: '#2B060B', rim: '#FFF6CE' },
+                { type: 'ribbon', anchorX: 0.39, anchorY: 0.28, len: 0.27, width: 0.046, phaseOff: 1.4, droop: 0.09, fill: '#B61A2C', hi: '#F05264', stroke: '#2B060B', rim: '#FFF6CE' },
+                { type: 'ribbon', anchorX: 0.36, anchorY: 0.52, len: 0.34, width: 0.066, phaseOff: 0.7, droop: 0.06, fill: '#D42236', hi: '#FF6678', stroke: '#2B060B', rim: '#FFF6CE' }
+              ]
+            },
+            // Lv.10 血月影皇（onload 清除静态暗红披风 -> 自然垂坠波浪暗红刺客披风替换）
+            {
+              legSplitY: 0.72, headSplitY: 0.44, strideShearAmp: 0.125, torsoBreathAmp: 0.038, torsoClothSwayAmp: 0.072, headNodAmp: 0.056, headSquashAmp: 0.026,
+              clothMasks: [{ x0: 0.02, y0: 0.43, x1: 0.36, y1: 0.70, mode: 'red', fallbackRect: [0.02, 0.46, 0.31, 0.69] }],
+              clothReplacements: [
+                { type: 'cape', anchorX: 0.43, anchorY: 0.45, len: 0.33, height: 0.28, drape: 0.34, fill: '#B01B2E', inner: '#680D1B', trim: '#FF5468', stroke: '#24050A', rim: '#FFF6CE' }
+              ]
+            },
+            // Lv.15 幽冥暗尊（60FPS 恶魔蝠翼肩关节大扇动 + 悬空腿后曳 + 幽冥赤芒）
+            {
+              isHover: true, legSplitY: 0.68, headSplitY: 0.44, legTrailAmp: 0.20, torsoBreathAmp: 0.038, torsoClothSwayAmp: 0.055, headNodAmp: 0.045, headSquashAmp: 0.024,
+              wings: { leftX1: 0.42, rightX0: 0.64, y0: 0.10, y1: 0.60, flapAmp: 0.18, scaleAmp: 0.09 },
+              energyFX: { type: 'shadow_wisps', color: 'rgba(255, 72, 96, 0.55)', core: '#FFD2D8' }
+            }
+          ],
+          skin_cow_chef: [
+            // Lv.1 奶牛猫厨师（高厨师帽软体弹跳 + 围裙摆动 + 柔和蒸汽）
+            {
+              legSplitY: 0.72, headSplitY: 0.48, strideShearAmp: 0.125, torsoBreathAmp: 0.040, torsoClothSwayAmp: 0.072, headNodAmp: 0.072, headSquashAmp: 0.068,
+              energyFX: { type: 'steam', color: 'rgba(244, 250, 255, 0.56)' }
+            },
+            // Lv.5 中华小厨猫
+            {
+              legSplitY: 0.72, headSplitY: 0.46, strideShearAmp: 0.125, torsoBreathAmp: 0.040, torsoClothSwayAmp: 0.076, headNodAmp: 0.072, headSquashAmp: 0.068,
+              energyFX: { type: 'steam', color: 'rgba(244, 250, 255, 0.60)' }
+            },
+            // Lv.10 御膳大厨猫（袍摆左右微动 + 高厨师帽弹跳 + 蒸汽）
+            {
+              legSplitY: 0.72, headSplitY: 0.45, strideShearAmp: 0.125, torsoBreathAmp: 0.042, torsoClothSwayAmp: 0.082, headNodAmp: 0.068, headSquashAmp: 0.065,
+              energyFX: { type: 'steam', color: 'rgba(255, 246, 224, 0.62)' }
+            },
+            // Lv.15 食神喵大帝（厨师高帽软体弹跳 + 60FPS 烈焰火翼脉动，严避菜刀/锅铲手臂区 + 升腾火星 + 悬空滑翔）
+            {
+              isHover: true, legSplitY: 0.68, headSplitY: 0.42, legTrailAmp: 0.18, torsoBreathAmp: 0.038, torsoClothSwayAmp: 0.058, headNodAmp: 0.054, headSquashAmp: 0.056,
+              wings: { leftX1: 0.36, rightX0: 0.64, y0: 0.16, y1: 0.44, flapAmp: 0.12, scaleAmp: 0.09 },
+              energyFX: { type: 'flame_embers', color: 'rgba(255, 148, 42, 0.74)', core: '#FFF0A6' }
+            }
+          ],
+          skin_fortune_cat: [
+            // Lv.1 财神橘猫（帽翅弹簧微颤 + 丰满弹跳步态）
+            {
+              legSplitY: 0.72, headSplitY: 0.46, strideShearAmp: 0.125, torsoBreathAmp: 0.042, torsoClothSwayAmp: 0.068, headNodAmp: 0.070, headSquashAmp: 0.055
+            },
+            // Lv.5 招财橘掌柜（宽袖大袍波浪摆动 + 帽翅微颤）
+            {
+              legSplitY: 0.72, headSplitY: 0.45, strideShearAmp: 0.120, torsoBreathAmp: 0.042, torsoClothSwayAmp: 0.082, headNodAmp: 0.068, headSquashAmp: 0.054
+            },
+            // Lv.10 金玉财王猫（原图贴身红金披风原位分区波浪变形，零双披风重影 + 帽翅回弹）
+            {
+              legSplitY: 0.72, headSplitY: 0.44, strideShearAmp: 0.125, torsoBreathAmp: 0.042, torsoClothSwayAmp: 0.085, headNodAmp: 0.068, headSquashAmp: 0.052,
+              sideRibbons: { leftX1: 0.42, rightX0: 1.0, y0: 0.54, y1: 0.88, waveAmpX: 4.2, waveAmpY: 3.0, tiltAmp: 0.13 }
+            },
+            // Lv.15 圣尊大财神（原图环绕金绸双仙带原位 S 波起伏 + 顶部金光轮独立浮摇，零双飘带/双光轮重影）
+            {
+              isHover: true, legSplitY: 0.69, headSplitY: 0.42, legTrailAmp: 0.18, torsoBreathAmp: 0.036, torsoClothSwayAmp: 0.054, headNodAmp: 0.045, headSquashAmp: 0.034,
+              haloZone: { x0: 0.27, x1: 0.71, y1: 0.20, bobAmp: 3.0, tiltAmp: 0.075 },
+              sideRibbons: { leftX1: 0.34, rightX0: 0.67, y0: 0.20, y1: 0.74, waveAmpX: 2.6, waveAmpY: 3.2, tiltAmp: 0.085 }
+            }
+          ],
+          skin_astronaut_cat: [
+            // Lv.1 宇航员猫（低重力轻盈步态 + 头盔前倾稳定）
+            {
+              legSplitY: 0.72, headSplitY: 0.47, strideShearAmp: 0.115, torsoBreathAmp: 0.032, torsoClothSwayAmp: 0.052, headNodAmp: 0.052, headSquashAmp: 0.025
+            },
+            // Lv.5 星际探险猫（速度感应蓝色喷气背包尾焰）
+            {
+              legSplitY: 0.72, headSplitY: 0.46, strideShearAmp: 0.115, torsoBreathAmp: 0.032, torsoClothSwayAmp: 0.055, headNodAmp: 0.052, headSquashAmp: 0.024,
+              energyFX: { type: 'jetpack', anchorX: 0.26, anchorY: 0.66, color: 'rgba(84, 198, 255, 0.76)', core: '#ECFAFF' }
+            },
+            // Lv.10 星舰指挥猫（原图左上小卫星分区独立绕浮 + 喷气尾焰，零双卫星重影）
+            {
+              legSplitY: 0.72, headSplitY: 0.48, strideShearAmp: 0.115, torsoBreathAmp: 0.032, torsoClothSwayAmp: 0.056, headNodAmp: 0.050, headSquashAmp: 0.024,
+              sideRibbons: { leftX1: 0.35, rightX0: 1.0, y0: 0.31, y1: 0.48, waveAmpX: 2.6, waveAmpY: 4.0, tiltAmp: 0.14 },
+              energyFX: { type: 'jetpack', anchorX: 0.24, anchorY: 0.66, color: 'rgba(92, 214, 255, 0.80)', core: '#F0FBFF' }
+            },
+            // Lv.15 银河星神猫（onload 清除静态星空披风 -> 自然垂坠星空斗篷替换 + 60FPS 星翼扇动 + 行星光环独立浮动）
+            {
+              isHover: true, legSplitY: 0.68, headSplitY: 0.44, legTrailAmp: 0.20, torsoBreathAmp: 0.032, torsoClothSwayAmp: 0.052, headNodAmp: 0.044, headSquashAmp: 0.022,
+              haloZone: { x0: 0.33, x1: 0.75, y1: 0.18, bobAmp: 3.2, tiltAmp: 0.095 },
+              wings: { leftX1: 0.40, rightX0: 0.66, y0: 0.18, y1: 0.56, flapAmp: 0.16, scaleAmp: 0.085 },
+              clothMasks: [{ x0: 0.11, y0: 0.54, x1: 0.38, y1: 0.82, mode: 'indigo', fallbackRect: [0.12, 0.55, 0.35, 0.81] }],
+              clothReplacements: [
+                { type: 'cape', anchorX: 0.45, anchorY: 0.49, len: 0.27, height: 0.33, drape: 0.52, fill: '#2B357A', inner: '#181F4E', trim: '#FFE394', stroke: '#121738', rim: '#FFF6CE', starry: true }
+              ]
+            }
+          ],
+          skin_mecha_cat: [
+            // Lv.1 机甲猫（机械步态减震 + 摆动尾巴分区微弹）
+            {
+              legSplitY: 0.72, headSplitY: 0.46, strideShearAmp: 0.118, torsoBreathAmp: 0.028, torsoClothSwayAmp: 0.048, headNodAmp: 0.048, headSquashAmp: 0.020,
+              sideRibbons: { leftX1: 0.33, rightX0: 1.0, y0: 0.60, y1: 0.84, waveAmpX: 2.2, waveAmpY: 2.8, tiltAmp: 0.12 }
+            },
+            // Lv.5 脉冲机甲猫（速度感应肩/背推进青焰 + 机械尾摆动）
+            {
+              legSplitY: 0.72, headSplitY: 0.45, strideShearAmp: 0.118, torsoBreathAmp: 0.028, torsoClothSwayAmp: 0.052, headNodAmp: 0.048, headSquashAmp: 0.020,
+              energyFX: { type: 'thruster', anchorX: 0.25, anchorY: 0.54, color: 'rgba(68, 242, 255, 0.82)', core: '#ECFFFF' }
+            },
+            // Lv.10 钛金重装猫（60FPS 背部青色能量翼刃独立开合呼吸 + 推进青焰）
+            {
+              legSplitY: 0.72, headSplitY: 0.44, strideShearAmp: 0.115, torsoBreathAmp: 0.028, torsoClothSwayAmp: 0.050, headNodAmp: 0.045, headSquashAmp: 0.020,
+              wings: { leftX1: 0.39, rightX0: 0.71, y0: 0.30, y1: 0.55, flapAmp: 0.14, scaleAmp: 0.09 },
+              energyFX: { type: 'thruster', anchorX: 0.22, anchorY: 0.56, color: 'rgba(68, 246, 255, 0.85)', core: '#F0FFFF' }
+            },
+            // Lv.15 量子机神猫（60FPS 多片青色机甲光翼连续开合扇动 + 离子推进流 + 悬空压弯）
+            {
+              isHover: true, legSplitY: 0.68, headSplitY: 0.43, legTrailAmp: 0.19, torsoBreathAmp: 0.028, torsoClothSwayAmp: 0.045, headNodAmp: 0.040, headSquashAmp: 0.018,
+              wings: { leftX1: 0.42, rightX0: 0.60, y0: 0.07, y1: 0.52, flapAmp: 0.18, scaleAmp: 0.10 },
+              energyFX: { type: 'thruster', anchorX: 0.32, anchorY: 0.84, color: 'rgba(66, 248, 255, 0.86)', core: '#F2FFFF' }
+            }
+          ],
+          skin_taoist_sword: [
+            // Lv.1 道袍剑仙猫（onload 清除静态左腰飘带 -> 动态青白道袍飘带替换）
+            {
+              legSplitY: 0.72, headSplitY: 0.46, strideShearAmp: 0.115, torsoBreathAmp: 0.036, torsoClothSwayAmp: 0.076, headNodAmp: 0.055, headSquashAmp: 0.028,
+              clothMasks: [{ x0: 0.09, y0: 0.55, x1: 0.28, y1: 0.73, mode: 'cyan_cloth', fallbackRect: [0.09, 0.56, 0.26, 0.72] }],
+              clothReplacements: [
+                { type: 'ribbon', anchorX: 0.29, anchorY: 0.62, len: 0.30, width: 0.056, phaseOff: 0.4, droop: 0.08, fill: '#75D6CA', hi: '#E0FFF9', stroke: '#1D4D4A', rim: '#FFF6CE' }
+              ]
+            },
+            // Lv.5 青袍剑道猫（宽袖道袍布料波浪 + 腰摆微扬）
+            {
+              legSplitY: 0.72, headSplitY: 0.45, strideShearAmp: 0.115, torsoBreathAmp: 0.038, torsoClothSwayAmp: 0.084, headNodAmp: 0.054, headSquashAmp: 0.028,
+              sideRibbons: { leftX1: 0.33, rightX0: 1.0, y0: 0.52, y1: 0.85, waveAmpX: 3.4, waveAmpY: 2.6, tiltAmp: 0.11 }
+            },
+            // Lv.10 太极剑尊猫（原图头顶太极环+三柄飞剑分区独立悬浮波动 + 环肩青白仙绫左右波浪，零双太极/双仙绫重影）
+            {
+              legSplitY: 0.74, headSplitY: 0.54, strideShearAmp: 0.110, torsoBreathAmp: 0.036, torsoClothSwayAmp: 0.072, headNodAmp: 0.048, headSquashAmp: 0.024,
+              haloZone: { x0: 0.20, x1: 0.82, y1: 0.44, bobAmp: 4.0, tiltAmp: 0.065 },
+              sideRibbons: { leftX1: 0.34, rightX0: 0.68, y0: 0.46, y1: 0.76, waveAmpX: 3.6, waveAmpY: 3.6, tiltAmp: 0.13 }
+            },
+            // Lv.15 九霄剑圣猫（60FPS 剑阵光翼连续展合 + 脑后太极法环独立浮摇 + 仙绫悬空滑翔）
+            {
+              isHover: true, legSplitY: 0.69, headSplitY: 0.44, legTrailAmp: 0.19, torsoBreathAmp: 0.034, torsoClothSwayAmp: 0.058, headNodAmp: 0.042, headSquashAmp: 0.022,
+              haloZone: { x0: 0.41, x1: 0.65, y1: 0.23, bobAmp: 3.2, tiltAmp: 0.08 },
+              wings: { leftX1: 0.41, rightX0: 0.65, y0: 0.07, y1: 0.62, flapAmp: 0.16, scaleAmp: 0.09 }
+            }
+          ]
+        },
         HURT_TINT_ALPHA: 0.45,
         HURT_FLASH_RING_RADIUS: 34,
         // 动态接地阴影（随跳跃高度动态缩放，把角色牢牢“踩”在地面上）

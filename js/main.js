@@ -580,6 +580,21 @@
         idleTime: 0,
         moveBlend: 0,
         leanSkew: 0,
+        // v2.21 预分配零 GC 二阶弹簧惯性物理态（驱动披风/头巾/围巾/羽翼/光环与悬空滑翔）
+        rigPhysics: {
+          velLagX: 0,
+          velLagY: 0,
+          velLagVx: 0,
+          velLagVy: 0,
+          turnWhip: 0,
+          turnWhipVel: 0,
+          breathPhase: 0,
+          clothWavePhase: 0,
+          wingPhase: 0,
+          haloPhase: 0,
+          hoverPhase: 0,
+          hoverBank: 0
+        },
         actionPopTimer: 0,
         actionPopDuration: pCfg.SPRITE_ANIM.ACTION_POP_DURATION,
         trailSampleTimer: 0,
@@ -2170,6 +2185,8 @@
       dismissMoveOnboarding();
     }
 
+    var prevFacing = p.facingSign;
+
     if (isChannelingLaser) {
       // v1.6 激光扫射期间支持边走位边扫射（0.8 倍移速保留蓄力后坐力手感，同时维持霸体）
       var ultMoveMult = (Game.CONFIG.ULTIMATE && Game.CONFIG.ULTIMATE.MOVE_SPEED_MULTIPLIER) || 0.8;
@@ -2307,6 +2324,58 @@
 
     var tailFreq = v.TAIL_IDLE_FREQ + (v.TAIL_WALK_FREQ - v.TAIL_IDLE_FREQ) * p.moveBlend;
     p.tailPhase += dt * tailFreq;
+
+    // v2.21 二阶弹簧惯性物理更新（零 GC，待机时仍保持微风飘带/呼吸/浮空光环与羽翼律动）
+    var rp = p.rigPhysics;
+    if (rp) {
+      var rpCfg = sa.RIG_PHYSICS || {};
+      var rDt = dt > 0.05 ? 0.05 : dt;
+      var normVx = p.speed > 1 ? (p.vx / p.speed) : 0;
+      var normVy = p.speed > 1 ? (p.vy / p.speed) : 0;
+      if (normVx > 1.3) normVx = 1.3;
+      if (normVx < -1.3) normVx = -1.3;
+      if (normVy > 1.3) normVy = 1.3;
+      if (normVy < -1.3) normVy = -1.3;
+
+      if (p.facingSign !== prevFacing) {
+        var whipImp = rpCfg.TURN_WHIP_IMPULSE || 1.35;
+        rp.turnWhipVel += (p.facingSign - prevFacing) * whipImp * 7.2;
+      }
+
+      var kLag = rpCfg.VEL_LAG_STIFFNESS || 52;
+      var dLag = rpCfg.VEL_LAG_DAMPING || 9.4;
+      var lagMax = rpCfg.VEL_LAG_MAX || 1.05;
+      var tLagX = -normVx;
+      var tLagY = -normVy;
+      rp.velLagVx += ((tLagX - rp.velLagX) * kLag - rp.velLagVx * dLag) * rDt;
+      rp.velLagVy += ((tLagY - rp.velLagY) * kLag - rp.velLagVy * dLag) * rDt;
+      rp.velLagX += rp.velLagVx * rDt;
+      rp.velLagY += rp.velLagVy * rDt;
+      if (rp.velLagX > lagMax) rp.velLagX = lagMax;
+      if (rp.velLagX < -lagMax) rp.velLagX = -lagMax;
+      if (rp.velLagY > lagMax) rp.velLagY = lagMax;
+      if (rp.velLagY < -lagMax) rp.velLagY = -lagMax;
+
+      var kWhip = rpCfg.TURN_WHIP_STIFFNESS || 64;
+      var dWhip = rpCfg.TURN_WHIP_DAMPING || 7.2;
+      var whipMax = rpCfg.TURN_WHIP_MAX || 1.6;
+      rp.turnWhipVel += (-rp.turnWhip * kWhip - rp.turnWhipVel * dWhip) * rDt;
+      rp.turnWhip += rp.turnWhipVel * rDt;
+      if (rp.turnWhip > whipMax) rp.turnWhip = whipMax;
+      if (rp.turnWhip < -whipMax) rp.turnWhip = -whipMax;
+
+      var blendNow = p.moveBlend || 0;
+      rp.breathPhase += rDt * (rpCfg.BREATH_FREQ || 3.3);
+      var clothF = (rpCfg.CLOTH_WAVE_IDLE_FREQ || 4.4) + ((rpCfg.CLOTH_WAVE_MOVE_FREQ || 11.8) - (rpCfg.CLOTH_WAVE_IDLE_FREQ || 4.4)) * blendNow;
+      rp.clothWavePhase += rDt * clothF;
+      var wingF = (rpCfg.WING_FLAP_IDLE_FREQ || 5.5) + ((rpCfg.WING_FLAP_MOVE_FREQ || 9.2) - (rpCfg.WING_FLAP_IDLE_FREQ || 5.5)) * blendNow;
+      rp.wingPhase += rDt * wingF;
+      rp.haloPhase += rDt * (rpCfg.HALO_BOB_FREQ || 3.1);
+      rp.hoverPhase += rDt * (3.2 + blendNow * 1.4);
+
+      var targetBank = normVx * (rpCfg.HOVER_BANK_MAX || 0.105);
+      rp.hoverBank += (targetBank - rp.hoverBank) * (1 - Math.exp(-10 * rDt));
+    }
   }
 
   function updateCamera(dt) {

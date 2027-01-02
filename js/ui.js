@@ -1964,7 +1964,7 @@
                 '</div>' +
                 '<div class="shop-skin-evo-line">🔥 4阶成长：' + tierChainText + '</div>' +
                 wpnPreviewRow +
-                '<div class="shop-skin-ult-line">✨ 专属大招：' + (skin.ultLabel || '哈气清波 · 金色八芒星清波') + '（Lv.15 战神加华）</div>' +
+                '<div class="shop-skin-ult-line">✨ 专属大招：' + (skin.ultLabel || '哈气清波 · 金色八芒星清波') + ' · Lv.15加华</div>' +
               '</div>';
           }
           shopSkinsListEl.innerHTML = skHtml;
