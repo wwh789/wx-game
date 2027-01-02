@@ -816,13 +816,18 @@
       }
     }
 
-    // 8. v2.22 待选升级/宝箱非阻塞提示胶囊（任何因节流或复活保护暂缓的奖励都清晰可见，点击立开；v2.25.1 Boss 战自动同步 has-boss-hud 下移避让血条）
+    // 8. v2.22 待选升级/宝箱非阻塞提示胶囊（v2.25.1 Boss 战下移至 92px，v2.25.2 顶部横幅显示时切 .has-top-banner 下移至 134px，横幅消失自动恢复）
     if (pendingRewardBtnEl) {
       var pChests = (state.chest && ((state.chest.pendingOpens || 0) + (state.chest.weaponRescuePendingOpens || 0))) || 0;
       var pLvs = (state.progression && state.progression.pendingLevelUps) || 0;
       var pTotal = pChests + pLvs;
       var showPendingBtn = !!(pTotal > 0 && !state.paused && !(state.result && state.result.finished));
       var hasBossBarPending = !!(state.boss && state.boss.active && !state.boss.defeated);
+      var hasTopBannerPending = !!(
+        (state.stageBufferTimer > 0 && !state.paused) ||
+        (state.evolution && state.evolution.bannerTimer > 0 && state.evolution.bannerTitle) ||
+        (state.boss && state.boss.bannerTimer > 0 && state.boss.bannerTitle)
+      );
       var pLabel = '';
       if (showPendingBtn) {
         var lockRem = (state.uiPacing && state.uiPacing.postReviveLockTimer) || 0;
@@ -837,14 +842,19 @@
           pLabel = '✨ 强化待选×' + pTotal + '（点此立选）';
         }
       }
-      var pSig = showPendingBtn ? ((hasBossBarPending ? 'B:' : 'N:') + pLabel) : (hasBossBarPending ? 'HB' : 'HN');
+      var pStateTag = (hasBossBarPending ? 'B' : 'N') + (hasTopBannerPending ? 'T' : 'F');
+      var pSig = showPendingBtn ? (pStateTag + ':' + pLabel) : ('H' + pStateTag);
       if (pSig !== lastPendingRewardSig) {
         lastPendingRewardSig = pSig;
         pendingRewardBtnEl.classList.toggle('has-boss-hud', hasBossBarPending);
+        pendingRewardBtnEl.classList.toggle('has-top-banner', hasTopBannerPending);
         pendingRewardBtnEl.classList.toggle('is-hidden', !showPendingBtn);
         if (showPendingBtn) {
           pendingRewardBtnEl.textContent = pLabel;
         }
+      }
+      if (qaAccelBarEl && qaModeEnabled) {
+        qaAccelBarEl.classList.toggle('is-avoid-pending', !!(showPendingBtn && hasTopBannerPending));
       }
     }
   }
@@ -930,6 +940,9 @@
       if (bossBannerEl) {
         bossBannerEl.classList.toggle('is-hidden', !bannerVisible);
       }
+      if (pendingRewardBtnEl) {
+        pendingRewardBtnEl.classList.toggle('has-top-banner', !!(stageBufOn || evoActiveNow || bannerVisible));
+      }
     }
 
     if (bannerVisible) {
@@ -962,6 +975,10 @@
       lastEvoBannerVisible = visible;
       if (evoBannerEl) {
         evoBannerEl.classList.toggle('is-hidden', !visible);
+      }
+      if (pendingRewardBtnEl) {
+        var bossBanOnE = !!(state && state.boss && state.boss.bannerTimer > 0 && state.boss.bannerTitle);
+        pendingRewardBtnEl.classList.toggle('has-top-banner', !!(stageBufOnE || visible || bossBanOnE));
       }
     }
     if (visible) {
@@ -2163,7 +2180,7 @@
             }
             var tHtml =
               '<div class="shop-teaser-head">' +
-                '<span class="shop-teaser-title">🐱 猫尊皮肤精选 · 含专属武器与清波特效</span>' +
+                '<span class="shop-teaser-title">🐱 猫尊皮肤精选 · 武器+清波特效</span>' +
                 '<button class="shop-teaser-jump-btn" type="button" data-jump-skins="1">全部皮肤 →</button>' +
               '</div>' +
               '<div class="shop-teaser-grid">';

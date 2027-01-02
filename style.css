@@ -4345,6 +4345,11 @@ body {
   display: none;
 }
 
+.qa-accel-bar.is-avoid-pending {
+  top: 164px;
+  top: calc(164px + env(safe-area-inset-top, 0px) + var(--vv-top-offset, 0px));
+}
+
 .qa-accel-btn {
   padding: 3px 6px;
   border-radius: 5px;
@@ -4884,6 +4889,11 @@ body {
   top: calc(92px + env(safe-area-inset-top, 0px) + var(--vv-top-offset, 0px));
 }
 
+.hud-pending-reward-btn.has-top-banner,
+.hud-pending-reward-btn.has-boss-hud.has-top-banner {
+  top: calc(134px + env(safe-area-inset-top, 0px) + var(--vv-top-offset, 0px));
+}
+
 .hud-pending-reward-btn:active {
   transform: scale(0.95);
 }
@@ -4987,8 +4997,11 @@ body {
 }
 
 .shop-teaser-title {
-  font: 800 10.5px/1.2 system-ui, -apple-system, sans-serif;
+  flex: 1;
+  min-width: 0;
+  font: 800 10px/1.25 system-ui, -apple-system, sans-serif;
   color: #ffe8a6;
+  white-space: normal;
 }
 
 .shop-teaser-jump-btn {
