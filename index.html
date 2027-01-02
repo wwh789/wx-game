@@ -10,11 +10,11 @@
   <link rel="preload" as="image" href="assets/sprites/cat_lv1.png">
   <link rel="preload" as="image" href="assets/maps/lobby_bg.jpg">
   <link rel="preload" as="image" href="assets/portraits/boss_shadow.jpg">
-  <link rel="stylesheet" href="style.css?v=2.23.0">
+  <link rel="stylesheet" href="style.css?v=2.24.0">
 </head>
 <body>
   <div id="game-stage">
-    <div id="game-frame" data-version="2.23">
+    <div id="game-frame" data-version="2.24" data-full-version="v2.24.0">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
       <!-- 顶部通栏经验条 -->
@@ -77,7 +77,7 @@
       <!-- v2.22 待选升级/宝箱非阻塞提示胶囊（冷却或复活保护期内可见，点击可立即开启三选一） -->
       <button id="hud-pending-reward-btn" class="hud-pending-reward-btn is-hidden" type="button" aria-label="点击立即开启待选强化">✨ 待选强化（点此立开）</button>
 
-      <!-- 关底 Boss 大血条（倒计时剩余 30 秒时于顶部经验条下方居中展开） -->
+      <!-- 关底 Boss 大血条（倒计时最后 40 秒时于顶部经验条下方居中展开） -->
       <div id="boss-hud" class="is-hidden" aria-label="关底 Boss 血条">
         <div class="boss-hud-header">
           <div class="boss-title-wrap">
@@ -119,7 +119,7 @@
           <span class="onboarding-joy-ring"></span>
           <span class="onboarding-joy-knob"></span>
         </div>
-        <span class="onboarding-move-text">拖动屏幕移动 · 02:30 迎战暗影猫王，击杀通关</span>
+        <span id="onboarding-move-text" class="onboarding-move-text">拖动屏幕移动 · 最后 40 秒迎战暗影猫王，击杀通关</span>
       </div>
 
       <!-- 一次性极简新手引导：2) 首次激光扫射期间屏幕顶部极淡提示 -->
@@ -137,6 +137,7 @@
         <button id="btn-qa-skin" class="qa-accel-btn" type="button" data-qa-act="next_skin">切皮</button>
         <button id="btn-qa-lv10" class="qa-accel-btn" type="button" data-qa-act="lv10">Lv.10</button>
         <button id="btn-qa-lv15" class="qa-accel-btn" type="button" data-qa-act="lv15">Lv.15终阶</button>
+        <button id="btn-qa-boss" class="qa-accel-btn" type="button" data-qa-act="boss">召唤Boss</button>
       </div>
 
       <!-- 底部左侧技能栏（武器与被动构筑状态） -->
@@ -192,9 +193,9 @@
 
           <div class="lobby-hero-stage">
             <div class="lobby-title-block">
-              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.22.0</span></span>
+              <span class="lobby-kicker-ribbon">ORANGE CAT SURVIVOR · <span id="lobby-version-tag">v2.24.0</span></span>
               <h1 id="ready-title" class="lobby-game-title">橘猫割草</h1>
-              <div id="lobby-subtitle" class="lobby-subtitle">约 3 分钟一局 · 02:30 迎战关底 Boss</div>
+              <div id="lobby-subtitle" class="lobby-subtitle">约 3 分钟一局 · 最后 40 秒迎战关底 Boss</div>
             </div>
             <div class="lobby-cat-pedestal" aria-hidden="true">
               <div id="lobby-cat-aura" class="lobby-cat-aura"></div>
@@ -361,7 +362,7 @@
           <div class="records-header">
             <h2 id="settings-title">⚙ 游戏设置</h2>
             <div class="modal-header-right">
-              <span id="settings-version-tag" class="records-total-stars">v2.19.2 · 本地保存</span>
+              <span id="settings-version-tag" class="records-total-stars">v2.24.0 · 本地保存</span>
               <button class="modal-x-close" type="button" data-close-modal="settings-modal" aria-label="关闭">×</button>
             </div>
           </div>
@@ -533,7 +534,6 @@
                   <div id="result-weapons-wrap" class="result-weapons-wrap is-hidden" aria-label="本局已成型武器等级"></div>
                   <div id="result-codex-badge" class="result-codex-badge is-hidden"></div>
                   <div id="result-quests-wrap" class="daily-quests-box is-compact" aria-label="今日挑战进度"></div>
-                  <button id="btn-result-share" class="result-share-btn" type="button">生成战报分享图</button>
                 </section>
               </div>
             </details>
@@ -544,6 +544,7 @@
               <button id="btn-restart" class="primary-btn" type="button">免费重试 · 一键再战</button>
               <button id="btn-result-lobby" class="secondary-btn result-lobby-btn" type="button">返回大厅</button>
             </div>
+            <button id="btn-result-share" class="result-share-btn" type="button">📷 一键分享战报图</button>
           </div>
         </div>
       </div>
@@ -553,9 +554,9 @@
         <div class="modal-panel poster-panel">
           <h2 id="poster-title" class="poster-title">橘猫割草 · 战绩战报</h2>
           <canvas id="poster-preview-canvas" class="poster-preview-canvas" width="540" height="720" aria-label="战报分享图"></canvas>
-          <div class="poster-tip">实时高清预览 · 点击下方按钮导出 PNG 保存分享</div>
+          <div id="poster-tip" class="poster-tip">实时高清预览 · 点击下方按钮一键分享或保存 PNG</div>
           <div class="modal-actions">
-            <button id="btn-poster-download" class="primary-btn" type="button">保存战报图片</button>
+            <button id="btn-poster-download" class="primary-btn" type="button">一键分享 / 保存战报图</button>
             <button id="btn-poster-close" class="secondary-btn" type="button">关闭</button>
           </div>
         </div>
@@ -564,14 +565,14 @@
   </div>
 
   <!-- 按依赖顺序以传统 script 标签加载，确保双击 file:// 无跨域报错（带版本号参数防线上 CDN/浏览器旧缓存） -->
-  <script src="js/config.js?v=2.23.0"></script>
-  <script src="js/pool_grid.js?v=2.23.0"></script>
-  <script src="js/audio.js?v=2.23.0"></script>
-  <script src="js/input.js?v=2.23.0"></script>
-  <script src="js/combat.js?v=2.23.0"></script>
-  <script src="js/character_rig.js?v=2.23.0"></script>
-  <script src="js/renderer.js?v=2.23.0"></script>
-  <script src="js/ui.js?v=2.23.0"></script>
-  <script src="js/main.js?v=2.23.0"></script>
+  <script src="js/config.js?v=2.24.0"></script>
+  <script src="js/pool_grid.js?v=2.24.0"></script>
+  <script src="js/audio.js?v=2.24.0"></script>
+  <script src="js/input.js?v=2.24.0"></script>
+  <script src="js/combat.js?v=2.24.0"></script>
+  <script src="js/character_rig.js?v=2.24.0"></script>
+  <script src="js/renderer.js?v=2.24.0"></script>
+  <script src="js/ui.js?v=2.24.0"></script>
+  <script src="js/main.js?v=2.24.0"></script>
 </body>
 </html>

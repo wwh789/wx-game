@@ -4,10 +4,16 @@
   /**
    * 全局集中配置表：所有可调数值统一放于此，逻辑与渲染代码中禁止写死魔法数字。
    */
-  Game.VERSION = '2.23';
+  Game.VERSION = '2.24';
   Game.CONFIG = {
-    VERSION: '2.23',
-    FULL_VERSION: 'v2.23.0',
+    VERSION: '2.24',
+    FULL_VERSION: 'v2.24.0',
+    // v2.24 P2：集中动态文案（版本标识与 Boss 登场口径统一读取 config，禁止模板写死）
+    UI_COPY: {
+      LOBBY_SUBTITLE: '约 3 分钟一局 · 最后 40 秒迎战关底 Boss',
+      MOVE_TIP_TEMPLATE: '拖动屏幕移动 · 最后 40 秒迎战{bossName}，击杀通关',
+      BOSS_WINDOW_LABEL: '最后 40 秒'
+    },
     // 微信小游戏账号备案前仅记录备用信息（严禁开启云排行榜或任何付费/按量付费开关）
     WECHAT_BACKUP_META: {
       GAME_NAME: '哈基米割草',
@@ -236,26 +242,39 @@
       GROUND_ZONE_NO_OVERLAP_RADIUS: 65 // 仅用于同类型合并半径，不再误删其他元素地面特效
     },
 
-    // v2.18 地面 DoT 区域清晰度与立体冰锥预算配置（保留完整冰锥/火海/电圈质感，分层压于怪物与主角下方不遮判定）
+    // v2.24 P1-2：特效透明度分层配置（法阵与持续地面区域让位于敌方剪影与红线预警，零 shadowBlur）
     GROUND_ZONE_VISUAL: {
-      BASE_ALPHA: 0.66,
-      FROST_ARRAY_ALPHA: 0.68,
-      FROST_SPIKE_ALPHA: 0.88,
-      LAVA_CRATER_ALPHA: 0.62,
-      FIRE_BLAZE_ALPHA: 0.72,
-      LIGHTNING_CRATER_ALPHA: 0.60,
-      ELECTRIC_RING_ALPHA: 0.74,
-      // Lv.4~5 高阶地面 DoT 贴图透明度（保持通透清晰不刺眼）
-      HIGH_LV_FROST_ARRAY_ALPHA: 0.58,
-      HIGH_LV_FROST_SPIKE_ALPHA: 0.80,
-      HIGH_LV_LAVA_CRATER_ALPHA: 0.54,
-      HIGH_LV_FIRE_BLAZE_ALPHA: 0.64,
-      HIGH_LV_LIGHTNING_CRATER_ALPHA: 0.52,
-      HIGH_LV_ELECTRIC_RING_ALPHA: 0.66,
-      ULTRA_ALPHA_MULT: 0.85, // 高密度/低帧仅温和微调 15%，绝不压至隐形
+      BASE_ALPHA: 0.50,
+      FROST_ARRAY_ALPHA: 0.44,
+      FROST_SPIKE_ALPHA: 0.72,
+      LAVA_CRATER_ALPHA: 0.46,
+      FIRE_BLAZE_ALPHA: 0.48,
+      LIGHTNING_CRATER_ALPHA: 0.44,
+      ELECTRIC_RING_ALPHA: 0.50,
+      LOTUS_ALPHA: 0.40,
+      LOTUS_MAX_ALPHA: 0.46,
+      // Lv.4~5 高阶地面 DoT 贴图透明度（保持层次清透，绝不盖住敌方与预警线）
+      HIGH_LV_FROST_ARRAY_ALPHA: 0.36,
+      HIGH_LV_FROST_SPIKE_ALPHA: 0.64,
+      HIGH_LV_LAVA_CRATER_ALPHA: 0.40,
+      HIGH_LV_FIRE_BLAZE_ALPHA: 0.40,
+      HIGH_LV_LIGHTNING_CRATER_ALPHA: 0.38,
+      HIGH_LV_ELECTRIC_RING_ALPHA: 0.42,
+      ULTRA_ALPHA_MULT: 0.84, // 高密度/低帧仅温和微调 16%，绝不压至隐形
       HIGH_DENSITY_ICE_SPIKE_CAP: 7, // 高密度战斗仍保 7 簇均匀破土立体冰锥
       COMPACT_ICE_SPIKE_CAP: 5, // 移动端/1~2 档降载仍保 5 簇立体冰锥
       CRITICAL_ICE_SPIKE_CAP: 4 // v2.18.1：即便 <30 FPS 3 档降载也保 4 簇立体冰锥与火焰/电圈实图（source-over 低开销）
+    },
+
+    // v2.24 P1-2：特效透明度分层动态联动（预警线出现或多法阵叠加时自动压低法阵层透明度，保障敌人与预警线一眼可辨）
+    VFX_LAYER_OPACITY: {
+      TELEGRAPH_ACTIVE_VFX_MULT: 0.56, // 同屏出现冲锋/Boss 预警带时，底层法阵与大招范围晕自动让渡至 56%
+      MULTI_ZONE_OVERLAP_MULT: 0.78, // >=2 个持续地面法阵同时在场时柔和抑光，防止 lighter 叠加过曝发白
+      FOOT_CIRCLE_TELEGRAPH_MULT: 0.62, // 预警期主角脚底法阵同步减淡，清晰露出受击圈与敌方红线
+      ULT_FILL_ALPHA_CAP: 0.50,
+      ULT_RAY_ALPHA_CAP: 0.56,
+      ULT_ARRAY_ALPHA_CAP: 0.74,
+      TELEGRAPH_OUTLINE_DARK: 'rgba(14, 4, 10, 0.88)' // 预警线深色底衬外框，任何亮色法阵上皆高对比清晰
     },
 
     // v2.2 构筑陷阱防护（防被动堆叠白打 3 分钟）：选卡权重纠偏 + Boss 前输出预警 + 空投武器强化应急宝箱
@@ -303,21 +322,26 @@
       ],
       AD_POLICY: {
         MAX_REWARDED_PER_RUN: 2,
+        REWARDED_MIN_INTERVAL_SEC: 90,
         INTERSTITIAL_EVERY_N_RUNS: 3,
         INTERSTITIAL_MIN_INTERVAL_SEC: 180,
         NEWBIE_FREE_RUNS: 3
       },
-      // v2.16 广告框架策略预留（默认全部关闭、严禁接真实 SDK、严禁 Banner）
+      // v2.24 个人主体纯 IAA 广告框架策略预留（默认全部关闭、严禁接真实 SDK、严禁 Banner、选卡/Boss 战绝不插广告）
       AD_FRAMEWORK: {
         ENABLED: false,
         SDK_CONNECTED: false,
         BANNER_ENABLED: false,
+        IN_UPGRADE_MODAL_ALLOWED: false,
+        IN_BOSS_FIGHT_ALLOWED: false,
         REWARDED: {
+          PLACEMENTS: ['revive', 'chest_reroll', 'result_double'],
           REVIVE_MAX_PER_RUN: 1,
           RESULT_DOUBLE_GOLD_ENABLED: false,
           RESULT_DOUBLE_GOLD_ONLY: true,
-          CHEST_REROLL_MAX_PER_RUN: 2,
-          MAX_PER_RUN: 3,
+          CHEST_REROLL_MAX_PER_RUN: 1,
+          MAX_PER_RUN: 2,
+          MIN_INTERVAL_SECONDS: 90,
           MAX_PER_10_MIN: 6,
           WINDOW_SECONDS: 600
         },
@@ -745,12 +769,12 @@
           id: 2,
           triggerTime: 112,
           title: '决战前哨 · 狂暴精英！',
-          subtitle: '【狂暴词缀】移速微增！击败必掉金晶与续航补给！',
+          subtitle: '【狂暴词缀】移速提升！击败必掉金晶与续航补给！',
           affix: 'frenzy',
           eliteCount: 1,
-          escortChargers: 2,
+          escortChargers: 3,
           hpMult: 1.55,
-          speedMult: 1.08,
+          speedMult: 1.10,
           dmgMult: 1.06,
           expValue: 24
         },
@@ -761,9 +785,9 @@
           subtitle: 'Boss 降临前最后精英攻坚！击破必掉金晶与奇遇宝箱！',
           affix: 'iron',
           eliteCount: 1,
-          escortChargers: 2,
+          escortChargers: 3,
           hpMult: 1.58,
-          speedMult: 1.06,
+          speedMult: 1.08,
           dmgMult: 1.06,
           expValue: 26
         }
@@ -799,7 +823,7 @@
     ONBOARDING: {
       STORAGE_KEY: 'orange_cat_survivor_onboarding_v15',
       MOVE_TIP_DURATION: 4.0,
-      MOVE_TIP_TEXT: '拖动屏幕移动 · 02:30 迎战暗影猫王，击杀通关',
+      MOVE_TIP_TEXT: '拖动屏幕移动 · 最后 40 秒迎战暗影猫王，击杀通关',
       ULT_READY_TIP_DURATION: 8.0, // 首次大招就绪弹出气泡后 8 秒自动淡出并永久关闭
       ULT_READY_TIP_TEXT: '点此释放大招 · 范围清怪击退 + 1.85 秒无敌！',
       LASER_SWEEP_TIP_TEXT: '边走位边扫射，推开周围怪群！'
@@ -2374,15 +2398,21 @@
     // 关底 Boss 基础配置（v2.4.1：按玩家总武器等级动态缩放 + 每秒承伤软封顶 + 二阶段护盾，确保全 MAX 构筑下 Boss 存活 30~42s 且完整放出二阶段技能，单局仍 <= 3 分钟）
     BOSS: {
       NAME: '暗影猫王',
-      WARNING_REMAINING_SECONDS: 52, // 02:08（Boss 登场前 10 秒）弹出暗红预警横幅
-      TRIGGER_REMAINING_SECONDS: 42, // 02:18（倒计时剩 00:42）登场，留足 32~40s Boss 决战窗口，单局总时长稳控 <= 03:00
-      SPAWN_OFFSET_Y: -200, // 避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
-      REPOSITION_DISTANCE: 390, // v2.14：Boss 决战视野防脱屏上限（超出立即柔和拉回屏内安全边缘）
-      REPOSITION_OFFSET: 220,
-      MAX_ARENA_RADIUS_X: 235, // v2.14：Boss 水平决战软半径（540px 宽画布内绝不跑丢）
-      MAX_ARENA_RADIUS_Y: 365, // v2.14：Boss 垂直决战软半径（960px 高画布内紧贴视口战斗）
-      ARENA_TETHER_PULL_SPEED: 220, // 超过决战软半径时的平滑回拉速度
-      MAX_DASH_END_DIST_FROM_PLAYER: 325, // 限制冲锋终点不飞出屏幕外
+      WARNING_REMAINING_SECONDS: 50, // 02:10（Boss 登场前 10 秒）弹出暗红预警横幅
+      TRIGGER_REMAINING_SECONDS: 40, // 02:20（倒计时最后 40 秒）登场，与大厅「最后 40 秒」口径 100% 一致
+      SPAWN_OFFSET_Y: -190, // 避开顶部 0~120px HUD 与 Boss 血条区，登场瞬间主体与冲锋起手完整可见
+      REPOSITION_DISTANCE: 340, // v2.24 P1-1：收紧视野防脱屏上限，确保 Boss 主体可见率 >= 95%
+      REPOSITION_OFFSET: 195,
+      MAX_ARENA_RADIUS_X: 205, // v2.24 P1-1：Boss 水平决战软半径（540px 宽画布内紧锁可视区）
+      MAX_ARENA_RADIUS_Y: 315, // v2.24 P1-1：Boss 垂直决战软半径（避开顶底 HUD）
+      HARD_CLAMP_X: 240, // v2.24 P1-1：Boss 镜头硬约束水平边距（保留 42px 半径完整主体在屏内，冲锋/拉扯不脱屏）
+      HARD_CLAMP_Y_TOP: 335, // v2.24 P1-1：Boss 镜头硬约束顶部边界（紧贴 Boss 血条下方）
+      HARD_CLAMP_Y_BOTTOM: 355, // v2.24 P1-1：Boss 镜头硬约束底部边界（避开底栏武器与大招按钮）
+      ARENA_TETHER_PULL_SPEED: 320, // 超过决战软半径时的平滑回拉速度
+      MAX_DASH_END_DIST_FROM_PLAYER: 265, // 限制冲锋终点在可见视口边缘收招，不冲出屏幕外
+      EDGE_ARROW_MARGIN_X: 56, // v2.24 P1-1：Boss 贴近或越过安全视口边距时自动亮起猩红离屏/边缘指引箭头
+      EDGE_ARROW_MARGIN_TOP: 96,
+      EDGE_ARROW_MARGIN_BOTTOM: 88,
       MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF: 16, // v2.13：移动端/1档 Boss 战保持 16 只持续小怪压力（由 VFX 预算稳帧）
       MAX_NORMAL_MOBS_DURING_BOSS_SEVERE: 10, // v2.13：2 档强降载 Boss 战仍保留 10 只小怪，绝不空场
       REINFORCE_INTERVAL_P1: 9.0, // v2.13：Boss 一阶段每 9s 检查外围补援，杜绝小怪清光空场
@@ -2456,14 +2486,14 @@
         DASH_STRETCH_X: 1.24,
         DASH_SQUASH_Y: 0.80,
         TELEGRAPH_ZONE_WIDTH: 68, // 收窄贴合 Boss 有效冲锋走廊，避免铺满屏幕遮挡走位信息
-        TELEGRAPH_BORDER_WIDTH: 2.5,
-        TELEGRAPH_BG_COLOR: 'rgba(255, 28, 66, 0.12)',
-        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 40, 76, 0.32)',
-        TELEGRAPH_FRONT_COLOR: 'rgba(255, 212, 220, 0.98)',
-        TELEGRAPH_BORDER_GLOW: 'rgba(255, 42, 82, 0.46)',
-        TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 120, 0.98)',
-        TELEGRAPH_PULSE_COLOR: 'rgba(255, 238, 242, 1.0)',
-        TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.92)'
+        TELEGRAPH_BORDER_WIDTH: 2.8,
+        TELEGRAPH_BG_COLOR: 'rgba(255, 22, 60, 0.18)',
+        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 34, 72, 0.40)',
+        TELEGRAPH_FRONT_COLOR: 'rgba(255, 226, 232, 1.0)',
+        TELEGRAPH_BORDER_GLOW: 'rgba(255, 42, 82, 0.52)',
+        TELEGRAPH_BORDER_COLOR: 'rgba(255, 96, 126, 1.0)',
+        TELEGRAPH_PULSE_COLOR: 'rgba(255, 242, 245, 1.0)',
+        TELEGRAPH_RING_COLOR: 'rgba(255, 72, 104, 0.95)'
       },
 
       // v2.23 P0-2：关底 Boss 远程暗影弹幕校准（降单发尖峰至 7 基础伤 + 10% 上限，保留走位压迫并杜绝连段暴毙）
@@ -2518,12 +2548,23 @@
         BURST_SPARK_COLOR: '#FF5C8D'
       },
 
-      // v2.14 最后 12% 残血终结斩杀段：破盾 + 漏桶放宽 1.9x + 伤害 1.35x，确保最后 10% 3~6s 爽快收尾绝不拖磨
+      // v2.24 P0-2：第 1 关 Boss 缩短低血僵持节奏参数（击杀稳控 24~28s <= 30s 且三星可达，仍保有弹幕/冲锋完整二阶段互动）
+      STAGE1_PACE: {
+        ENABLED: true,
+        DPS_BUCKET_MULT: 1.30,
+        PHASE2_DAMAGE_REDUCTION: 0.16,
+        ROAR_ARMOR_DURATION: 1.35,
+        EXECUTE_HP_RATIO: 0.28,
+        EXECUTE_DAMAGE_MULT: 1.60,
+        EXECUTE_BUCKET_MULT: 2.35
+      },
+
+      // v2.24 最后 18% 残血终结斩杀段（第 1 关提前至 28%）：破盾 + 漏桶放宽 2.1x + 伤害 1.42x，爽快收尾绝不拖磨
       EXECUTE_SURGE: {
         ENABLED: true,
-        HP_RATIO_THRESHOLD: 0.12,
-        DAMAGE_MULT: 1.35,
-        BUCKET_CAP_MULT: 1.90,
+        HP_RATIO_THRESHOLD: 0.18,
+        DAMAGE_MULT: 1.42,
+        BUCKET_CAP_MULT: 2.10,
         BANNER_TITLE: '🔥 终结斩杀时刻！',
         BANNER_SUBTITLE: '{bossName} 护盾破碎！全力集火一举斩杀！'
       },
@@ -3127,11 +3168,11 @@
       LATE_STAGE_OPENING_DURATION: 75,
       LATE_STAGE_OPENING_DENSITY_MULT: 0.84,
       LATE_STAGE_OPENING_DAMAGE_MULT: 0.82,
-      // v2.16 P0：第 6~8 关 Boss 前分段承伤平滑 + 复活后 16s 承伤过渡，彻底根治真机第 8 关 02:13 复活后仍死在 Boss 前
+      // v2.24 P0-2：第 6~10 关 Boss 前分段承伤平滑 + 复活后 16s 承伤过渡（覆盖终局第 9~10 关）
       HIGH_STAGE_PREBOSS_CURVE: {
         ENABLED: true,
         START_STAGE: 6,
-        END_STAGE: 8,
+        END_STAGE: 10,
         MID_START_SEC: 75,
         MID_DAMAGE_MULT: 0.86,
         LATE_START_SEC: 115,
@@ -3205,15 +3246,15 @@
         DASH_STRETCH_X: 1.28,
         DASH_SQUASH_Y: 0.78,
         TELEGRAPH_ZONE_WIDTH: 24, // 收窄贴合冲锋怪碰撞宽度（防宽红条遮挡怪群与经验豆）
-        TELEGRAPH_BORDER_WIDTH: 1.6,
-        TELEGRAPH_BG_COLOR: 'rgba(255, 36, 68, 0.09)',
-        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 48, 82, 0.26)',
-        TELEGRAPH_SECONDARY_ALPHA: 0.36, // 多条预警重叠时次级预警条降至 36% 透明，仅高亮最近/最危急一条
-        TELEGRAPH_FRONT_COLOR: 'rgba(255, 206, 214, 0.94)',
-        TELEGRAPH_BORDER_GLOW: 'rgba(255, 46, 84, 0.36)',
-        TELEGRAPH_BORDER_COLOR: 'rgba(255, 92, 118, 0.92)',
-        TELEGRAPH_PULSE_COLOR: 'rgba(255, 232, 238, 0.96)',
-        TELEGRAPH_RING_COLOR: 'rgba(255, 76, 102, 0.78)'
+        TELEGRAPH_BORDER_WIDTH: 1.9,
+        TELEGRAPH_BG_COLOR: 'rgba(255, 28, 64, 0.15)',
+        TELEGRAPH_CHARGE_COLOR: 'rgba(255, 42, 78, 0.34)',
+        TELEGRAPH_SECONDARY_ALPHA: 0.42, // 多条预警重叠时次级预警条保持 42% 可辨，主预警 100% 高亮
+        TELEGRAPH_FRONT_COLOR: 'rgba(255, 224, 230, 0.98)',
+        TELEGRAPH_BORDER_GLOW: 'rgba(255, 46, 84, 0.44)',
+        TELEGRAPH_BORDER_COLOR: 'rgba(255, 96, 124, 0.98)',
+        TELEGRAPH_PULSE_COLOR: 'rgba(255, 238, 244, 1.0)',
+        TELEGRAPH_RING_COLOR: 'rgba(255, 76, 102, 0.86)'
       },
 
       SHADOW_COLOR: 'rgba(5, 7, 14, 0.46)',
@@ -3340,6 +3381,35 @@
         { time: 60, chance: 0.85 },
         { time: 120, chance: 0.78 }
       ],
+      // v2.24 P0-2：中段 Lv.10+ 精英与冲锋怪占比抬升 + 精英暗影矢与重甲冲锋（消除 38s 零承压割草空窗，保留走位互动张力）
+      MID_LV10_PRESSURE: {
+        ENABLED: true,
+        MIN_LEVEL: 10,
+        CHARGER_WEIGHT_BONUS: 0.18,
+        MIN_SWARM_WEIGHT: 0.24,
+        AMBIENT_ELITE_MAX_CONCURRENT: 2,
+        AMBIENT_ELITE_COOLDOWN: 13.0,
+        AMBIENT_ELITE_ESCORT_CHARGERS: 2,
+        AMBIENT_ELITE_HP_MULT: 1.55,
+        AMBIENT_ELITE_SPEED_MULT: 1.24,
+        CHARGER_HP_MULT: 1.55,
+        CHARGER_WINDUP_MULT: 0.78,
+        CHARGER_TRACK_UNTIL_PROGRESS: 0.30,
+        CHARGER_COOLDOWN_MULT: 0.65,
+        CHARGER_TRIGGER_RANGE_MULT: 1.32,
+        CHARGER_SPEED_MULT: 1.16,
+        MAX_CONCURRENT_WINDUP: 4,
+        ELITE_BOLT: {
+          ENABLED: true,
+          INITIAL_COOLDOWN: 1.2,
+          COOLDOWN: 2.8,
+          SPEED: 255,
+          DAMAGE: 7,
+          RADIUS: 8.2,
+          LIFE_SECONDS: 3.2,
+          HOMING_DURATION: 0.72
+        }
+      },
       TIMELINE: [
         { time: 0, targetCount: 10, spawnRate: 2.6, weights: { swarm: 0.96, tank: 0.02, charger: 0.02 } },
         { time: 4.99, targetCount: 11, spawnRate: 2.8, weights: { swarm: 0.92, tank: 0.04, charger: 0.04 } },
@@ -3354,7 +3424,7 @@
       ]
     },
 
-    // 1~10 关递进配置（全 10 关专属无缝深色地砖 + 5 大生态怪物套系按关懒加载 + 零新增包体变体）
+    // 1~10 关递进配置（v2.24：全 10 关专属地面关卡色调 floorTone + 第 10 关 Boss 血/围攻密度下调 18%）
     STAGES: [
       {
         stage: 1,
@@ -3366,8 +3436,9 @@
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv1.png',
         enemyHpMult: 1.00,
-        bossHpMult: 1.00,
+        bossHpMult: 0.92,
         spawnDensityMult: 1.00,
+        floorTone: { liftColor: 'rgba(46, 62, 86, 0.17)', patchColor: '#7AC8F5', brazierColor: '#FFE09A', landmarkColor: '#FFD678' },
         theme: {
           bgColor: '#090E14',
           mistCenterColor: 'rgba(18, 42, 54, 0.24)',
@@ -3390,6 +3461,7 @@
         enemyHpMult: 1.14,
         bossHpMult: 1.16,
         spawnDensityMult: 1.05,
+        floorTone: { liftColor: 'rgba(62, 46, 94, 0.19)', patchColor: '#C58CFF', brazierColor: '#E5B8FF', landmarkColor: '#D6A4FF' },
         theme: {
           bgColor: '#0C0B16',
           mistCenterColor: 'rgba(40, 26, 68, 0.24)',
@@ -3412,6 +3484,7 @@
         enemyHpMult: 1.28,
         bossHpMult: 1.32,
         spawnDensityMult: 1.10,
+        floorTone: { liftColor: 'rgba(76, 44, 56, 0.20)', patchColor: '#FF758B', brazierColor: '#FFB385', landmarkColor: '#FF8D9F' },
         theme: {
           bgColor: '#120A10',
           mistCenterColor: 'rgba(62, 22, 34, 0.22)',
@@ -3434,6 +3507,7 @@
         enemyHpMult: 1.42,
         bossHpMult: 1.48,
         spawnDensityMult: 1.15,
+        floorTone: { liftColor: 'rgba(34, 72, 64, 0.19)', patchColor: '#56F2A6', brazierColor: '#9CFFE0', landmarkColor: '#7FFFC4' },
         theme: {
           bgColor: '#081211',
           mistCenterColor: 'rgba(18, 52, 46, 0.24)',
@@ -3456,6 +3530,7 @@
         enemyHpMult: 1.56,
         bossHpMult: 1.64,
         spawnDensityMult: 1.20,
+        floorTone: { liftColor: 'rgba(42, 72, 102, 0.19)', patchColor: '#78DCFF', brazierColor: '#B8F2FF', landmarkColor: '#9AE6FF' },
         theme: {
           bgColor: '#09111A',
           mistCenterColor: 'rgba(22, 48, 72, 0.24)',
@@ -3478,6 +3553,7 @@
         enemyHpMult: 1.70,
         bossHpMult: 1.62,
         spawnDensityMult: 1.24,
+        floorTone: { liftColor: 'rgba(48, 62, 108, 0.20)', patchColor: '#92C8FF', brazierColor: '#D0EEFF', landmarkColor: '#A8D8FF' },
         theme: {
           bgColor: '#081018',
           mistCenterColor: 'rgba(18, 44, 68, 0.24)',
@@ -3500,6 +3576,7 @@
         enemyHpMult: 1.84,
         bossHpMult: 1.76,
         spawnDensityMult: 1.28,
+        floorTone: { liftColor: 'rgba(78, 54, 48, 0.23)', patchColor: '#FF9A52', brazierColor: '#FFC474', landmarkColor: '#FFAA66' },
         theme: {
           bgColor: '#120B09',
           mistCenterColor: 'rgba(58, 28, 16, 0.24)',
@@ -3522,6 +3599,7 @@
         enemyHpMult: 1.96,
         bossHpMult: 1.88,
         spawnDensityMult: 1.32,
+        floorTone: { liftColor: 'rgba(84, 56, 58, 0.24)', patchColor: '#FF8658', brazierColor: '#FFD086', landmarkColor: '#FF9E6E' },
         theme: {
           bgColor: '#110B0A',
           mistCenterColor: 'rgba(62, 24, 22, 0.22)',
@@ -3541,9 +3619,11 @@
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv9.png',
-        enemyHpMult: 2.10,
-        bossHpMult: 2.05,
-        spawnDensityMult: 1.36,
+        enemyHpMult: 2.06,
+        bossHpMult: 1.92,
+        spawnDensityMult: 1.28,
+        bossSiegeDensityMult: 0.90,
+        floorTone: { liftColor: 'rgba(54, 52, 96, 0.20)', patchColor: '#B89CFF', brazierColor: '#E8D4FF', landmarkColor: '#D4B4FF' },
         theme: {
           bgColor: '#0A0B18',
           mistCenterColor: 'rgba(28, 30, 70, 0.24)',
@@ -3563,9 +3643,11 @@
         enemyTheme: 'void',
         enemyVariant: null,
         mapTile: 'assets/maps/tile_lv10.png',
-        enemyHpMult: 2.25,
-        bossHpMult: 2.22,
-        spawnDensityMult: 1.40,
+        enemyHpMult: 2.15,
+        bossHpMult: 1.82, // v2.24 P0-2：较 2.22 下调 18.0%，配合围攻密度 -18%，让终局 Boss 紧张但可通或残血 <20%
+        spawnDensityMult: 1.15, // v2.24 P0-2：较 1.40 下调 17.9%
+        bossSiegeDensityMult: 0.82, // v2.24 P0-2：第 10 关 Boss 围攻小怪上限/补援/二阶段影卫同步下调 18%
+        floorTone: { liftColor: 'rgba(72, 56, 78, 0.22)', patchColor: '#FFD674', brazierColor: '#FFE89E', landmarkColor: '#FFDF82' },
         theme: {
           bgColor: '#0E0A14',
           mistCenterColor: 'rgba(54, 34, 66, 0.24)',

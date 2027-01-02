@@ -514,8 +514,34 @@
       bp.maxLife = bp.life;
       bp.isHoming = isP2 && Math.abs(offsetIdx) < 0.01;
       bp.homingTimer = bp.isHoming ? (bpCfg.HOMING_DURATION || 1.40) : 0;
+      bp.fromElite = false;
     }
     spawnSparkBurst(bossEntity.x, bossEntity.y, 6, bpCfg.MID_COLOR || '#FF4B8B', 70, 170, true);
+  }
+
+  function spawnEliteBolt(eliteEntity, state) {
+    if (!bossProjectilePool || !eliteEntity || !state || !state.player) return;
+    var midCfg = Game.CONFIG.SPAWN && Game.CONFIG.SPAWN.MID_LV10_PRESSURE;
+    var ebCfg = midCfg && midCfg.ELITE_BOLT;
+    if (!ebCfg || !ebCfg.ENABLED) return;
+    if (bossProjectilePool.activeCount >= (Game.CONFIG.POOL.BOSS_PROJECTILE_INITIAL_CAPACITY || 28)) return;
+    var dx = state.player.x - eliteEntity.x;
+    var dy = state.player.y - eliteEntity.y;
+    var ang = Math.atan2(dy, dx);
+    var spd = ebCfg.SPEED || 255;
+    var bp = bossProjectilePool.acquire();
+    bp.x = eliteEntity.x + Math.cos(ang) * (eliteEntity.radius * 0.7);
+    bp.y = eliteEntity.y + Math.sin(ang) * (eliteEntity.radius * 0.7);
+    bp.speed = spd;
+    bp.vx = Math.cos(ang) * spd;
+    bp.vy = Math.sin(ang) * spd;
+    bp.radius = ebCfg.RADIUS || 8.2;
+    bp.damage = ebCfg.DAMAGE || 7;
+    bp.life = ebCfg.LIFE_SECONDS || 3.2;
+    bp.maxLife = bp.life;
+    bp.isHoming = true;
+    bp.homingTimer = ebCfg.HOMING_DURATION || 0.72;
+    bp.fromElite = true;
   }
 
   function updateBossProjectiles(dt, state) {
@@ -553,8 +579,8 @@
       var dy = bp.y - p.y;
       var hitR = hurtR + bp.radius;
       if (dx * dx + dy * dy <= hitR * hitR) {
-        var actualProjDmg = applyPlayerDamage(bp.damage, state, 'boss_projectile');
-        if (actualProjDmg > 0 && state.boss) {
+        var actualProjDmg = applyPlayerDamage(bp.damage, state, bp.fromElite ? 'normal' : 'boss_projectile');
+        if (actualProjDmg > 0 && !bp.fromElite && state.boss && state.boss.active) {
           state.boss.playerDamageTaken = (state.boss.playerDamageTaken || 0) + actualProjDmg;
         }
         spawnSparkBurst(bp.x, bp.y, 5, bpCfg.MID_COLOR || '#FF4B8B', 75, 175, true);
@@ -2160,8 +2186,10 @@
     var bossCfg = Game.CONFIG.BOSS;
     var p2 = bossCfg.PHASE2;
     var spawnCfg = Game.CONFIG.SPAWN;
-    var maxNormal = (p2 && p2.MAX_NORMAL_MOBS) || bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 21;
-    var count = p2.SUMMON_COUNT;
+    var stageCfgM = getStageConfig(state);
+    var siegeMult = (stageCfgM && stageCfgM.bossSiegeDensityMult > 0) ? stageCfgM.bossSiegeDensityMult : 1;
+    var maxNormal = Math.max(8, Math.round(((p2 && p2.MAX_NORMAL_MOBS) || bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 21) * siegeMult));
+    var count = Math.max(3, Math.round(p2.SUMMON_COUNT * siegeMult));
     var rMin = p2.SUMMON_RADIUS_MIN;
     var rMax = p2.SUMMON_RADIUS_MAX;
 
@@ -2225,11 +2253,15 @@
   function triggerBossPhase2(bossEntity, state) {
     var bossCfg = Game.CONFIG.BOSS;
     var p2 = bossCfg.PHASE2;
+    var s1PaceP2 = bossCfg.STAGE1_PACE;
+    var curStageP2 = (state && state.meta && state.meta.currentStage) || 1;
     var shakeCfg = Game.CONFIG.CAMERA.SHAKE;
     var bossName = state.boss.name || getStageConfig(state).bossName || bossCfg.NAME;
     state.boss.phase = 2;
     bossEntity.bossPhase = 2;
-    bossEntity.phase2ArmorTimer = (p2 && p2.ROAR_ARMOR_DURATION) || 2.6;
+    bossEntity.phase2ArmorTimer = (curStageP2 === 1 && s1PaceP2 && s1PaceP2.ENABLED && s1PaceP2.ROAR_ARMOR_DURATION !== undefined)
+      ? s1PaceP2.ROAR_ARMOR_DURATION
+      : ((p2 && p2.ROAR_ARMOR_DURATION) || 2.6);
     bossEntity.exposeTimer = 0;
     bossEntity.speed = bossCfg.SPEED_P2;
     bossEntity.chargeCooldown = Math.min(bossEntity.chargeCooldown || 1.2, 0.9);
@@ -2288,6 +2320,13 @@
     state.boss.exposeTimer = 0;
     state.boss.hp25Logged = false;
     state.boss.executeTriggered = false;
+    state.boss.spawnElapsed = state.elapsedTime || 0;
+    state.boss.killDuration = 0;
+    state.boss.visibleFrames = 0;
+    state.boss.totalFrames = 0;
+    state.boss.visibleRatio = 1;
+    state.boss.edgeArrowVisible = false;
+    state.boss.edgeArrowFrames = 0;
     state.boss.phaseLog = [];
     logBossPhase(
       state,
@@ -2367,26 +2406,35 @@
       effectiveDamage *= (1 - resist);
     }
 
-    // Boss 二阶段减伤、冲锋收招破防爆发窗口（+30% & 放宽漏桶）与最后 12% 终结斩杀提速（绝不磨 60s）
+    // Boss 二阶段减伤、冲锋收招破防爆发窗口（+30% & 放宽漏桶）与残血终结斩杀提速（v2.24：第 1 关缩短低血僵持，击杀 <= 30s）
     if (enemy.type === 'boss') {
       var p2Cfg = cfg.BOSS.PHASE2 || {};
       var burstCfg = p2Cfg.BURST_WINDOW || {};
       var execCfg = cfg.BOSS.EXECUTE_SURGE || {};
+      var s1Pace = cfg.BOSS.STAGE1_PACE;
+      var stageNumB = (state && state.meta && state.meta.currentStage) || 1;
+      var isStage1Pace = !!(stageNumB === 1 && s1Pace && s1Pace.ENABLED);
       var bossHpRatioNow = enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 1;
-      var inExecute = !!(execCfg.ENABLED && bossHpRatioNow <= (execCfg.HP_RATIO_THRESHOLD || 0.12));
+      var execHpThresh = isStage1Pace && s1Pace.EXECUTE_HP_RATIO
+        ? s1Pace.EXECUTE_HP_RATIO
+        : (execCfg.HP_RATIO_THRESHOLD || 0.18);
+      var inExecute = !!(execCfg.ENABLED && bossHpRatioNow <= execHpThresh);
       var inBurstWindow = !inExecute && !!(burstCfg.ENABLED && enemy.exposeTimer > 0);
-      var bucketCapMult = 1.0;
+      var bucketCapMult = isStage1Pace && s1Pace.DPS_BUCKET_MULT ? s1Pace.DPS_BUCKET_MULT : 1.0;
 
       if (inExecute) {
-        effectiveDamage *= (execCfg.DAMAGE_MULT || 1.35);
-        bucketCapMult = execCfg.BUCKET_CAP_MULT || 1.90;
+        effectiveDamage *= (isStage1Pace && s1Pace.EXECUTE_DAMAGE_MULT ? s1Pace.EXECUTE_DAMAGE_MULT : (execCfg.DAMAGE_MULT || 1.42));
+        bucketCapMult = isStage1Pace && s1Pace.EXECUTE_BUCKET_MULT ? s1Pace.EXECUTE_BUCKET_MULT : (execCfg.BUCKET_CAP_MULT || 2.10);
       } else if (inBurstWindow) {
         effectiveDamage *= (burstCfg.DAMAGE_MULT || 1.30);
-        bucketCapMult = burstCfg.BUCKET_CAP_MULT || 1.45;
+        bucketCapMult *= (burstCfg.BUCKET_CAP_MULT || 1.45);
       } else if (enemy.bossPhase >= 2 || (state.boss && state.boss.phase >= 2)) {
-        var p2Reduce = (enemy.phase2ArmorTimer > 0 && p2Cfg.ROAR_ARMOR_REDUCTION)
-          ? p2Cfg.ROAR_ARMOR_REDUCTION
+        var baseP2Red = isStage1Pace && s1Pace.PHASE2_DAMAGE_REDUCTION !== undefined
+          ? s1Pace.PHASE2_DAMAGE_REDUCTION
           : (p2Cfg.DAMAGE_REDUCTION || 0);
+        var p2Reduce = (enemy.phase2ArmorTimer > 0 && p2Cfg.ROAR_ARMOR_REDUCTION)
+          ? (isStage1Pace ? Math.min(0.30, p2Cfg.ROAR_ARMOR_REDUCTION) : p2Cfg.ROAR_ARMOR_REDUCTION)
+          : baseP2Red;
         if (p2Reduce > 0) {
           effectiveDamage *= (1 - p2Reduce);
         }
@@ -2465,16 +2513,21 @@
         logBossPhase(state, 'hp_25pct', 'phase2_push');
       }
       var execCfgHit = cfg.BOSS.EXECUTE_SURGE;
+      var s1PaceHit = cfg.BOSS.STAGE1_PACE;
+      var curStageHit = (state && state.meta && state.meta.currentStage) || 1;
+      var execThreshHit = (curStageHit === 1 && s1PaceHit && s1PaceHit.ENABLED && s1PaceHit.EXECUTE_HP_RATIO)
+        ? s1PaceHit.EXECUTE_HP_RATIO
+        : ((execCfgHit && execCfgHit.HP_RATIO_THRESHOLD) || 0.18);
       if (
         enemy.hp > 0 &&
         execCfgHit &&
         execCfgHit.ENABLED &&
         !state.boss.executeTriggered &&
-        ratioAfter <= (execCfgHit.HP_RATIO_THRESHOLD || 0.12)
+        ratioAfter <= execThreshHit
       ) {
         state.boss.executeTriggered = true;
         enemy.phase2ArmorTimer = 0;
-        logBossPhase(state, 'execute_12pct', 'shieldBroken=true');
+        logBossPhase(state, 'execute_' + Math.round(execThreshHit * 100) + 'pct', 'shieldBroken=true');
         var execBossName = state.boss.name || getStageConfig(state).bossName || cfg.BOSS.NAME;
         setBossBanner(
           state,
@@ -2530,10 +2583,12 @@
         }
         if (state.boss) {
           var slainName = state.boss.name || bossCfg.NAME;
+          state.boss.killDuration = Math.round(Math.max(0, (state.elapsedTime || 0) - (state.boss.spawnElapsed || 0)) * 100) / 100;
           state.boss.active = false;
           state.boss.defeated = true;
           state.boss.entity = null;
           state.boss.hp = 0;
+          state.boss.edgeArrowVisible = false;
           state.boss.victoryDelayTimer = bossCfg.VICTORY_DELAY;
           setBossBanner(
             state,
@@ -3373,9 +3428,10 @@
     var bossActive = !!(state.boss && state.boss.active && !state.boss.defeated);
     var inDuel = !!(state.boss && state.boss.duelMode);
     var isBossP2 = !!(state.boss && state.boss.phase >= 2);
-    var maxNormalDuringBoss = isBossP2
+    var stageSiegeMult = (stageCfg && stageCfg.bossSiegeDensityMult > 0) ? stageCfg.bossSiegeDensityMult : 1;
+    var maxNormalDuringBoss = Math.max(8, Math.round((isBossP2
       ? ((bossCfg.PHASE2 && bossCfg.PHASE2.MAX_NORMAL_MOBS) || 21)
-      : (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25);
+      : (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS || 25)) * stageSiegeMult));
 
     // v2.5 移动端/低帧/极端低帧动态同屏上限 + 存量超限主动裁剪 + 等效经验补偿（防真机 90s+ 掉帧）
     var guardCfg = Game.CONFIG.PERF_GUARD || {};
@@ -3403,18 +3459,18 @@
     }
 
     if (bossActive) {
-      // v2.6 Boss 战分级存量小怪硬上限（2 档强降载 6 只 / 移动端或 1 档 10 只 / 桌面 21~25 只），保真机 Boss 段 >= 45 FPS
+      // v2.24 Boss 战分级存量小怪硬上限 + 第 10 关围攻密度下调 18%（stageSiegeMult）
       var lowBossCap = severeLowFpsMode
-        ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_SEVERE || 6)
+        ? Math.max(6, Math.round((bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_SEVERE || 6) * stageSiegeMult))
         : ((lowPerfMode || isMobile)
-          ? (bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF || 10)
+          ? Math.max(8, Math.round((bossCfg.MAX_NORMAL_MOBS_DURING_BOSS_LOW_PERF || 10) * stageSiegeMult))
           : maxNormalDuringBoss);
-      var duelCap = bossCfg.DUEL_TARGET_COUNT_CAP || 25;
+      var duelCap = Math.max(8, Math.round((bossCfg.DUEL_TARGET_COUNT_CAP || 25) * stageSiegeMult));
       var bossCap = inDuel ? Math.min(lowBossCap, duelCap) : lowBossCap;
       if (target > bossCap) {
         target = bossCap;
       }
-      baseRate *= inDuel ? bossCfg.DUEL_SPAWN_RATE_MULT : (bossCfg.BOSS_FIGHT_SPAWN_RATE_MULT || 0.28);
+      baseRate *= (inDuel ? bossCfg.DUEL_SPAWN_RATE_MULT : (bossCfg.BOSS_FIGHT_SPAWN_RATE_MULT || 0.28)) * stageSiegeMult;
     }
 
     if (target > spawnCfg.HARD_CAP) {
@@ -3437,7 +3493,7 @@
           ? (bossCfg.REINFORCE_INTERVAL_P2 || 7.5)
           : (bossCfg.REINFORCE_INTERVAL_P1 || 9.0);
         if (activeCompare < Math.floor(target * minRatioBoss)) {
-          var batchN = isBossP2 ? (bossCfg.REINFORCE_BATCH_P2 || 5) : (bossCfg.REINFORCE_BATCH_P1 || 4);
+          var batchN = Math.max(2, Math.round((isBossP2 ? (bossCfg.REINFORCE_BATCH_P2 || 5) : (bossCfg.REINFORCE_BATCH_P1 || 4)) * stageSiegeMult));
           var rMinB = bossCfg.REINFORCE_RADIUS_MIN || 210;
           var rMaxB = bossCfg.REINFORCE_RADIUS_MAX || 285;
           var baseAngB = Math.random() * TWO_PI;
@@ -3547,6 +3603,57 @@
     var camX = state.camera.x;
     var camY = state.camera.y;
 
+    // v2.24 P0-2：中段 Lv.10+ 提高冲锋怪与周期游走精英占比，消除 38s 零承压割草空窗
+    var midPres = spawnCfg.MID_LV10_PRESSURE;
+    var curLvMid = (state.progression && state.progression.level) || 1;
+    var midPressureActive = !!(midPres && midPres.ENABLED && !bossActive && curLvMid >= (midPres.MIN_LEVEL || 10));
+    if (midPressureActive) {
+      var chBoost = midPres.CHARGER_WEIGHT_BONUS || 0.14;
+      var minSwarmW = midPres.MIN_SWARM_WEIGHT || 0.28;
+      var takeFromSwarm = Math.min(chBoost, Math.max(0, waveSample.wSwarm - minSwarmW));
+      waveSample.wSwarm -= takeFromSwarm;
+      waveSample.wCharger += takeFromSwarm;
+      if (state.combat) {
+        var ambTimer = (state.combat.ambientEliteTimer || 0) - dt;
+        state.combat.ambientEliteTimer = ambTimer > 0 ? ambTimer : 0;
+      }
+    }
+
+    // v2.24 P0-2：中段 Lv.10+ 稳定刷出游走精英 + 重甲冲锋护卫，确保即使风筝高手每 38s 也有实质承压与躲避互动
+    if (midPressureActive && state.combat && (state.combat.ambientEliteTimer || 0) <= 0 && enemyPool.activeCount < spawnCfg.HARD_CAP) {
+      var curElites = 0;
+      var eItemsEl = enemyPool.items;
+      var eCntEl = enemyPool.activeCount;
+      for (var eli = 0; eli < eCntEl; eli++) {
+        if (eItemsEl[eli].isElite && eItemsEl[eli].type !== 'boss') curElites += 1;
+      }
+      if (curElites < (midPres.AMBIENT_ELITE_MAX_CONCURRENT || 2)) {
+        var ambElite = spawnEnemy('tank', camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+        if (ambElite) {
+          ambElite.isElite = true;
+          ambElite.affix = 'frenzy';
+          ambElite.hp = Math.round(ambElite.hp * (midPres.AMBIENT_ELITE_HP_MULT || 1.55));
+          ambElite.maxHp = ambElite.hp;
+          ambElite.speed *= (midPres.AMBIENT_ELITE_SPEED_MULT || 1.24);
+          ambElite.radius = Math.round(ambElite.radius * 1.10);
+          ambElite.expValue = Math.max(ambElite.expValue, 14);
+          ambElite.barrageCooldown = (midPres.ELITE_BOLT && midPres.ELITE_BOLT.INITIAL_COOLDOWN) || 1.2;
+          state.combat.ambientEliteTimer = midPres.AMBIENT_ELITE_COOLDOWN || 13.0;
+          activeCompare += 1;
+          var escMidCnt = midPres.AMBIENT_ELITE_ESCORT_CHARGERS || 0;
+          for (var emc = 0; emc < escMidCnt && enemyPool.activeCount < spawnCfg.HARD_CAP; emc++) {
+            var escCh = spawnEnemy('charger', camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+            if (escCh && midPres.CHARGER_HP_MULT > 1) {
+              escCh.hp = Math.round(escCh.hp * midPres.CHARGER_HP_MULT);
+              escCh.maxHp = escCh.hp;
+              escCh.knockbackResist = Math.min(escCh.knockbackResist, 0.42);
+            }
+            activeCompare += 1;
+          }
+        }
+      }
+    }
+
     while (
       spawnAccumulator >= 1 &&
       spawnedThisFrame < maxPerFrame &&
@@ -3555,7 +3662,12 @@
     ) {
       spawnAccumulator -= 1;
       var typeKey = pickEnemyType(waveSample);
-      spawnEnemy(typeKey, camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+      var spawnedMob = spawnEnemy(typeKey, camX, camY, spawnCfg.SPAWN_MARGIN_MIN, spawnCfg.SPAWN_MARGIN_MAX, state);
+      if (spawnedMob && midPressureActive && typeKey === 'charger' && midPres.CHARGER_HP_MULT > 1) {
+        spawnedMob.hp = Math.round(spawnedMob.hp * midPres.CHARGER_HP_MULT);
+        spawnedMob.maxHp = spawnedMob.hp;
+        spawnedMob.knockbackResist = Math.min(spawnedMob.knockbackResist, 0.42);
+      }
       activeCompare += 1;
       spawnedThisFrame += 1;
     }
@@ -5519,6 +5631,14 @@
     }
 
     player.hp = Math.max(0, Math.round(player.hp - finalDmg));
+    if (state.combat) {
+      if (!Array.isArray(state.combat.playerHitTimes)) {
+        state.combat.playerHitTimes = [];
+      }
+      if (state.combat.playerHitTimes.length < 96) {
+        state.combat.playerHitTimes.push(Math.round(nowSec * 100) / 100);
+      }
+    }
     var talentBon = getTalentMilestoneBonuses(state);
     var baseInvuln = (isBossHit && pCfg.BOSS_HIT_INVULN_DURATION > 0)
       ? pCfg.BOSS_HIT_INVULN_DURATION
@@ -5655,14 +5775,26 @@
     var halfH = cfg.CANVAS.DESIGN_HEIGHT * 0.5;
     var repositionDistSq = spawnCfg.REPOSITION_DISTANCE * spawnCfg.REPOSITION_DISTANCE;
     var bossRepositionDistSq = bossCfg.REPOSITION_DISTANCE * bossCfg.REPOSITION_DISTANCE;
-    var dashTotalDist = chargerCfg.DASH_SPEED * chargerCfg.DASH_DURATION;
+    var midPresE = spawnCfg.MID_LV10_PRESSURE;
+    var curLvE = (state.progression && state.progression.level) || 1;
+    var bossActiveE = !!(state.boss && state.boss.active && !state.boss.defeated);
+    var midChargerBoost = !!(midPresE && midPresE.ENABLED && !bossActiveE && curLvE >= (midPresE.MIN_LEVEL || 10));
+    var effChargerRange = chargerCfg.TRIGGER_RANGE * (midChargerBoost ? (midPresE.CHARGER_TRIGGER_RANGE_MULT || 1.32) : 1);
+    var effChargerDashSpd = chargerCfg.DASH_SPEED * (midChargerBoost ? (midPresE.CHARGER_SPEED_MULT || 1.16) : 1);
+    var effChargerCd = chargerCfg.COOLDOWN_DURATION * (midChargerBoost ? (midPresE.CHARGER_COOLDOWN_MULT || 0.65) : 1);
+    var effChargerWindup = chargerCfg.WINDUP_DURATION * (midChargerBoost ? (midPresE.CHARGER_WINDUP_MULT || 0.78) : 1);
+    var effChargerTrackCut = midChargerBoost ? (midPresE.CHARGER_TRACK_UNTIL_PROGRESS || 0.30) : 0;
+    var eliteBoltCfg = midChargerBoost && midPresE && midPresE.ELITE_BOLT && midPresE.ELITE_BOLT.ENABLED ? midPresE.ELITE_BOLT : null;
+    var dashTotalDist = effChargerDashSpd * chargerCfg.DASH_DURATION;
     var bossDashTotalDist = bossChargeCfg.DASH_SPEED * bossChargeCfg.DASH_DURATION;
     var triggerMinSq = chargerCfg.MIN_TRIGGER_RANGE * chargerCfg.MIN_TRIGGER_RANGE;
-    var triggerMaxSq = chargerCfg.TRIGGER_RANGE * chargerCfg.TRIGGER_RANGE;
+    var triggerMaxSq = effChargerRange * effChargerRange;
     var bossTriggerMinSq = bossChargeCfg.MIN_TRIGGER_RANGE * bossChargeCfg.MIN_TRIGGER_RANGE;
     var bossTriggerMaxSq = bossChargeCfg.TRIGGER_RANGE * bossChargeCfg.TRIGGER_RANGE;
     var viewMargin = chargerCfg.VIEW_TRIGGER_MARGIN;
-    var maxConcurrentWindup = chargerCfg.MAX_CONCURRENT_WINDUP;
+    var maxConcurrentWindup = midChargerBoost
+      ? (midPresE.MAX_CONCURRENT_WINDUP || 4)
+      : chargerCfg.MAX_CONCURRENT_WINDUP;
     var kbDamp = Math.exp(-cfg.EFFECTS.KNOCKBACK_DAMPING * dt);
 
     var items = enemyPool.items;
@@ -5848,20 +5980,27 @@
               spawnFloatingText(e.x, e.y - e.radius - 14, p2Burst.FLOAT_TEXT || '⚡ 破防 +30%！', 'crit', 0, 0);
             }
           }
-          // 冲锋期间若已冲过主角并接近屏边，提前收招防止 Boss 冲出视野
-          var maxDashEndDist = bossCfg.MAX_DASH_END_DIST_FROM_PLAYER || 325;
+          // 冲锋期间若已冲过主角并接近视口安全边，提前收招防止 Boss 冲出视野
+          var maxDashEndDist = bossCfg.MAX_DASH_END_DIST_FROM_PLAYER || 265;
+          var hardClampDashX = bossCfg.HARD_CLAMP_X || 240;
+          var hardClampDashTop = bossCfg.HARD_CLAMP_Y_TOP || 335;
+          var hardClampDashBot = bossCfg.HARD_CLAMP_Y_BOTTOM || 355;
           var dotAhead = (e.x - player.x) * e.chargeDirX + (e.y - player.y) * e.chargeDirY;
-          if (dotAhead > 140 && distSqP > maxDashEndDist * maxDashEndDist) {
+          var hitEdgeBound = (e.x - cam.x > hardClampDashX - 8 && e.chargeDirX > 0) ||
+            (e.x - cam.x < -hardClampDashX + 8 && e.chargeDirX < 0) ||
+            (e.y - cam.y < -hardClampDashTop + 8 && e.chargeDirY < 0) ||
+            (e.y - cam.y > hardClampDashBot - 8 && e.chargeDirY > 0);
+          if (hitEdgeBound || (dotAhead > 110 && distSqP > maxDashEndDist * maxDashEndDist)) {
             e.aiTimer = Math.min(e.aiTimer, 0.01);
           }
         }
-        // Boss 决战软半径防脱屏：追击/收招期若超出视口安全框则温和回拉入屏
-        if (e.aiState === AI_STATE.CHASE) {
-          var maxRX = bossCfg.MAX_ARENA_RADIUS_X || 235;
-          var maxRY = bossCfg.MAX_ARENA_RADIUS_Y || 365;
-          var pullSpd = bossCfg.ARENA_TETHER_PULL_SPEED || 220;
-          var relBX = e.x - player.x;
-          var relBY = e.y - player.y;
+        // v2.24 P1-1 Boss 决战镜头软半径约束：追击/蓄力期越过软边界即平滑回拉入屏
+        if (e.aiState === AI_STATE.CHASE || e.aiState === AI_STATE.WINDUP) {
+          var maxRX = bossCfg.MAX_ARENA_RADIUS_X || 205;
+          var maxRY = bossCfg.MAX_ARENA_RADIUS_Y || 315;
+          var pullSpd = bossCfg.ARENA_TETHER_PULL_SPEED || 320;
+          var relBX = e.x - cam.x;
+          var relBY = e.y - cam.y;
           if (Math.abs(relBX) > maxRX) {
             moveVx += (relBX > 0 ? -1 : 1) * pullSpd;
           }
@@ -5891,7 +6030,7 @@
             distP > 0
           ) {
             e.aiState = AI_STATE.WINDUP;
-            e.aiTimer = chargerCfg.WINDUP_DURATION;
+            e.aiTimer = effChargerWindup;
             e.chargeDirX = dirPX;
             e.chargeDirY = dirPY;
             e.telegraphStartX = e.x;
@@ -5906,8 +6045,16 @@
           }
         } else if (e.aiState === AI_STATE.WINDUP) {
           e.aiTimer -= dt;
-          var windupDur = chargerCfg.WINDUP_DURATION;
+          var windupDur = effChargerWindup;
           e.telegraphProgress = windupDur > 0 ? Math.min(1, 1 - Math.max(0, e.aiTimer) / windupDur) : 1;
+          if (effChargerTrackCut > 0 && e.telegraphProgress < effChargerTrackCut && distP > 10) {
+            var chBlend = Math.min(1, dt * 4.5);
+            var cnx = e.chargeDirX + (dirPX - e.chargeDirX) * chBlend;
+            var cny = e.chargeDirY + (dirPY - e.chargeDirY) * chBlend;
+            var cnLen = Math.hypot(cnx, cny) || 1;
+            e.chargeDirX = cnx / cnLen;
+            e.chargeDirY = cny / cnLen;
+          }
 
           e.telegraphStartX = e.x;
           e.telegraphStartY = e.y;
@@ -5923,19 +6070,30 @@
           }
         } else {
           e.aiTimer -= dt;
-          moveVx = e.chargeDirX * chargerCfg.DASH_SPEED * speedMult;
-          moveVy = e.chargeDirY * chargerCfg.DASH_SPEED * speedMult;
+          moveVx = e.chargeDirX * effChargerDashSpd * speedMult;
+          moveVy = e.chargeDirY * effChargerDashSpd * speedMult;
           sepResist = sepCfg.DASH_RESIST_SCALE;
 
           if (e.aiTimer <= 0) {
             e.aiState = AI_STATE.CHASE;
             e.aiTimer = 0;
-            e.chargeCooldown = chargerCfg.COOLDOWN_DURATION;
+            e.chargeCooldown = effChargerCd;
           }
         }
       } else {
         moveVx = dirPX * e.speed * speedMult;
         moveVy = dirPY * e.speed * speedMult;
+        // v2.24 P0-2：Lv.10+ 精英领主周期发射轻追踪暗影矢，让中段风筝走位始终保有操作与闪避感
+        if (e.isElite && eliteBoltCfg) {
+          if (e.barrageCooldown === undefined) {
+            e.barrageCooldown = eliteBoltCfg.INITIAL_COOLDOWN || 1.2;
+          }
+          e.barrageCooldown -= dt;
+          if (e.barrageCooldown <= 0 && distP < 420) {
+            spawnEliteBolt(e, state);
+            e.barrageCooldown = eliteBoltCfg.COOLDOWN || 2.8;
+          }
+        }
       }
 
       var neighbors = enemyGrid.queryRadius(e.x, e.y, e.radius + sepCfg.PADDING, sepQueryBuf);
@@ -6005,6 +6163,29 @@
       e.vy = moveVy + sepVy + e.knockVy;
       e.x += e.vx * dt;
       e.y += e.vy * dt;
+
+      // v2.24 P1-1：Boss 镜头硬约束 + 实时主体可见率遥测（保主体可见率 >= 95%，贴边时同步触发离屏/边缘箭头）
+      if (isBoss) {
+        var hcX = bossCfg.HARD_CLAMP_X || 240;
+        var hcTop = bossCfg.HARD_CLAMP_Y_TOP || 335;
+        var hcBot = bossCfg.HARD_CLAMP_Y_BOTTOM || 355;
+        if (e.x < cam.x - hcX) e.x = cam.x - hcX;
+        else if (e.x > cam.x + hcX) e.x = cam.x + hcX;
+        if (e.y < cam.y - hcTop) e.y = cam.y - hcTop;
+        else if (e.y > cam.y + hcBot) e.y = cam.y + hcBot;
+        if (state.boss && state.boss.active) {
+          state.boss.totalFrames = (state.boss.totalFrames || 0) + 1;
+          var relVisX = Math.abs(e.x - cam.x);
+          var relVisY = e.y - cam.y;
+          var bodyVisible = relVisX <= (halfW - e.radius * 0.25) &&
+            relVisY >= -(halfH - 56) &&
+            relVisY <= (halfH - 36);
+          if (bodyVisible) {
+            state.boss.visibleFrames = (state.boss.visibleFrames || 0) + 1;
+          }
+          state.boss.visibleRatio = Math.round((state.boss.visibleFrames / Math.max(1, state.boss.totalFrames)) * 1000) / 1000;
+        }
+      }
 
       e.knockVx *= kbDamp;
       e.knockVy *= kbDamp;
@@ -6981,9 +7162,23 @@
       }
       if (state && state.boss && state.boss.active && state.boss.entity && state.boss.entity.active) {
         var bEnt = state.boss.entity;
-        var bMaxRatio = (Game.CONFIG.BOSS && Game.CONFIG.BOSS.MAX_DPS_RATIO_PER_SEC) || 0.029;
+        var bossCfgU = Game.CONFIG.BOSS || {};
+        var bMaxRatio = bossCfgU.MAX_DPS_RATIO_PER_SEC || 0.022;
         if (bEnt.secDamageAccum > 0) {
-          bEnt.secDamageAccum = Math.max(0, bEnt.secDamageAccum - bEnt.maxHp * bMaxRatio * dt);
+          var s1PaceU = bossCfgU.STAGE1_PACE;
+          var execCfgU = bossCfgU.EXECUTE_SURGE || {};
+          var burstCfgU = (bossCfgU.PHASE2 && bossCfgU.PHASE2.BURST_WINDOW) || {};
+          var curStageU = (state.meta && state.meta.currentStage) || 1;
+          var isS1U = !!(curStageU === 1 && s1PaceU && s1PaceU.ENABLED);
+          var hpRatioU = bEnt.maxHp > 0 ? bEnt.hp / bEnt.maxHp : 1;
+          var execThreshU = (isS1U && s1PaceU.EXECUTE_HP_RATIO) ? s1PaceU.EXECUTE_HP_RATIO : (execCfgU.HP_RATIO_THRESHOLD || 0.18);
+          var drainMult = (isS1U && s1PaceU.DPS_BUCKET_MULT) ? s1PaceU.DPS_BUCKET_MULT : 1.0;
+          if (execCfgU.ENABLED && hpRatioU <= execThreshU) {
+            drainMult = (isS1U && s1PaceU.EXECUTE_BUCKET_MULT) ? s1PaceU.EXECUTE_BUCKET_MULT : (execCfgU.BUCKET_CAP_MULT || 2.10);
+          } else if (burstCfgU.ENABLED && bEnt.exposeTimer > 0) {
+            drainMult *= (burstCfgU.BUCKET_CAP_MULT || 1.45);
+          }
+          bEnt.secDamageAccum = Math.max(0, bEnt.secDamageAccum - bEnt.maxHp * bMaxRatio * drainMult * dt);
         }
         if (bEnt.phase2ArmorTimer > 0) {
           bEnt.phase2ArmorTimer = Math.max(0, bEnt.phase2ArmorTimer - dt);

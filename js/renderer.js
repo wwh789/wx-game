@@ -54,6 +54,9 @@
   var frameIsLowPerf = false;
   var frameSevereLowPerf = false;
   var frameCriticalLowPerf = false;
+  var frameHasDangerTelegraph = false;
+  var frameActiveZoneCount = 0;
+  var frameVfxOpacityMult = 1;
   var frameHasShake = false;
   var frameShakeX = 0;
   var frameShakeY = 0;
@@ -816,23 +819,26 @@
       c.fillRect(-pad - offX, -pad - offY, w + pad * 2, h + pad * 2);
       c.restore();
 
-      // v2.23 P2 场景提亮与世界地标层次：柔和生态提亮 + 雕纹石阵/微光火盆地标/漂浮氛围光尘（零 shadowBlur、重度降载自动省略保帧）
+      // v2.24 P2-3：全 10 关专属地面关卡色调（floorTone 逐关区分）+ 雕纹石阵/微光火盆/氛围光尘（零 shadowBlur）
       var gcCfg = arena.GROUND_CONTRAST;
       var curStageN = (stageEntry && stageEntry.stage) || (state && state.meta && state.meta.currentStage) || 1;
       var enemyThemeKey = (stageEntry && stageEntry.enemyTheme) || 'shadow';
+      var stageTone = (stageEntry && stageEntry.floorTone) || null;
       if (gcCfg) {
         var isFurnace = gcCfg.FURNACE_STAGES && gcCfg.FURNACE_STAGES.indexOf(curStageN) !== -1;
-        var liftColor = gcCfg.VEIL_COLOR;
-        if (isFurnace && gcCfg.FURNACE_LIFT_COLOR) {
-          liftColor = gcCfg.FURNACE_LIFT_COLOR;
-        } else if (enemyThemeKey === 'poison' && gcCfg.POISON_LIFT_COLOR) {
-          liftColor = gcCfg.POISON_LIFT_COLOR;
-        } else if (enemyThemeKey === 'crimson' && gcCfg.CRIMSON_LIFT_COLOR) {
-          liftColor = gcCfg.CRIMSON_LIFT_COLOR;
-        } else if (enemyThemeKey === 'frost' && gcCfg.FROST_LIFT_COLOR) {
-          liftColor = gcCfg.FROST_LIFT_COLOR;
-        } else if (enemyThemeKey === 'void' && gcCfg.VOID_LIFT_COLOR) {
-          liftColor = gcCfg.VOID_LIFT_COLOR;
+        var liftColor = (stageTone && stageTone.liftColor) || gcCfg.VEIL_COLOR;
+        if (!stageTone) {
+          if (isFurnace && gcCfg.FURNACE_LIFT_COLOR) {
+            liftColor = gcCfg.FURNACE_LIFT_COLOR;
+          } else if (enemyThemeKey === 'poison' && gcCfg.POISON_LIFT_COLOR) {
+            liftColor = gcCfg.POISON_LIFT_COLOR;
+          } else if (enemyThemeKey === 'crimson' && gcCfg.CRIMSON_LIFT_COLOR) {
+            liftColor = gcCfg.CRIMSON_LIFT_COLOR;
+          } else if (enemyThemeKey === 'frost' && gcCfg.FROST_LIFT_COLOR) {
+            liftColor = gcCfg.FROST_LIFT_COLOR;
+          } else if (enemyThemeKey === 'void' && gcCfg.VOID_LIFT_COLOR) {
+            liftColor = gcCfg.VOID_LIFT_COLOR;
+          }
         }
         if (liftColor) {
           c.fillStyle = liftColor;
@@ -847,8 +853,9 @@
           var cMaxX = Math.ceil((viewLeftP + w + cellSz) / cellSz);
           var cMinY = Math.floor((viewTopP - cellSz) / cellSz);
           var cMaxY = Math.ceil((viewTopP + h + cellSz) / cellSz);
-          var accentCol = (stageEntry && stageEntry.portraitAccent) || '#8AEBFF';
-          var warmLightCol = isFurnace ? '#FFB868' : (enemyThemeKey === 'frost' ? '#9EEBFF' : (enemyThemeKey === 'poison' ? '#7FFFD0' : '#FFE09A'));
+          var accentCol = (stageTone && stageTone.patchColor) || (stageEntry && stageEntry.portraitAccent) || '#8AEBFF';
+          var landmarkCol = (stageTone && stageTone.landmarkColor) || accentCol;
+          var warmLightCol = (stageTone && stageTone.brazierColor) || (isFurnace ? '#FFB868' : (enemyThemeKey === 'frost' ? '#9EEBFF' : (enemyThemeKey === 'poison' ? '#7FFFD0' : '#FFE09A')));
           var nowAmb = (state && state.elapsedTime) || 0;
           c.save();
           for (var cyi = cMinY; cyi <= cMaxY; cyi++) {
@@ -864,7 +871,7 @@
               if (mod < 2) {
                 // 区域柔和暖色/生态色差光斑
                 c.globalAlpha = dpCfg.PATCH_ALPHA || 0.135;
-                c.fillStyle = isFurnace ? '#FF9E58' : accentCol;
+                c.fillStyle = stageTone ? accentCol : (isFurnace ? '#FF9E58' : accentCol);
                 c.beginPath();
                 c.ellipse(wx, wy, rx * 1.32, ry * 1.18, 0, 0, TWO_PI);
                 c.fill();
@@ -878,7 +885,7 @@
                 c.fill();
 
                 c.globalAlpha = lmAlpha;
-                c.strokeStyle = warmLightCol;
+                c.strokeStyle = landmarkCol;
                 c.lineWidth = 1.5;
                 c.beginPath();
                 c.ellipse(wx, wy, rx * 0.94, ry * 0.84, 0, 0, TWO_PI);
@@ -1314,9 +1321,9 @@
       }
 
       var isHighLv = (z.level || 3) >= 4;
-      var dotDenseMult = (frameUltraDensity || (state && state.perf && state.perf.lowPerfMode))
-        ? ((zoneVis && zoneVis.ULTRA_ALPHA_MULT) || 0.85)
-        : 1.0;
+      var dotDenseMult = ((frameUltraDensity || (state && state.perf && state.perf.lowPerfMode))
+        ? ((zoneVis && zoneVis.ULTRA_ALPHA_MULT) || 0.84)
+        : 1.0) * frameVfxOpacityMult;
       var frostArrAlpha = (isHighLv ? highFrostArrAlpha : baseFrostArrAlpha) * dotDenseMult;
       var frostSpikeAlpha = (isHighLv ? highFrostSpikeAlpha : baseFrostSpikeAlpha) * dotDenseMult;
       var lavaCraterAlpha = (isHighLv ? highLavaCraterAlpha : baseLavaCraterAlpha) * dotDenseMult;
@@ -1500,11 +1507,12 @@
         }
         frameGroundZoneTextures += 1;
       } else if (z.kind === 'lotus') {
-        // v2.18 幽冥青莲阵：旋转翡翠金边仙莲玄阵（仅 <30 FPS 3 档极速降载走单环）
+        // v2.24 幽冥青莲阵：分层透明翡翠金边仙莲玄阵（让位于敌方与预警线）
         var lCfg = cfg.WEAPONS.jadeLotus || {};
+        var lotusBaseA = z.isMax ? ((zoneVis && zoneVis.LOTUS_MAX_ALPHA) || 0.46) : ((zoneVis && zoneVis.LOTUS_ALPHA) || 0.40);
         c.save();
         if (skipZoneLighter) { c.globalCompositeOperation = 'source-over'; } else { setLighterWithBudget(c); }
-        c.globalAlpha = alpha * (z.isMax ? 0.66 : 0.58) * dotDenseMult;
+        c.globalAlpha = alpha * lotusBaseA * dotDenseMult;
         c.translate(sx, sy);
         c.rotate(z.rot || 0);
         if (useLightweightZone) {
@@ -1598,7 +1606,7 @@
           continue;
         }
 
-        var effAlpha = invT;
+        var effAlpha = invT * (g.kind === 'bossAuraBurst' ? 1 : frameVfxOpacityMult);
         if (activeBoss && g.kind !== 'bossAuraBurst') {
           var gdx = g.x - activeBoss.x;
           var gdy = g.y - activeBoss.y;
@@ -2045,11 +2053,15 @@
           var lv15Cfg = ultCfg.LV15_ENHANCE || {};
           var waveR = g.maxRadius * ease;
 
-          // 0. 极通透范围底晕（清晰反馈近全屏清屏覆盖面，绝不糊屏挡走位）
+          // 0. 极通透范围底晕（v2.24 P1-2：按特效透明度分层限幅，绝不遮挡敌方剪影与预警红线）
+          var vfxLayerCfgU = cfg.VFX_LAYER_OPACITY || {};
+          var ultFillCap = vfxLayerCfgU.ULT_FILL_ALPHA_CAP || 0.50;
+          var ultRayCap = vfxLayerCfgU.ULT_RAY_ALPHA_CAP || 0.56;
+          var ultArrCap = vfxLayerCfgU.ULT_ARRAY_ALPHA_CAP || 0.74;
           if (!frameSevereLowPerf && vSpec.fill) {
             c.save();
             c.globalCompositeOperation = 'source-over';
-            c.globalAlpha = invT * (isLv15Ult ? 0.80 : 0.72);
+            c.globalAlpha = invT * ultFillCap * frameVfxOpacityMult;
             c.fillStyle = vSpec.fill;
             c.beginPath();
             c.arc(sx, sy, waveR, 0, TWO_PI);
@@ -2071,7 +2083,7 @@
             var rayOuterR = Math.max(rayInnerR + 24, waveR * 1.03);
             c.save();
             c.translate(sx, sy);
-            c.globalAlpha = invT * 0.82;
+            c.globalAlpha = invT * ultRayCap * frameVfxOpacityMult;
             c.fillStyle = vSpec.rayColor || vSpec.glow;
             for (var rbi = 0; rbi < rayCount; rbi++) {
               var rbA = arrRot * 0.28 + (TWO_PI * rbi) / rayCount;
@@ -2102,7 +2114,7 @@
           if (!frameSevereLowPerf) {
             c.save();
             c.translate(sx, sy);
-            c.globalAlpha = invT * 0.92;
+            c.globalAlpha = invT * ultArrCap * frameVfxOpacityMult;
 
             if (uStyle === 'assassin') {
               // 黑猫刺客「暗影血月」：血月魔环 + 暗红弧形斩击波（Lv.15 双重血月魔阵 + 8 道赤刃弯月斩）
@@ -3034,6 +3046,10 @@
     var auraStyle = (skinSpec && !skinSpec.isDefault && skinSpec.auraStyle) ? skinSpec.auraStyle : 'default';
 
     c.save();
+    if (frameHasDangerTelegraph) {
+      var footTelMult = (cfg.VFX_LAYER_OPACITY && cfg.VFX_LAYER_OPACITY.FOOT_CIRCLE_TELEGRAPH_MULT) || 0.62;
+      c.globalAlpha *= footTelMult;
+    }
     c.scale(1, sa.AURA_TILT_Y);
 
     if (auraStyle !== 'default') {
@@ -4254,14 +4270,25 @@
     var minY = ea.MARGIN_TOP;
     var maxY = h - ea.MARGIN_BOTTOM;
 
-    // 1. 关底 Boss 离屏醒目猩红方向箭头（严格保留防丢失 Boss 位置）
+    // 1. v2.24 P1-1 关底 Boss 离屏/贴边醒目猩红方向箭头（越过安全 HUD 边距即亮起，显示 BOSS + HP% + 脉冲指向箭头）
     var activeBoss = state && state.boss && state.boss.active && state.boss.entity && state.boss.entity.active
       ? state.boss.entity
       : null;
+    if (state && state.boss) {
+      state.boss.edgeArrowVisible = false;
+    }
     if (activeBoss) {
       var bsx = activeBoss.x - viewLeft;
       var bsy = activeBoss.y - viewTop;
-      if (bsx < 24 || bsx > w - 24 || bsy < 24 || bsy > h - 24) {
+      var bossCfgA = cfg.BOSS || {};
+      var edgeX = bossCfgA.EDGE_ARROW_MARGIN_X || 44;
+      var edgeTop = bossCfgA.EDGE_ARROW_MARGIN_TOP || 92;
+      var edgeBot = bossCfgA.EDGE_ARROW_MARGIN_BOTTOM || 84;
+      if (bsx < edgeX || bsx > w - edgeX || bsy < edgeTop || bsy > h - edgeBot) {
+        if (state && state.boss) {
+          state.boss.edgeArrowVisible = true;
+          state.boss.edgeArrowFrames = (state.boss.edgeArrowFrames || 0) + 1;
+        }
         var bAng = Math.atan2(bsy - cyCenter, bsx - cxCenter);
         var bCos = Math.cos(bAng);
         var bSin = Math.sin(bAng);
@@ -4270,30 +4297,36 @@
         var btHit = btX < btY ? btX : btY;
         var bax = Math.max(minX, Math.min(maxX, cxCenter + bCos * btHit));
         var bay = Math.max(minY, Math.min(maxY, cyCenter + bSin * btHit));
-        var br = ea.RADIUS + 3;
+        var bPulse = 1 + Math.sin(((state && state.elapsedTime) || 0) * 9.5) * 0.08;
+        var br = (ea.RADIUS + 4) * bPulse;
         var bHpPct = activeBoss.maxHp > 0 ? Math.max(1, Math.ceil((activeBoss.hp / activeBoss.maxHp) * 100)) : 0;
         c.save();
-        c.fillStyle = 'rgba(42, 8, 18, 0.94)';
-        c.strokeStyle = '#FF4C72';
-        c.lineWidth = 2.6;
+        c.fillStyle = 'rgba(38, 6, 16, 0.96)';
+        c.strokeStyle = '#FFD866';
+        c.lineWidth = 3.2;
         c.beginPath();
-        c.arc(bax, bay, br, 0, TWO_PI);
+        c.arc(bax, bay, br + 1.2, 0, TWO_PI);
         c.fill();
+        c.stroke();
+        c.strokeStyle = '#FF3E68';
+        c.lineWidth = 2.2;
+        c.beginPath();
+        c.arc(bax, bay, br - 1.2, 0, TWO_PI);
         c.stroke();
         c.fillStyle = '#FFE48C';
         c.font = '900 9px system-ui, sans-serif';
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText('BOSS', bax, bay - 4);
+        c.fillText('BOSS', bax, bay - 4.5);
         c.fillStyle = '#FFFFFF';
         c.font = '800 8.5px ui-monospace, monospace';
         c.fillText(bHpPct + '%', bax, bay + 6);
-        var bTip = br + ea.ARROW_SIZE + 2;
-        var bBase = br + 2;
-        var bSide = ea.ARROW_SIZE * 0.68;
-        c.fillStyle = '#FF4C72';
-        c.strokeStyle = '#3A0612';
-        c.lineWidth = 1.5;
+        var bTip = br + ea.ARROW_SIZE + 4;
+        var bBase = br + 2.5;
+        var bSide = ea.ARROW_SIZE * 0.78;
+        c.fillStyle = '#FF3E68';
+        c.strokeStyle = '#FFE89E';
+        c.lineWidth = 1.6;
         c.beginPath();
         c.moveTo(bax + bCos * bTip, bay + bSin * bTip);
         c.lineTo(bax + bCos * bBase - bSin * bSide, bay + bSin * bBase + bCos * bSide);
@@ -5659,7 +5692,12 @@
         c.stroke();
       }
 
-      // 2d. 外框高亮红线（仅主危险带保留外晕与高亮红框，次级预警条绘克制细框）
+      // 2d. v2.24 P1-2：先衬一层深黑高对比外描边，再绘高亮红框（哪怕重叠在亮青极寒法阵/金大招上也一秒清晰可辨）
+      var darkKeyline = (cfg.VFX_LAYER_OPACITY && cfg.VFX_LAYER_OPACITY.TELEGRAPH_OUTLINE_DARK) || 'rgba(14, 4, 10, 0.88)';
+      c.strokeStyle = darkKeyline;
+      c.lineWidth = (isPrimary ? lineCfg.TELEGRAPH_BORDER_WIDTH : 1.2) + 2.6;
+      c.strokeRect(0, -halfW, len, zoneW);
+
       if (isPrimary) {
         setLighterWithBudget(c);
         if (!skipOuterGlow) {
@@ -5670,13 +5708,20 @@
       }
 
       c.strokeStyle = pulseFlash ? lineCfg.TELEGRAPH_PULSE_COLOR : lineCfg.TELEGRAPH_BORDER_COLOR;
-      c.lineWidth = isPrimary ? lineCfg.TELEGRAPH_BORDER_WIDTH : 1.1;
+      c.lineWidth = isPrimary ? lineCfg.TELEGRAPH_BORDER_WIDTH : 1.2;
       c.strokeRect(0, -halfW, len, zoneW);
 
-      // 2e. 蓄力推进前沿高亮充能线
+      // 2e. 蓄力推进前沿高亮充能线（配深底衬确保在亮光法阵上绝不融合）
       if (fillLen > 1 && fillLen < len) {
+        c.globalCompositeOperation = 'source-over';
+        c.strokeStyle = darkKeyline;
+        c.lineWidth = (isBossLine ? 3.2 : (isPrimary ? 2.2 : 1.4)) + 2.0;
+        c.beginPath();
+        c.moveTo(fillLen, -halfW);
+        c.lineTo(fillLen, halfW);
+        c.stroke();
         c.strokeStyle = lineCfg.TELEGRAPH_FRONT_COLOR;
-        c.lineWidth = isBossLine ? 3.0 : (isPrimary ? 2.0 : 1.3);
+        c.lineWidth = isBossLine ? 3.2 : (isPrimary ? 2.2 : 1.4);
         c.beginPath();
         c.moveTo(fillLen, -halfW);
         c.lineTo(fillLen, halfW);
@@ -5837,6 +5882,34 @@
       frameUltraDensity = !!(state && state.perf && state.perf.ultraDensityMode);
       frameLighterCalls = 0;
       frameGroundZoneTextures = 0;
+      // v2.24 P1-2：每帧零分配扫描是否有冲锋/Boss 预警带与多法阵叠加，动态调节法阵层透明度让位于敌人与预警线
+      frameHasDangerTelegraph = false;
+      frameActiveZoneCount = 0;
+      if (Game.Combat) {
+        var zPoolScan = Game.Combat.getGroundZonePool ? Game.Combat.getGroundZonePool() : null;
+        if (zPoolScan) frameActiveZoneCount = zPoolScan.activeCount || 0;
+        var ePoolScan = Game.Combat.getEnemyPool ? Game.Combat.getEnemyPool() : null;
+        var windupScan = Game.Combat.AI_STATE ? Game.Combat.AI_STATE.WINDUP : 1;
+        if (ePoolScan && ePoolScan.activeCount > 0) {
+          var eArrScan = ePoolScan.items;
+          var eLenScan = ePoolScan.activeCount;
+          for (var es = 0; es < eLenScan; es++) {
+            var ee = eArrScan[es];
+            if ((ee.type === 'charger' || ee.type === 'boss') && ee.aiState === windupScan) {
+              frameHasDangerTelegraph = true;
+              break;
+            }
+          }
+        }
+      }
+      var vfxLayerCfg = cfg.VFX_LAYER_OPACITY || {};
+      frameVfxOpacityMult = 1.0;
+      if (frameActiveZoneCount >= 2) {
+        frameVfxOpacityMult *= (vfxLayerCfg.MULTI_ZONE_OVERLAP_MULT || 0.78);
+      }
+      if (frameHasDangerTelegraph) {
+        frameVfxOpacityMult *= (vfxLayerCfg.TELEGRAPH_ACTIVE_VFX_MULT || 0.56);
+      }
       frameLighterBudget = frameSevereLowPerf
         ? (hdCfg.SEVERE_MAX_LIGHTER_CALLS !== undefined ? hdCfg.SEVERE_MAX_LIGHTER_CALLS : 0)
         : (frameUltraDensity && hdCfg.ULTRA_MAX_LIGHTER_CALLS > 0

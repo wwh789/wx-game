@@ -82,7 +82,11 @@
   var openQuestsBtnEl = null;
   var openSettingsBtnEl = null;
   var lobbyVersionTagEl = null;
+  var lobbySubtitleEl = null;
+  var onboardingMoveTextEl = null;
   var settingsVersionTagEl = null;
+  var qaAccelBarEl = null;
+  var qaModeEnabled = false;
 
   var lobbyCatAuraEl = null;
   var lobbyCatSpriteEl = null;
@@ -140,6 +144,7 @@
 
   var posterModalEl = null;
   var posterPreviewCanvasEl = null;
+  var posterTipEl = null;
   var posterDownloadBtnEl = null;
   var posterCloseBtnEl = null;
   var resultShareBtnEl = null;
@@ -1415,10 +1420,21 @@
       openQuestsBtnEl = document.getElementById('btn-open-quests');
       openSettingsBtnEl = document.getElementById('btn-open-settings');
       lobbyVersionTagEl = document.getElementById('lobby-version-tag');
+      lobbySubtitleEl = document.getElementById('lobby-subtitle');
+      onboardingMoveTextEl = document.getElementById('onboarding-move-text');
       settingsVersionTagEl = document.getElementById('settings-version-tag');
-      var fullVerStr = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.16'));
+      var fullVerStr = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.24'));
+      var shortVerStr = (Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.24';
+      var frameNodeInit = document.getElementById('game-frame');
+      if (frameNodeInit && frameNodeInit.setAttribute) {
+        frameNodeInit.setAttribute('data-version', shortVerStr);
+        frameNodeInit.setAttribute('data-full-version', fullVerStr);
+      }
       if (lobbyVersionTagEl) lobbyVersionTagEl.textContent = fullVerStr;
       if (settingsVersionTagEl) settingsVersionTagEl.textContent = fullVerStr + ' · 本地保存';
+      if (lobbySubtitleEl && Game.CONFIG && Game.CONFIG.UI_COPY && Game.CONFIG.UI_COPY.LOBBY_SUBTITLE) {
+        lobbySubtitleEl.textContent = Game.CONFIG.UI_COPY.LOBBY_SUBTITLE;
+      }
 
       // v2.16 P1-1：按浏览器地址栏/底栏高度（visualViewport）动态重排 HUD 与安全区偏移
       function syncViewportSafeInsets() {
@@ -1494,14 +1510,15 @@
 
       posterModalEl = document.getElementById('poster-modal');
       posterPreviewCanvasEl = document.getElementById('poster-preview-canvas');
+      posterTipEl = document.getElementById('poster-tip');
       posterDownloadBtnEl = document.getElementById('btn-poster-download');
       posterCloseBtnEl = document.getElementById('btn-poster-close');
       resultShareBtnEl = document.getElementById('btn-result-share');
 
-      // 仅在 URL 显式携带 ?qa=1 测试参数时展示本地测试加速条（正常玩家版默认完全隐藏，零付费/广告影响）
-      var qaAccelBarEl = document.getElementById('qa-accel-bar');
-      if (qaAccelBarEl && window.location && typeof window.location.search === 'string' && window.location.search.indexOf('qa=1') !== -1) {
-        qaAccelBarEl.classList.remove('is-hidden');
+      // 仅在 URL 显式携带 ?qa=1 测试参数时展示本地测试加速条（正常玩家版默认完全隐藏，大厅页同样自动避让）
+      qaAccelBarEl = document.getElementById('qa-accel-bar');
+      qaModeEnabled = !!(qaAccelBarEl && window.location && typeof window.location.search === 'string' && window.location.search.indexOf('qa=1') !== -1);
+      if (qaModeEnabled) {
         qaAccelBarEl.addEventListener('pointerdown', stopPointerPropagation);
         qaAccelBarEl.addEventListener('click', function (e) {
           e.stopPropagation();
@@ -1790,9 +1807,18 @@
         c.font = '700 20px system-ui, -apple-system, sans-serif';
         c.fillText(built.length > 0 ? built.join('  ·  ') : '初出茅庐橘猫', pw / 2, 476);
 
-        // 7. 总星级、形态、羁绊与永久攻击进度
+        // 7. 总星级、形态、皮肤、Boss 速通/残血与永久攻击进度
         var totalSt = computeTotalStars(st && st.meta);
         var evoName = (st && st.evolution && st.evolution.stageName) || '橘小侠';
+        var eqSkinSpecP = getEquippedSkinSpecUi(st);
+        var skinLabelP = (eqSkinSpecP && eqSkinSpecP.name) ? eqSkinSpecP.name : '原皮橘猫';
+        var bossTimeNote = '';
+        if (isVic && st && st.boss && st.boss.killDuration > 0) {
+          bossTimeNote = '  ·  斩杀 Boss ' + st.boss.killDuration.toFixed(1) + 's';
+        } else if (!isVic && st && st.boss && st.boss.active && st.boss.maxHp > 0) {
+          var remP = Math.max(1, Math.ceil((st.boss.hp / st.boss.maxHp) * 100));
+          bossTimeNote = '  ·  Boss 剩余 ' + remP + '%';
+        }
         var posterSyns = [];
         var pSynCfg = Game.CONFIG.SYNERGIES;
         if (st && st.synergies && pSynCfg && pSynCfg.ORDER) {
@@ -1802,25 +1828,34 @@
           }
         }
         c.fillStyle = '#9be8ba';
-        c.font = '700 16px system-ui, -apple-system, sans-serif';
+        c.font = '700 15.5px system-ui, -apple-system, sans-serif';
         c.fillText(
-          '最终形态：' + evoName + (posterSyns.length > 0 ? '  ·  羁绊：' + posterSyns.join(' / ') : ''),
+          skinLabelP + '（' + evoName + '）' + bossTimeNote,
           pw / 2,
-          508
+          504
         );
+        if (posterSyns.length > 0) {
+          c.fillStyle = '#ffd999';
+          c.font = '600 14px system-ui, -apple-system, sans-serif';
+          c.fillText('激活羁绊：' + posterSyns.join(' / '), pw / 2, 524);
+        }
 
         c.fillStyle = 'rgba(255, 196, 86, 0.16)';
-        c.fillRect(58, 526, pw - 116, 62);
+        c.fillRect(58, 536, pw - 116, 58);
         c.strokeStyle = 'rgba(255, 196, 86, 0.55)';
-        c.strokeRect(58, 526, pw - 116, 62);
+        c.strokeRect(58, 536, pw - 116, 58);
         c.fillStyle = '#ffe8a8';
         c.font = '700 18px system-ui, -apple-system, sans-serif';
-        c.fillText('累计总星级 ★ ' + totalSt + '/30   |   攻击 +' + getAtkBonusPct(st) + '%', pw / 2, 564);
+        c.fillText('累计总星级 ★ ' + totalSt + '/30   |   攻击 +' + getAtkBonusPct(st) + '%', pw / 2, 571);
 
-        // 8. 底部宣传语
-        c.fillStyle = 'rgba(240, 224, 200, 0.78)';
-        c.font = '600 16px system-ui, -apple-system, sans-serif';
-        c.fillText(retCfg.TAGLINE || '约 3 分钟一局竖屏割草 · 来挑战你的最高星级！', pw / 2, 650);
+        // 8. 底部宣传语与动态版本号（读取 Game.CONFIG.FULL_VERSION）
+        var verPoster = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.24'));
+        c.fillStyle = 'rgba(240, 224, 200, 0.80)';
+        c.font = '600 15.5px system-ui, -apple-system, sans-serif';
+        c.fillText(retCfg.TAGLINE || '约 3 分钟一局竖屏割草 · 来挑战你的最高星级！', pw / 2, 642);
+        c.fillStyle = 'rgba(182, 202, 232, 0.62)';
+        c.font = '700 13px ui-monospace, Menlo, monospace';
+        c.fillText('ORANGE CAT SURVIVOR · ' + verPoster, pw / 2, 672);
 
         return cvs;
       }
@@ -2605,9 +2640,12 @@
           resultShareBtnEl.blur();
           if (isResultInputGuarded()) return;
           try {
-            // v2.5 实时 Canvas 零解码延迟预览：打开弹窗直接同步绘制，仅保存时按需导出 PNG
+            // v2.24 P2-5：一键生成高清战报图（实时同步 Canvas 预览，支持原生一键分享与 PNG 下载兜底）
             lastPosterDataUrl = '';
             renderSharePosterToCanvas(lastUiStateRef || state, posterPreviewCanvasEl);
+            if (posterTipEl) {
+              posterTipEl.textContent = '实时高清预览 · 点击下方按钮一键分享或保存 PNG';
+            }
             if (posterModalEl) posterModalEl.classList.remove('is-hidden');
           } catch (err) {
             // ignore
@@ -2619,20 +2657,65 @@
         posterDownloadBtnEl.addEventListener('pointerdown', stopPointerPropagation);
         posterDownloadBtnEl.addEventListener('click', function (e) {
           e.stopPropagation();
-          try {
-            if (!lastPosterDataUrl && posterPreviewCanvasEl && posterPreviewCanvasEl.toDataURL) {
-              lastPosterDataUrl = posterPreviewCanvasEl.toDataURL('image/png');
+          var fileName = 'orange-cat-report-' + getTodayKeyLocal() + '.png';
+          function fallbackDownloadPng() {
+            try {
+              if (!lastPosterDataUrl && posterPreviewCanvasEl && posterPreviewCanvasEl.toDataURL) {
+                lastPosterDataUrl = posterPreviewCanvasEl.toDataURL('image/png');
+              }
+              if (!lastPosterDataUrl) return;
+              var a = document.createElement('a');
+              a.href = lastPosterDataUrl;
+              a.download = fileName;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              if (posterTipEl) {
+                posterTipEl.textContent = '✅ 战报图已导出保存！也可长按预览图转发好友';
+              }
+            } catch (dlErr) {
+              // ignore
             }
-            if (!lastPosterDataUrl) return;
-            var a = document.createElement('a');
-            a.href = lastPosterDataUrl;
-            a.download = 'orange-cat-report-' + getTodayKeyLocal() + '.png';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-          } catch (err) {
-            // ignore
           }
+          try {
+            if (
+              posterPreviewCanvasEl &&
+              typeof posterPreviewCanvasEl.toBlob === 'function' &&
+              typeof navigator !== 'undefined' &&
+              typeof navigator.share === 'function' &&
+              typeof window.File === 'function'
+            ) {
+              posterPreviewCanvasEl.toBlob(function (blob) {
+                if (!blob) {
+                  fallbackDownloadPng();
+                  return;
+                }
+                try {
+                  var shareFile = new window.File([blob], fileName, { type: 'image/png' });
+                  var sharePayload = {
+                    title: '橘猫割草 · 战绩战报',
+                    text: '刚打完一局《橘猫割草》，快来挑战我的战绩！',
+                    files: [shareFile]
+                  };
+                  if (typeof navigator.canShare === 'function' && navigator.canShare(sharePayload)) {
+                    navigator.share(sharePayload).then(function () {
+                      if (posterTipEl) posterTipEl.textContent = '✅ 已唤起系统分享战报图！';
+                    }).catch(function () {
+                      fallbackDownloadPng();
+                    });
+                    return;
+                  }
+                } catch (shErr) {
+                  // fallback below
+                }
+                fallbackDownloadPng();
+              }, 'image/png');
+              return;
+            }
+          } catch (err) {
+            // fallback below
+          }
+          fallbackDownloadPng();
         });
       }
 
@@ -3305,7 +3388,17 @@
         }
       }
       if (lobbyVersionTagEl) {
-        lobbyVersionTagEl.textContent = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.16'));
+        lobbyVersionTagEl.textContent = (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + (Game.VERSION || '2.24'));
+      }
+      if (lobbySubtitleEl && Game.CONFIG && Game.CONFIG.UI_COPY && Game.CONFIG.UI_COPY.LOBBY_SUBTITLE) {
+        lobbySubtitleEl.textContent = Game.CONFIG.UI_COPY.LOBBY_SUBTITLE;
+      }
+      if (onboardingMoveTextEl) {
+        var tplMove = (Game.CONFIG && Game.CONFIG.UI_COPY && Game.CONFIG.UI_COPY.MOVE_TIP_TEMPLATE) || '拖动屏幕移动 · 最后 40 秒迎战{bossName}，击杀通关';
+        onboardingMoveTextEl.textContent = tplMove.replace('{bossName}', stageInfo.bossName || '暗影猫王');
+      }
+      if (qaAccelBarEl && qaModeEnabled) {
+        qaAccelBarEl.classList.add('is-hidden');
       }
       if (readyStartBtnEl) {
         readyStartBtnEl.textContent = '开始第 ' + curStage + ' 关';
@@ -3320,6 +3413,9 @@
       if (questsModalEl) questsModalEl.classList.add('is-hidden');
       if (settingsModalEl) settingsModalEl.classList.add('is-hidden');
       if (recordsModalEl) recordsModalEl.classList.add('is-hidden');
+      if (qaAccelBarEl && qaModeEnabled) {
+        qaAccelBarEl.classList.remove('is-hidden');
+      }
     },
 
     showUpgradeModal: function (state, choices, source, options) {

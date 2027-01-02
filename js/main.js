@@ -543,6 +543,8 @@
         levelUpModals: 0,
         mergedLevelsApplied: 0,
         chestModals: 0,
+        chestImmediateOpens: 0,
+        pendingCapsuleOpens: 0,
         rescueModals: 0,
         blessingModals: 0,
         chainedPrevented: 0,
@@ -747,7 +749,10 @@
         shardsEarned: 0,
         goldEarned: 0,
         eliteFrenzyTimer: 0,
-        rewardedAdsUsed: 0
+        rewardedAdsUsed: 0,
+        lastRewardedAdElapsed: -999,
+        ambientEliteTimer: 0,
+        playerHitTimes: []
       },
       debug: {
         fps: initialFps,
@@ -1420,6 +1425,7 @@
         if (state.uiStats) {
           state.uiStats.totalModals += 1;
           state.uiStats.chestModals += 1;
+          state.uiStats.chestImmediateOpens = (state.uiStats.chestImmediateOpens || 0) + 1;
           recordModalEvent('chest');
         }
         setPauseState(true, 'levelup');
@@ -1490,7 +1496,11 @@
       state.uiPacing.chestCooldown = 0;
       state.uiPacing.postReviveLockTimer = 0;
     }
-    return openNextUpgradeIfPending(false, true);
+    var opened = openNextUpgradeIfPending(false, true);
+    if (opened && state.uiStats) {
+      state.uiStats.pendingCapsuleOpens = (state.uiStats.pendingCapsuleOpens || 0) + 1;
+    }
+    return opened;
   }
 
   function handleChestReroll(currentChoices) {
@@ -3019,6 +3029,29 @@
       if (Game.UI) Game.UI.forceRefresh(state);
       return { ok: true, level: 15, stageIndex: state.evolution.stageIndex };
     }
+    if (action === 'boss') {
+      if (state.paused && state.pauseReason === 'ready') {
+        return { ok: false };
+      }
+      var bossTrigRem = (Game.CONFIG.BOSS && Game.CONFIG.BOSS.TRIGGER_REMAINING_SECONDS) || 40;
+      var matchDurQ = (Game.CONFIG.SPAWN && Game.CONFIG.SPAWN.MATCH_DURATION) || 180;
+      var targetBossT = Math.max(state.elapsedTime || 0, matchDurQ - bossTrigRem);
+      state.elapsedTime = targetBossT;
+      if (state.progression.level < 12) {
+        state.progression.level = 12;
+      }
+      state.weapons.orbitSword = Math.max(state.weapons.orbitSword || 1, 5);
+      state.weapons.chainLightning = Math.max(state.weapons.chainLightning || 0, 5);
+      state.weapons.frostNova = Math.max(state.weapons.frostNova || 0, 4);
+      state.weapons.fireball = Math.max(state.weapons.fireball || 0, 4);
+      state.player.hp = state.player.maxHp;
+      if (Game.Combat && Game.Combat.checkAndTriggerEvolution) {
+        Game.Combat.checkAndTriggerEvolution(state);
+      }
+      requestRedraw();
+      if (Game.UI) Game.UI.forceRefresh(state);
+      return { ok: true, elapsedTime: state.elapsedTime };
+    }
     return { ok: false };
   }
 
@@ -3066,10 +3099,12 @@
     var uiQueueCfg = (Game.CONFIG && Game.CONFIG.UI_QUEUE) || {};
     return {
       totalModals: u.totalModals || 0,
-      maxModalsBudget: uiQueueCfg.MAX_MODALS_PER_RUN || 15,
+      maxModalsBudget: uiQueueCfg.MAX_MODALS_PER_RUN || 6,
       levelUpModals: u.levelUpModals || 0,
       mergedLevelsApplied: u.mergedLevelsApplied || 0,
       chestModals: u.chestModals || 0,
+      chestImmediateOpens: u.chestImmediateOpens || 0,
+      pendingCapsuleOpens: u.pendingCapsuleOpens || 0,
       rescueModals: u.rescueModals || 0,
       blessingModals: u.blessingModals || 0,
       chainedPrevented: u.chainedPrevented || 0,
@@ -3091,6 +3126,13 @@
       phase: b.phase || 1,
       exposeTimer: b.exposeTimer || 0,
       executeTriggered: !!b.executeTriggered,
+      spawnElapsed: b.spawnElapsed || 0,
+      killDuration: b.killDuration || 0,
+      visibleFrames: b.visibleFrames || 0,
+      totalFrames: b.totalFrames || 0,
+      visibleRatio: b.visibleRatio !== undefined ? b.visibleRatio : 1,
+      edgeArrowVisible: !!b.edgeArrowVisible,
+      edgeArrowFrames: b.edgeArrowFrames || 0,
       playerDamageTaken: b.playerDamageTaken || 0,
       maxSingleHitRatio: b.maxSingleHitRatio || 0,
       maxBurstInWindowRatio: b.maxBurstInWindowRatio || 0,
@@ -3108,6 +3150,7 @@
       maxRevivesPerRun: (Game.CONFIG.REVIVE && Game.CONFIG.REVIVE.MAX_USES) || 1,
       rewardedAdsUsed: (state && state.combat && state.combat.rewardedAdsUsed) || 0,
       maxRewardedPerRun: adPol.MAX_REWARDED_PER_RUN || 2,
+      rewardedMinIntervalSec: adPol.REWARDED_MIN_INTERVAL_SEC || 90,
       totalRuns: totalRuns,
       newbieFreeRuns: newbieFree,
       canShowInterstitial: totalRuns > newbieFree,
@@ -3116,6 +3159,8 @@
         enabled: !!adFw.ENABLED,
         sdkConnected: !!adFw.SDK_CONNECTED,
         bannerEnabled: !!adFw.BANNER_ENABLED,
+        inUpgradeModalAllowed: !!adFw.IN_UPGRADE_MODAL_ALLOWED,
+        inBossFightAllowed: !!adFw.IN_BOSS_FIGHT_ALLOWED,
         rewarded: adFw.REWARDED || null,
         interstitial: adFw.INTERSTITIAL || null
       }
@@ -3124,8 +3169,9 @@
 
   Game.state = state;
   Game.Main = {
-    version: Game.VERSION || '2.19',
-    getVersion: function () { return Game.VERSION || '2.19'; },
+    version: (Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.24',
+    getVersion: function () { return (Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.24'; },
+    getFullVersion: function () { return (Game.CONFIG && Game.CONFIG.FULL_VERSION) || ('v' + ((Game.CONFIG && Game.CONFIG.VERSION) || Game.VERSION || '2.24')); },
     getAudioStats: function () { return Game.Audio && Game.Audio.getDebugStats ? Game.Audio.getDebugStats() : null; },
     start: start,
     stop: stop,
